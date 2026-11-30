@@ -24,7 +24,7 @@ eppic-pawn/
 
 ```bash
 cd whatsapp-agent
-npm install
+npm ci
 npm run sim     # drive the whole flow in your terminal — no Meta account needed
 npm test
 npm run import -- ~/Eppic_PawnWorkbook.xlsx   # dry run against the existing book

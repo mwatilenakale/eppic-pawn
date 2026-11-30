@@ -17,7 +17,7 @@ corrections. Storage, battery, damage and box differences prevent exact reuse.
 ## Try it without a Meta account
 
 ```bash
-npm install
+npm ci
 npm run sim
 ```
 

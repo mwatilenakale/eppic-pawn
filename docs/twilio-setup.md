@@ -52,18 +52,21 @@ no Meta, no host, no money, and nothing touches a real record.
 
 ```bash
 cd whatsapp-agent
-npm install
-npm test            # expect: all passing
+npm ci              # `ci`, not `install` — see "Things I would get wrong"
+npm test            # expect: all passing, nothing skipped
 npm run sim
 ```
 
-You type as the customer. Useful commands inside it:
+You type as the customer. `/help` lists everything; the ones you will use:
 
 ```
 <anything>          send it as the customer
 /photo              send a photo as the customer
 /lukas approve A1B2 3000    reply as yourself, approving at N$3,000
+/sign               sign the agreement, as the customer would on their phone
+/contract           show the agreement as plain text
 /pending            applications waiting for your decision
+/duplicates         customer records waiting for a same/different ruling
 /rules              what it has read out of the playbook right now
 /quit               exit
 ```
@@ -256,14 +259,46 @@ From your **test customer** phone, message the sandbox number:
 > Hello, I want to pawn my TV
 
 The agent should answer. Work through a whole application, sending photos.
-When it finishes, **your** phone gets the approval request. Reply as yourself:
+When it finishes, **your** phone gets the approval request.
+
+Now run the whole thing through, from your own phone. This is the sequence,
+and it is worth doing all of it — stopping at `APPROVE` tests about half the
+system:
 
 ```
-APPROVE A1B2 3000
+APPROVE A1B2 3000        approve in principle. The customer is told a figure
+                         and told it is subject to the check at the shop.
+                         No agreement exists yet and nothing is signable.
+
+RECEIVED A1B2            the item is physically in the shop. Send this when
+                         it is actually in front of you — in a test, when you
+                         decide it has "arrived".
+
+                         ↓ now the inspection opens
+
+                         Open your dashboard link from 1.6, go to
+                         Inspections, take the job, and fill in the
+                         worksheet. Each line carries the playbook's own
+                         instructions for how to check it. Submit it.
+
+RELEASE A1B2             issues the agreement and sends the signing link.
+                         Refused before RECEIVED, and refused before the
+                         worksheet is submitted — by design.
+
+RELEASE A1B2 2500 screen cracked
+                         the same thing, re-priced. Use this when the item
+                         turns out worse (or better) than described. The
+                         customer is told the new figure and why, and that
+                         they can decline, *before* the agreement arrives.
 ```
 
-Then check the staff dashboard. The server prints a `/staff/<token>` link on
-startup; open it in a browser.
+Then open the signing link on the test phone, sign it, and check that the loan
+appears on your dashboard with the right principal and interest. Finally send
+`PAID A1B2 <amount>` and check the balance moves.
+
+**The dashboard link comes from `npm run link` in step 1.6** — the server does
+*not* print one at startup. On startup it prints only the port, which playbook
+it loaded, and the owner's name and number.
 
 **Do not approve a real deal to test connectivity.** Use the test phone and a
 pretend item.
