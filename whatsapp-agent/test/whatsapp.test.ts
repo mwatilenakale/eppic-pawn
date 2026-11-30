@@ -354,3 +354,46 @@ describe('configuration', () => {
     assert.equal(config.anthropicApiKey, null);
   });
 });
+
+/**
+ * The verify-token comparison, which guards a public, unauthenticated
+ * endpoint that anyone who finds the address can call as often as they like.
+ *
+ * It used `===` until 30 November 2026. The signature check next door has
+ * always been constant-time; this is now the same, so the handshake is not
+ * the weaker of the two.
+ */
+describe('the subscription handshake compares the token in constant time', () => {
+  const TOKEN = 'eppic-xS9kQ2mN4pL7vB1cZ8tR6wY3';
+  const handshake = (token: string) =>
+    verifySubscription(new URLSearchParams({ 'hub.mode': 'subscribe', 'hub.verify_token': token, 'hub.challenge': 'C' }), TOKEN);
+
+  test('the right token still passes and echoes the challenge', () => {
+    assert.deepEqual(handshake(TOKEN), { status: 200, body: 'C' });
+  });
+
+  test('tokens that differ only in length are refused, not thrown on', () => {
+    // timingSafeEqual throws on a length mismatch, so the values are hashed
+    // to a fixed width first. A regression here would be a 500 on a public
+    // endpoint rather than a quiet 403.
+    for (const wrong of ['', 'x', TOKEN.slice(0, -1), TOKEN + 'x', 'x'.repeat(4096)]) {
+      assert.equal(handshake(wrong).status, 403, `should refuse: ${wrong.length} chars`);
+    }
+  });
+
+  test('a token differing in one character is refused', () => {
+    assert.equal(handshake(`${TOKEN.slice(0, -1)}X`).status, 403);
+    assert.equal(handshake(TOKEN.toUpperCase()).status, 403, 'and case matters');
+  });
+
+  test('no challenge is echoed on failure', () => {
+    assert.doesNotMatch(handshake('wrong').body, /C/);
+  });
+
+  test('an empty configured token refuses everything, including an empty guess', () => {
+    const unset = (token: string) =>
+      verifySubscription(new URLSearchParams({ 'hub.mode': 'subscribe', 'hub.verify_token': token, 'hub.challenge': 'C' }), '');
+    assert.equal(unset('').status, 403, 'an unconfigured server must not hand out the challenge');
+    assert.equal(unset('anything').status, 403);
+  });
+});

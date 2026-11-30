@@ -6,7 +6,7 @@
  * without it anyone who finds it could impersonate Lukas and approve a loan.
  */
 
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 
 export interface InboundEvent {
   /** E.164 with a leading +. */
@@ -42,10 +42,27 @@ export function verifySubscription(
   const token = query.get('hub.verify_token');
   const challenge = query.get('hub.challenge') ?? '';
 
-  if (mode === 'subscribe' && token && verifyToken && token === verifyToken) {
+  if (mode === 'subscribe' && token && verifyToken && sameSecret(token, verifyToken)) {
     return { status: 200, body: challenge };
   }
   return { status: 403, body: 'Verification failed' };
+}
+
+/**
+ * Constant-time string comparison, for the verify token.
+ *
+ * `===` on a secret leaks its length and, in principle, its leading bytes
+ * through timing. The handshake endpoint is public and unauthenticated, so an
+ * attacker can call it as often as they like; the signature check next door
+ * already uses `timingSafeEqual` and this should match it rather than being
+ * the weaker of the two.
+ *
+ * Hashed first because `timingSafeEqual` throws on a length mismatch, and the
+ * length is itself something not worth leaking.
+ */
+function sameSecret(left: string, right: string): boolean {
+  const digest = (value: string) => createHash('sha256').update(value, 'utf8').digest();
+  return timingSafeEqual(digest(left), digest(right));
 }
 
 /**
