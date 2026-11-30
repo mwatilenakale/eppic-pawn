@@ -11,6 +11,7 @@ eppic-pawn/
 ├── CLAUDE.md              ← standing instructions for Claude Code
 ├── AGENTS.md              ← the same constraints, for any other coding agent
 ├── docs/
+│   ├── whatsapp-in-one-page.md   ← getting WhatsApp live, the short way
 │   ├── developer-onboarding.md  ← START HERE if you are new to this code
 │   ├── playbook.md        ← every business rule: rates, terms, screening,
 │   │                         collections logic. The source of truth.

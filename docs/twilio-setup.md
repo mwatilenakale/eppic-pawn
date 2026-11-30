@@ -45,6 +45,11 @@ question). On the sandbox the second may lag. Not a bug.
 
 ---
 
+> **Looking for the short version?** `docs/whatsapp-in-one-page.md` is one
+> page and gets you talking to a real WhatsApp number in an hour, using
+> `npm run setup` to write the settings file for you. Come back here when
+> something goes wrong, or for Stage 2 and 3.
+
 ## Stage 0 — work today, no account needed (20 minutes)
 
 The whole flow runs in your terminal against a throwaway database. No Twilio,

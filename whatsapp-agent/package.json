@@ -8,6 +8,7 @@
     "node": ">=22.9"
   },
   "scripts": {
+    "setup": "node --disable-warning=ExperimentalWarning src/setup.ts",
     "start": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning src/server.ts",
     "sim": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning src/sim.ts",
     "import": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning src/migrate/cli.ts",
