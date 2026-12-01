@@ -615,6 +615,142 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE prechecks ADD COLUMN chosen_at TEXT;
   CREATE INDEX prechecks_leads ON prechecks(chosen_at) WHERE chosen_at IS NOT NULL;
   `,
+  // 19 — permanent business knowledge, and the proposals waiting to become it.
+  //
+  // The shop's accumulated expertise, which is meant to outlast any AI
+  // provider, any model and any rewrite of the chat interface. It is the thing
+  // the business is supposed to be building.
+  //
+  // WHY THIS IS NOT `price_adjustments`, the table that already looks like it
+  // ought to do this job: that one expires after fourteen days, deliberately,
+  // because Lukas said so — "if I gave you a certain price within those 2
+  // weeks we can use that price again, after that we need to research a new
+  // price." That is right for a price and wrong for knowledge. "An iPhone
+  // with a swollen battery is a decline, not a discount" does not go stale in
+  // a fortnight; "an iPhone 13 Pro is worth N$3,500" does. Putting both in
+  // one table breaks one of them, so they stay separate.
+  //
+  // Everything arrives as a proposal. `status` is the whole safety model:
+  //   proposed  — anyone or anything may create this. Carries no authority.
+  //   approved  — the owner said yes. This is the only status that is read
+  //               back as business knowledge.
+  //   rejected  — the owner said no. Kept, so the same suggestion is not
+  //               endlessly re-proposed.
+  //   superseded— replaced by a later record, which names it in `supersedes`.
+  //   archived  — withdrawn from use without being wrong.
+  //
+  // `approved_by` is a hard foreign key to a user and the CHECK ties it to
+  // the status, so an approved row without an approver cannot exist at all —
+  // not through a bug, not through a tool call, not through a prompt. The
+  // authority lives in the schema rather than in instructions to a model.
+  //
+  // `source` records where a claim came from: owner, staff, customer,
+  // research, ai, outcome. A customer's market observation and the owner's
+  // ruling can both be stored without the first ever being mistaken for the
+  // second.
+  `
+  CREATE TABLE knowledge (
+    id              TEXT PRIMARY KEY,
+    -- What kind of claim: 'valuation', 'inspection', 'fraud', 'market',
+    -- 'policy', 'process', 'category'. Free text rather than a CHECK, so a
+    -- new kind of knowledge does not need a migration.
+    kind            TEXT NOT NULL,
+    -- One sentence, how the owner would say it. This is what gets retrieved
+    -- and shown, so it has to stand alone.
+    claim           TEXT NOT NULL,
+    -- The reasoning, evidence and circumstances. Longer form.
+    detail          TEXT NOT NULL DEFAULT '',
+    -- Where it applies. NULL category means it applies everywhere.
+    category_slug   TEXT,
+    variant         TEXT,
+    -- Free-text specification scope, e.g. "iPhone 13 and later, 128GB+".
+    applies_to      TEXT NOT NULL DEFAULT '',
+    -- 'NA' for Namibia-wide, 'Windhoek', or empty for no geographic limit.
+    region          TEXT NOT NULL DEFAULT '',
+
+    source          TEXT NOT NULL CHECK (source IN ('owner','staff','customer','research','ai','outcome')),
+    -- The user behind it where there is one; NULL for ai/research/outcome.
+    author          TEXT REFERENCES users(id),
+    -- Supporting evidence as JSON: urls, dates, loan refs, prices.
+    evidence        TEXT NOT NULL DEFAULT '[]',
+    confidence      TEXT NOT NULL DEFAULT 'unverified'
+                      CHECK (confidence IN ('unverified','observed','corroborated','established')),
+
+    status          TEXT NOT NULL DEFAULT 'proposed'
+                      CHECK (status IN ('proposed','approved','rejected','superseded','archived')),
+    -- Only the owner may approve, and an approved row must name who did.
+    approved_by     TEXT REFERENCES users(id),
+    approved_at     TEXT,
+    -- Why it was rejected or archived, for the next person who proposes it.
+    decision_note   TEXT NOT NULL DEFAULT '',
+
+    -- Knowledge that genuinely should be revisited can say so. NULL means it
+    -- does not expire, which is the point of this table.
+    review_after    TEXT,
+
+    supersedes      TEXT REFERENCES knowledge(id),
+    version         INTEGER NOT NULL DEFAULT 1,
+
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL,
+
+    -- An approved row must name who approved it. Deliberately one-directional:
+    -- a record that was approved and is later superseded or archived keeps its
+    -- approver, because who accepted it and when is history worth holding. The
+    -- two-way form of this check (status = 'approved') = (approved_by IS NOT
+    -- NULL) was the first thing written here and it made superseding an
+    -- approved record impossible.
+    CHECK (status <> 'approved' OR (approved_by IS NOT NULL AND approved_at IS NOT NULL))
+  );
+  CREATE INDEX knowledge_live ON knowledge(status, kind, category_slug);
+  CREATE INDEX knowledge_queue ON knowledge(status, created_at) WHERE status = 'proposed';
+
+  -- Full-text search over the claim and its detail, so retrieval into a new
+  -- conversation does not depend on an embedding service being reachable.
+  -- Semantic retrieval can be added alongside this later; it should not be a
+  -- prerequisite for the thing working.
+  CREATE VIRTUAL TABLE knowledge_fts USING fts5(
+    claim, detail, applies_to,
+    content = 'knowledge',
+    content_rowid = 'rowid',
+    tokenize = 'porter unicode61'
+  );
+  CREATE TRIGGER knowledge_fts_insert AFTER INSERT ON knowledge BEGIN
+    INSERT INTO knowledge_fts(rowid, claim, detail, applies_to)
+      VALUES (new.rowid, new.claim, new.detail, new.applies_to);
+  END;
+  CREATE TRIGGER knowledge_fts_delete AFTER DELETE ON knowledge BEGIN
+    INSERT INTO knowledge_fts(knowledge_fts, rowid, claim, detail, applies_to)
+      VALUES ('delete', old.rowid, old.claim, old.detail, old.applies_to);
+  END;
+  CREATE TRIGGER knowledge_fts_update AFTER UPDATE ON knowledge BEGIN
+    INSERT INTO knowledge_fts(knowledge_fts, rowid, claim, detail, applies_to)
+      VALUES ('delete', old.rowid, old.claim, old.detail, old.applies_to);
+    INSERT INTO knowledge_fts(rowid, claim, detail, applies_to)
+      VALUES (new.rowid, new.claim, new.detail, new.applies_to);
+  END;
+
+  -- A refusal to let anything but an approval set 'approved'. The capability
+  -- check in access.ts is the first line; this is the one that holds even if
+  -- a future tool, prompt or bug gets past it. Defence in depth, in the same
+  -- spirit as the append-only ledger triggers.
+  CREATE TRIGGER knowledge_approval_is_owners BEFORE UPDATE OF status ON knowledge
+  WHEN new.status = 'approved' AND (
+    new.approved_by IS NULL
+    OR NOT EXISTS (SELECT 1 FROM users WHERE id = new.approved_by AND role = 'owner')
+  )
+  BEGIN
+    SELECT RAISE(ABORT, 'knowledge can only be approved by the owner');
+  END;
+  CREATE TRIGGER knowledge_approval_is_owners_insert BEFORE INSERT ON knowledge
+  WHEN new.status = 'approved' AND (
+    new.approved_by IS NULL
+    OR NOT EXISTS (SELECT 1 FROM users WHERE id = new.approved_by AND role = 'owner')
+  )
+  BEGIN
+    SELECT RAISE(ABORT, 'knowledge can only be approved by the owner');
+  END;
+  `,
 ];
 
 
