@@ -12,6 +12,7 @@ eppic-pawn/
 ├── AGENTS.md              ← the same constraints, for any other coding agent
 ├── docs/
 │   ├── get-a-callback-url-now.md ← START HERE for Meta's webhook form
+│   ├── connect-the-domain.md     ← pointing eppicpawnshop.com at the agent
 │   ├── deploy-meta-cloud.md      ← deploying + Meta's webhook (Cloud API)
 │   ├── whatsapp-in-one-page.md   ← getting WhatsApp live, the short way
 │   ├── developer-onboarding.md  ← START HERE if you are new to this code

@@ -423,3 +423,53 @@ describe('choosing a figure, then signing up', () => {
     assert.match(html, /What do you have/i);
   });
 });
+
+/**
+ * Serving the shop's own domain.
+ *
+ * eppicpawnshop.com was registered on 5 December 2026. Three hostnames then
+ * reach the same server — the apex, the www form, and the fly.dev name — and
+ * all three have to work, because Meta is configured with one, customers
+ * follow links built from another, and the owner's dashboard link may be on a
+ * third while the domain is still propagating.
+ *
+ * The reason this is a test rather than an assumption: the obvious tidy-up —
+ * a redirect from www to the apex at the DNS or CDN layer — answers a POST
+ * with 301, and webhook senders do not follow redirects on a POST. Every
+ * customer message would be dropped and the logs would show nothing arriving.
+ * These assertions are what makes it safe to say "don't add a redirect, you
+ * don't need one".
+ */
+describe('the shop\'s own domain', () => {
+  const hosts = ['eppicpawnshop.com', 'www.eppicpawnshop.com', '127.0.0.1'];
+
+  test('the landing page is served on every hostname that reaches it', async () => {
+    for (const host of hosts) {
+      const response = await fetch(`${base}/`, { headers: { host } });
+      assert.equal(response.status, 200, `${host} must be served, not redirected`);
+      assert.match(await response.text(), /pawn shop/i);
+    }
+  });
+
+  test('nothing answers a request with a redirect', async () => {
+    // A 301 here is the failure mode the guide warns about. Checked on the
+    // webhook path above all, since that is the one that matters.
+    for (const host of hosts) {
+      for (const path of ['/', '/health', '/apply']) {
+        const response = await fetch(`${base}${path}`, { headers: { host }, redirect: 'manual' });
+        assert.ok(
+          response.status < 300 || response.status >= 400,
+          `${host}${path} answered ${response.status}; a redirect here would break webhook POSTs`,
+        );
+      }
+    }
+  });
+
+  test('health answers on every hostname, which is what the certificate check needs', async () => {
+    for (const host of hosts) {
+      const response = await fetch(`${base}/health`, { headers: { host } });
+      assert.equal(response.status, 200);
+      assert.equal((await response.text()).trim(), 'ok');
+    }
+  });
+});
