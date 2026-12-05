@@ -83,19 +83,11 @@ product inspection."*
 
 ## 4. Getting it running (ten minutes, no accounts)
 
-> **Check out the right branch first.** The live work is on
-> `claude/pawnshop-system-iterative-nq35b0`, and that is the branch the
-> hosting deploys from. `main` was last touched on 24 October 2026 and
-> is around sixty commits behind — it predates the spend controls, the
-> knowledge store, the legal pages, re-pricing at the release gate and
-> the setup commands. A clone lands you on `main` by default, so:
->
-> ```bash
-> git checkout claude/pawnshop-system-iterative-nq35b0
-> ```
->
-> Bringing `main` back up to date is worth doing and is the owner's
-> call, not a tidy-up to perform unasked.
+> **`main` is the production branch**, and it is what the hosting
+> deploys. A clone lands you there and that is correct. Work on a branch
+> of your own and merge back through a pull request —
+> `docs/branches.md` has the procedure, including the backup to take
+> before any merge into `main`.
 
 ```bash
 cd whatsapp-agent

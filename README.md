@@ -11,6 +11,7 @@ eppic-pawn/
 ├── CLAUDE.md              ← standing instructions for Claude Code
 ├── AGENTS.md              ← the same constraints, for any other coding agent
 ├── docs/
+│   ├── branches.md              ← branch strategy; read before merging
 │   ├── get-a-callback-url-now.md ← START HERE for Meta's webhook form
 │   ├── connect-the-domain.md     ← pointing eppicpawnshop.com at the agent
 │   ├── deploy-meta-cloud.md      ← deploying + Meta's webhook (Cloud API)
