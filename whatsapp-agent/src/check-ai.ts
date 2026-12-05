@@ -99,6 +99,16 @@ async function main(): Promise<number> {
       console.log('  401 Unauthorized — OpenAI does not recognise this key.\n');
       console.log('  Usually: a character lost in copying, or the key was revoked or');
       console.log('  rotated. Make a fresh one at platform.openai.com/api-keys.\n');
+      // Only bites inside a sandbox whose egress runs through a proxy, which
+      // is not the owner's laptop and not Fly. It is mentioned because the
+      // symptom there is indistinguishable from a bad key, and the first
+      // run of this check in such a sandbox reported exactly that.
+      if (process.env['HTTPS_PROXY'] && !process.env['NODE_USE_ENV_PROXY']) {
+        console.log('  This machine has HTTPS_PROXY set and Node\'s fetch ignores it unless');
+        console.log('  NODE_USE_ENV_PROXY=1 is also set. If the key is injected by that');
+        console.log('  proxy, the request went direct and never carried it. Try:\n');
+        console.log('    NODE_USE_ENV_PROXY=1 npm run check-ai\n');
+      }
       return 1;
     }
     if (response.status === 429) {
@@ -188,10 +198,25 @@ async function main(): Promise<number> {
   console.log('  to the figures above. The model supplied evidence; it did not decide');
   console.log('  what the shop lends, and it cannot.');
 
-  heading('Working');
+  heading('Working — and one thing to understand about those numbers');
   console.log('  The valuation AI is live. The agent will now suggest an amount');
-  console.log('  instead of asking you for one — and every figure still waits for');
+  console.log('  instead of asking you for one, and every figure still waits for');
   console.log('  your approval before it reaches a customer.\n');
+
+  // The single most important caveat about this feature, printed where it
+  // cannot be missed, because the output above looks like research and is not.
+  const cited = estimates.filter((estimate) => /marketplace|dealer|olx|gumtree|facebook/i.test(estimate.source ?? ''));
+  if (cited.length) {
+    console.log('  Note what the sources above say. Names like "Facebook Marketplace,');
+    console.log('  Windhoek" are the model\'s description of the KIND of sale it has in');
+    console.log('  mind — not listings it looked up. Nothing here searched the web;');
+    console.log('  there is no search tool in this system yet. These are informed');
+    console.log('  guesses from training data, which is why the prompt tells it to be');
+    console.log('  conservative and why the lowest one sizes the loan.\n');
+    console.log('  They are a useful starting point and a bad basis for a large loan on');
+    console.log('  an unfamiliar item. Your own corrections, which the shop remembers,');
+    console.log('  are better evidence than any of this.\n');
+  }
   console.log(`  ${reachable ? 'Key accepted, account funded, model answering.' : ''}\n`);
   return 0;
 }
