@@ -18,6 +18,7 @@ import { ContractError } from './store/index.ts';
 import { BUSINESS, ContractService, contractErrorPage, signedPage, signingPage } from './contract/index.ts';
 import { CustomerDirectory } from './customers/directory.ts';
 import { chooseCategoryPage, landingPage, leadThanksPage, outcomePage, questionsPage, signUpPage } from './web/pages.ts';
+import { dataDeletionPage, privacyPage, termsPage } from './web/legal.ts';
 import { dashboardPage } from './web/dashboard.ts';
 import { DashboardQuery } from './dashboard/index.ts';
 import { can } from './staff/access.ts';
@@ -176,6 +177,24 @@ async function handleRequest(
   // --- the public website (architecture step 6) ---------------------------
   if (request.method === 'GET' && url.pathname === '/') {
     return respondHtml(response, 200, landingPage(rules));
+  }
+
+  // --- the public legal pages ---------------------------------------------
+  //
+  // Required before Meta will publish the app. Deliberately placed with the
+  // landing page and above every authenticated route: they must answer for a
+  // reviewer who holds no credential, and they must never be reachable only
+  // behind a token.
+  //
+  // Nothing on them is customer data, so there is nothing here to protect.
+  if (request.method === 'GET' && url.pathname === '/privacy') {
+    return respondHtml(response, 200, privacyPage(rules));
+  }
+  if (request.method === 'GET' && url.pathname === '/terms') {
+    return respondHtml(response, 200, termsPage(rules));
+  }
+  if (request.method === 'GET' && url.pathname === '/data-deletion') {
+    return respondHtml(response, 200, dataDeletionPage(rules));
   }
 
   // --- the staff dashboard ------------------------------------------------

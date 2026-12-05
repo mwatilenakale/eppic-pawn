@@ -58,7 +58,8 @@ function page(title: string, body: string, whatsapp: string, step?: number): str
 ${step ? stepBar(step) : ''}
 ${body}
 <footer>${escapeHtml(BUSINESS.name)} t/a ${escapeHtml(BUSINESS.tradingAs)} · ${escapeHtml(BUSINESS.place)}<br>
-WhatsApp ${escapeHtml(whatsapp)}</footer>
+WhatsApp ${escapeHtml(whatsapp)}<br>
+<a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/data-deletion">Delete my data</a></footer>
 </div></body>
 </html>`;
 }
