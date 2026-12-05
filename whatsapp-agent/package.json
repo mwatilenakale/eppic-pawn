@@ -15,7 +15,8 @@
     "import": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning src/migrate/cli.ts",
     "test": "node --disable-warning=ExperimentalWarning --test 'test/**/*.test.ts'",
     "typecheck": "tsc --noEmit",
-    "link": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning src/staff/cli.ts"
+    "link": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning src/staff/cli.ts",
+    "check-ai": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning src/check-ai.ts"
   },
   "devDependencies": {
     "@types/node": "^22.20.1",
