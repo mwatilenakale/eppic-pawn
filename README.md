@@ -12,6 +12,12 @@ eppic-pawn/
 ├── AGENTS.md              ← the same constraints, for any other coding agent
 ├── docs/
 │   ├── branches.md              ← branch strategy; read before merging
+│   ├── system-audit.md          ← state of the system, 5 Dec 2026
+│   ├── production-readiness.md  ← what must be true before real customers
+│   ├── implementation-matrix.md ← requirement → evidence
+│   ├── development-roadmap.md   ← what to build next, in order
+│   ├── technical-decisions.md   ← decisions, and the owner's open questions
+│   ├── test-report.md           ← what was actually executed
 │   ├── get-a-callback-url-now.md ← START HERE for Meta's webhook form
 │   ├── connect-the-domain.md     ← pointing eppicpawnshop.com at the agent
 │   ├── deploy-meta-cloud.md      ← deploying + Meta's webhook (Cloud API)
