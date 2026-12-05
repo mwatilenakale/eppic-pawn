@@ -8,6 +8,7 @@
  */
 
 import { updateTemplate, type TemplateMessage } from './templates.ts';
+import { log, logError, redactPhone, describeMetaError } from '../log.ts';
 
 export interface OutboundMessage {
   to: string;
@@ -81,7 +82,17 @@ export class CloudApiTransport implements WhatsAppTransport {
     );
 
     const payload = (await response.json()) as { messages?: { id: string }[] };
-    return payload.messages?.[0]?.id ?? '';
+    const messageId = payload.messages?.[0]?.id ?? '';
+    // A 200 with no message id means Meta accepted the request and queued
+    // nothing — rare, and otherwise invisible, since the caller only sees an
+    // empty string back.
+    log('whatsapp.sent', {
+      to: redactPhone(to),
+      bodyLength: body.length,
+      accepted: Boolean(messageId),
+      messageId: messageId ? `${messageId.slice(0, 12)}…` : '(none returned)',
+    });
+    return messageId;
   }
 
   async downloadMedia(mediaId: string): Promise<DownloadedMedia> {
@@ -135,6 +146,10 @@ export class CloudApiTransport implements WhatsAppTransport {
         response = await call();
       } catch (error) {
         lastError = new WhatsAppError(`WhatsApp request failed: ${(error as Error).message}`);
+        // The request never reached Meta: DNS, TLS, a dropped connection, or
+        // outbound traffic blocked by the host. Distinct from a refusal, and
+        // the two get confused.
+        logError('whatsapp.unreachable', error, { attempt, willRetry: attempt < maxAttempts });
         if (attempt < maxAttempts) await delay(this.#options.retryDelayMs * attempt);
         continue;
       }
@@ -144,6 +159,18 @@ export class CloudApiTransport implements WhatsAppTransport {
       const detail = await response.text().catch(() => '');
       lastError = new WhatsAppError(`WhatsApp returned ${response.status}: ${detail.slice(0, 300)}`, response.status);
       const retryable = response.status === 429 || response.status >= 500;
+      // Meta's refusal, decoded. Its code and subcode are the difference
+      // between a wrong token, an unregistered number, a phone number ID
+      // belonging to another app, and a free-form message outside the
+      // 24-hour window — all of which present to the shop as "the agent
+      // does not respond".
+      log('whatsapp.api_error', {
+        status: response.status,
+        attempt,
+        retryable,
+        willRetry: retryable && attempt < maxAttempts,
+        ...describeMetaError(detail),
+      });
       if (!retryable) throw lastError;
       if (attempt < maxAttempts) await delay(this.#options.retryDelayMs * attempt);
     }

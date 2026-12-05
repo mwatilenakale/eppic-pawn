@@ -12,13 +12,15 @@ import { getRules } from './playbook/index.ts';
 import { Store } from './store/index.ts';
 import { AgentRouter, type Valuator } from './router.ts';
 import { CloudApiTransport, type WhatsAppTransport } from './whatsapp/transport.ts';
-import { parseWebhookPayload, verifySignature, verifySubscription } from './whatsapp/webhook.ts';
+import { parseWebhookPayload, samePhone, verifySignature, verifySubscription } from './whatsapp/webhook.ts';
 import { createValuator } from './valuator/index.ts';
 import { ContractError } from './store/index.ts';
 import { BUSINESS, ContractService, contractErrorPage, signedPage, signingPage } from './contract/index.ts';
 import { CustomerDirectory } from './customers/directory.ts';
 import { chooseCategoryPage, landingPage, leadThanksPage, outcomePage, questionsPage, signUpPage } from './web/pages.ts';
 import { dataDeletionPage, privacyPage, termsPage } from './web/legal.ts';
+import { log, logError, logStartupConfiguration, redactPhone, describeSecret } from './log.ts';
+import { describeWebhookFields } from './webhook-fields.ts';
 import { dashboardPage } from './web/dashboard.ts';
 import { DashboardQuery } from './dashboard/index.ts';
 import { can } from './staff/access.ts';
@@ -172,7 +174,16 @@ async function handleRequest(
     return;
   }
 
-  if (url.pathname === '/webhook' && config.messagingProvider === 'twilio') return respond(response, 404, 'Not found');
+  if (url.pathname === '/webhook' && config.messagingProvider === 'twilio') {
+    // Was a silent 404 and is the first thing to suspect when Meta reports
+    // delivering messages that never appear in the logs.
+    log('webhook.wrong_provider', {
+      status: 404,
+      provider: config.messagingProvider,
+      problem: 'MESSAGING_PROVIDER is twilio, so Meta Cloud API webhooks are not served here',
+    });
+    return respond(response, 404, 'Not found');
+  }
 
   // --- the public website (architecture step 6) ---------------------------
   if (request.method === 'GET' && url.pathname === '/') {
@@ -340,26 +351,94 @@ async function handleRequest(
 
   if (request.method === 'GET' && url.pathname === '/webhook') {
     const result = verifySubscription(url.searchParams, config.whatsapp.verifyToken);
+    // Logged on both outcomes. A failed handshake is the one thing Meta shows
+    // you itself; a *succeeded* one is how you know the URL and token are
+    // right and the problem is somewhere later.
+    log('webhook.handshake', {
+      ok: result.status === 200,
+      status: result.status,
+      mode: url.searchParams.get('hub.mode'),
+      tokenSent: describeSecret(url.searchParams.get('hub.verify_token')),
+      tokenConfigured: describeSecret(config.whatsapp.verifyToken),
+    });
     return respond(response, result.status, result.body);
   }
 
   if (request.method === 'POST' && url.pathname === '/webhook') {
     const rawBody = await readBody(request);
-    if (!verifySignature(rawBody, request.headers['x-hub-signature-256'] as string | undefined, config.whatsapp.appSecret)) {
+    const signature = request.headers['x-hub-signature-256'] as string | undefined;
+
+    // Logged before anything can reject it, so the log answers "did it
+    // arrive?" independently of what happened next.
+    log('webhook.received', {
+      bytes: rawBody.length,
+      hasSignature: Boolean(signature),
+      contentType: String(request.headers['content-type'] ?? '(none)'),
+    });
+
+    if (!verifySignature(rawBody, signature, config.whatsapp.appSecret)) {
+      // No part of either digest is logged. The causes are a secret from a
+      // different Meta app, an empty variable the host accepted, or something
+      // in front of the server altering the body — and the byte count plus
+      // the secret's length separate those without revealing anything.
+      log('webhook.signature', {
+        ok: false,
+        status: 401,
+        reason: !signature ? 'no x-hub-signature-256 header' : 'digest did not match the app secret',
+        bytes: rawBody.length,
+        appSecret: describeSecret(config.whatsapp.appSecret),
+      });
       return respond(response, 401, 'Invalid signature');
     }
+    log('webhook.signature', { ok: true });
 
     let events;
+    let parsed: unknown;
     try {
-      events = parseWebhookPayload(JSON.parse(rawBody.toString('utf8')));
-    } catch {
+      parsed = JSON.parse(rawBody.toString('utf8'));
+      events = parseWebhookPayload(parsed);
+    } catch (error) {
+      logError('webhook.parse_failed', error, { status: 400, bytes: rawBody.length });
       return respond(response, 400, 'Malformed payload');
     }
 
+    // Zero events is the quiet case that looks like a bug and is not: Meta
+    // also delivers delivery receipts and read receipts on this hook, and
+    // those legitimately produce nothing to answer. Naming the fields present
+    // is what distinguishes "a status update arrived" from "a message arrived
+    // and we failed to understand it".
+    log('webhook.parsed', {
+      events: events.length,
+      fields: describeWebhookFields(parsed),
+    });
+
     // Acknowledge before doing the work, or Meta will redeliver.
     respond(response, 200, 'ok');
+    log('webhook.responded', { status: 200, events: events.length });
+
     for (const event of events) {
-      await router.handle(event);
+      const fromOwner = samePhone(event.from, config.ownerPhone);
+      log('webhook.routing', {
+        to: fromOwner ? 'owner' : 'customer',
+        from: redactPhone(event.from),
+        type: event.type,
+        textLength: event.text?.length ?? 0,
+        hasMedia: Boolean(event.mediaId),
+      });
+
+      // Previously uncaught. After the 200 has been sent, a throw here became
+      // an unhandled rejection with nothing tying it to the message that
+      // caused it — which is the shape of "the agent does not respond".
+      try {
+        await router.handle(event);
+        log('webhook.handled', { from: redactPhone(event.from), to: fromOwner ? 'owner' : 'customer' });
+      } catch (error) {
+        logError('webhook.handler_failed', error, {
+          from: redactPhone(event.from),
+          to: fromOwner ? 'owner' : 'customer',
+          type: event.type,
+        });
+      }
     }
     return;
   }
@@ -469,7 +548,11 @@ if (import.meta.filename === process.argv[1]) {
   server.listen(active.port, () => {
     console.log(`Eppic WhatsApp agent listening on :${active.port}`);
     console.log(`Rules: ${getRules().paths.playbook}`);
-    console.log(`Owner: ${active.ownerName} ${active.ownerPhone}`);
+    // The owner's full number is no longer printed. These lines end up in a
+    // hosting provider's log aggregator, and his number is as personal as a
+    // customer's.
+    console.log(`Owner: ${active.ownerName} ${redactPhone(active.ownerPhone)}`);
+    logStartupConfiguration(active);
   });
 }
 
