@@ -17,7 +17,7 @@ corrections. Storage, battery, damage and box differences prevent exact reuse.
 ## Try it without a Meta account
 
 ```bash
-npm install
+npm ci
 npm run sim
 ```
 
@@ -27,7 +27,7 @@ runs in memory, so nothing touches real records.
 `/sign` signs the contract the way a customer would on their phone.
 
 ```bash
-npm test          # 191 tests, no network
+npm test          # no network, no accounts
 npm run typecheck
 ```
 

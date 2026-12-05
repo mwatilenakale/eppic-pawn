@@ -496,4 +496,303 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX market_observations_recent ON market_observations(category_slug, variant, observed_at);
   `,
+
+  // 14 — when each number last messaged us, for Meta's 24-hour window.
+  //
+  // WhatsApp only delivers a free-form message within 24 hours of the *user's*
+  // last message to the business. Outside it, only a pre-approved template
+  // arrives — and a free-form send does not fail loudly, it simply never
+  // reaches anybody. So the one thing the system must know before sending is
+  // when that number last spoke to us.
+  //
+  // One row per phone number rather than a query over `messages`, for three
+  // reasons found by asking:
+  //
+  //   1. The window belongs to the *number*, not a conversation. A customer
+  //      who has borrowed twice has two conversations, one of them closed, and
+  //      a new conversation opening does not reopen their window.
+  //   2. Lukas and the hire have no conversation at all. Their inbound
+  //      messages were recorded nowhere, so the system could not tell whether
+  //      the approval request — the message every decision in this project
+  //      depends on — would even be delivered.
+  //   3. It holds Meta's own send time, not ours. A webhook delivered after an
+  //      outage would otherwise look freshly received and open a window that
+  //      closed days ago.
+  //
+  // `last_inbound_at` is Meta's timestamp where we have it. A row that
+  // predates this table has none, and the absence is deliberately not filled
+  // in: unknown must read as "closed", because guessing "open" means a silent
+  // non-delivery, and guessing "closed" only costs a template.
+  `
+  CREATE TABLE inbound_windows (
+    phone           TEXT PRIMARY KEY,
+    last_inbound_at TEXT NOT NULL,
+    -- 'meta' when it is the platform's own send time, 'received' when all we
+    -- had was the moment the webhook reached us. A caller deciding whether to
+    -- risk a free-form send is entitled to know which.
+    source          TEXT NOT NULL CHECK (source IN ('meta', 'received')),
+    updated_at      TEXT NOT NULL
+  );
+  `,
+
+  // 15 — reserve before sending: no duplicate notice after a crash/restart.
+  // 'sending' after restart means unknown delivery, not permission to retry.
+  `
+  CREATE TABLE collection_notices (
+    loan_id TEXT NOT NULL REFERENCES loans(id),
+    kind TEXT NOT NULL CHECK (kind IN ('reminder', 'final')),
+    state TEXT NOT NULL CHECK (state IN ('sending', 'accepted', 'failed')),
+    provider_message_id TEXT,
+    error TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (loan_id, kind)
+  );
+  `,
+  // 16 — deduplicate customer AND owner commands across Twilio retries/restarts.
+  // A processing/failed receipt must be reconciled, never blindly replayed.
+  `
+  CREATE TABLE twilio_receipts (
+    message_id TEXT PRIMARY KEY,
+    state TEXT NOT NULL CHECK (state IN ('processing', 'handled', 'failed')),
+    created_at TEXT NOT NULL
+  );
+  `,
+  // 17 — when the item physically arrived, and who says so.
+  //
+  // Lukas, 30 October 2026: "They can't sign until the item has been
+  // received, so when they sign it is assumed that the item has been
+  // received by our staff and is in the possession of the pawn shop."
+  //
+  // That rule is what makes the rest of the accounting correct. Signing
+  // creates the loan, posts the principal and the interest and starts the
+  // 30-day clock — which is right *only* if signing cannot happen before the
+  // item is in the shop. Nothing enforced that: the signing link went out by
+  // WhatsApp and a customer could open it at home days before travelling in,
+  // owing interest on an item still in their kitchen, while the agreement
+  // told them the loan started at handover.
+  //
+  // Recording receipt is not an approval and is not withheld from staff —
+  // the hire takes the item in and inspects it. Deciding the money stays
+  // Lukas's and is unaffected.
+  `
+  ALTER TABLE items ADD COLUMN received_at TEXT;
+  ALTER TABLE items ADD COLUMN received_by TEXT REFERENCES users(id);
+  `,
+  // 18 — the lead: which figure they chose, and who they are.
+  //
+  // Lukas, 24 November 2026: "Somebody must only sign up after they choose
+  // the amounts. After the evaluator runs and gives numbers, after they
+  // choose the number, then they must sign up to continue."
+  //
+  // Until now the website recorded that a pre-check happened and nothing
+  // about the person. Every figure was shown at once and the only action was
+  // "Continue on WhatsApp", so the shop never learned which of the two deals
+  // a visitor actually wanted, and learned nothing at all about anyone who
+  // did not go on to send a message.
+  //
+  // Nullable throughout, deliberately: a visitor who looks at the figures and
+  // leaves is still a recorded pre-check, as before. These columns fill in
+  // only once they choose, which is the moment they stop being a visitor.
+  //
+  // The two figures shown are stored when the estimate is made, and the one
+  // chosen is copied across when they choose. Both, deliberately:
+  //
+  //   - The figure they were shown is the figure they decided on. Pricing the
+  //     item again at the choosing step could return a different number, and
+  //     moving the amount after somebody has picked it is how trust is lost —
+  //     quite apart from paying for the same estimate twice.
+  //   - It cannot come back through the form instead. A hidden field is
+  //     whatever the browser says it is, so a forged post would file a lead at
+  //     an invented figure. The server has to be able to look it up.
+  `
+  ALTER TABLE prechecks ADD COLUMN quote_loan_cents INTEGER;
+  ALTER TABLE prechecks ADD COLUMN quote_buy_now_cents INTEGER;
+  ALTER TABLE prechecks ADD COLUMN chosen_option TEXT;
+  ALTER TABLE prechecks ADD COLUMN chosen_amount_cents INTEGER;
+  ALTER TABLE prechecks ADD COLUMN lead_name TEXT;
+  ALTER TABLE prechecks ADD COLUMN lead_phone TEXT;
+  ALTER TABLE prechecks ADD COLUMN chosen_at TEXT;
+  CREATE INDEX prechecks_leads ON prechecks(chosen_at) WHERE chosen_at IS NOT NULL;
+  `,
+  // 19 — permanent business knowledge, and the proposals waiting to become it.
+  //
+  // The shop's accumulated expertise, which is meant to outlast any AI
+  // provider, any model and any rewrite of the chat interface. It is the thing
+  // the business is supposed to be building.
+  //
+  // WHY THIS IS NOT `price_adjustments`, the table that already looks like it
+  // ought to do this job: that one expires after fourteen days, deliberately,
+  // because Lukas said so — "if I gave you a certain price within those 2
+  // weeks we can use that price again, after that we need to research a new
+  // price." That is right for a price and wrong for knowledge. "An iPhone
+  // with a swollen battery is a decline, not a discount" does not go stale in
+  // a fortnight; "an iPhone 13 Pro is worth N$3,500" does. Putting both in
+  // one table breaks one of them, so they stay separate.
+  //
+  // Everything arrives as a proposal. `status` is the whole safety model:
+  //   proposed  — anyone or anything may create this. Carries no authority.
+  //   approved  — the owner said yes. This is the only status that is read
+  //               back as business knowledge.
+  //   rejected  — the owner said no. Kept, so the same suggestion is not
+  //               endlessly re-proposed.
+  //   superseded— replaced by a later record, which names it in `supersedes`.
+  //   archived  — withdrawn from use without being wrong.
+  //
+  // `approved_by` is a hard foreign key to a user and the CHECK ties it to
+  // the status, so an approved row without an approver cannot exist at all —
+  // not through a bug, not through a tool call, not through a prompt. The
+  // authority lives in the schema rather than in instructions to a model.
+  //
+  // `source` records where a claim came from: owner, staff, customer,
+  // research, ai, outcome. A customer's market observation and the owner's
+  // ruling can both be stored without the first ever being mistaken for the
+  // second.
+  `
+  CREATE TABLE knowledge (
+    id              TEXT PRIMARY KEY,
+    -- What kind of claim: 'valuation', 'inspection', 'fraud', 'market',
+    -- 'policy', 'process', 'category'. Free text rather than a CHECK, so a
+    -- new kind of knowledge does not need a migration.
+    kind            TEXT NOT NULL,
+    -- One sentence, how the owner would say it. This is what gets retrieved
+    -- and shown, so it has to stand alone.
+    claim           TEXT NOT NULL,
+    -- The reasoning, evidence and circumstances. Longer form.
+    detail          TEXT NOT NULL DEFAULT '',
+    -- Where it applies. NULL category means it applies everywhere.
+    category_slug   TEXT,
+    variant         TEXT,
+    -- Free-text specification scope, e.g. "iPhone 13 and later, 128GB+".
+    applies_to      TEXT NOT NULL DEFAULT '',
+    -- 'NA' for Namibia-wide, 'Windhoek', or empty for no geographic limit.
+    region          TEXT NOT NULL DEFAULT '',
+
+    source          TEXT NOT NULL CHECK (source IN ('owner','staff','customer','research','ai','outcome')),
+    -- The user behind it where there is one; NULL for ai/research/outcome.
+    author          TEXT REFERENCES users(id),
+    -- Supporting evidence as JSON: urls, dates, loan refs, prices.
+    evidence        TEXT NOT NULL DEFAULT '[]',
+    confidence      TEXT NOT NULL DEFAULT 'unverified'
+                      CHECK (confidence IN ('unverified','observed','corroborated','established')),
+
+    status          TEXT NOT NULL DEFAULT 'proposed'
+                      CHECK (status IN ('proposed','approved','rejected','superseded','archived')),
+    -- Only the owner may approve, and an approved row must name who did.
+    approved_by     TEXT REFERENCES users(id),
+    approved_at     TEXT,
+    -- Why it was rejected or archived, for the next person who proposes it.
+    decision_note   TEXT NOT NULL DEFAULT '',
+
+    -- Knowledge that genuinely should be revisited can say so. NULL means it
+    -- does not expire, which is the point of this table.
+    review_after    TEXT,
+
+    supersedes      TEXT REFERENCES knowledge(id),
+    version         INTEGER NOT NULL DEFAULT 1,
+
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL,
+
+    -- An approved row must name who approved it. Deliberately one-directional:
+    -- a record that was approved and is later superseded or archived keeps its
+    -- approver, because who accepted it and when is history worth holding. The
+    -- two-way form of this check (status = 'approved') = (approved_by IS NOT
+    -- NULL) was the first thing written here and it made superseding an
+    -- approved record impossible.
+    CHECK (status <> 'approved' OR (approved_by IS NOT NULL AND approved_at IS NOT NULL))
+  );
+  CREATE INDEX knowledge_live ON knowledge(status, kind, category_slug);
+  CREATE INDEX knowledge_queue ON knowledge(status, created_at) WHERE status = 'proposed';
+
+  -- Full-text search over the claim and its detail, so retrieval into a new
+  -- conversation does not depend on an embedding service being reachable.
+  -- Semantic retrieval can be added alongside this later; it should not be a
+  -- prerequisite for the thing working.
+  CREATE VIRTUAL TABLE knowledge_fts USING fts5(
+    claim, detail, applies_to,
+    content = 'knowledge',
+    content_rowid = 'rowid',
+    tokenize = 'porter unicode61'
+  );
+  CREATE TRIGGER knowledge_fts_insert AFTER INSERT ON knowledge BEGIN
+    INSERT INTO knowledge_fts(rowid, claim, detail, applies_to)
+      VALUES (new.rowid, new.claim, new.detail, new.applies_to);
+  END;
+  CREATE TRIGGER knowledge_fts_delete AFTER DELETE ON knowledge BEGIN
+    INSERT INTO knowledge_fts(knowledge_fts, rowid, claim, detail, applies_to)
+      VALUES ('delete', old.rowid, old.claim, old.detail, old.applies_to);
+  END;
+  CREATE TRIGGER knowledge_fts_update AFTER UPDATE ON knowledge BEGIN
+    INSERT INTO knowledge_fts(knowledge_fts, rowid, claim, detail, applies_to)
+      VALUES ('delete', old.rowid, old.claim, old.detail, old.applies_to);
+    INSERT INTO knowledge_fts(rowid, claim, detail, applies_to)
+      VALUES (new.rowid, new.claim, new.detail, new.applies_to);
+  END;
+
+  -- A refusal to let anything but an approval set 'approved'. The capability
+  -- check in access.ts is the first line; this is the one that holds even if
+  -- a future tool, prompt or bug gets past it. Defence in depth, in the same
+  -- spirit as the append-only ledger triggers.
+  CREATE TRIGGER knowledge_approval_is_owners BEFORE UPDATE OF status ON knowledge
+  WHEN new.status = 'approved' AND (
+    new.approved_by IS NULL
+    OR NOT EXISTS (SELECT 1 FROM users WHERE id = new.approved_by AND role = 'owner')
+  )
+  BEGIN
+    SELECT RAISE(ABORT, 'knowledge can only be approved by the owner');
+  END;
+  CREATE TRIGGER knowledge_approval_is_owners_insert BEFORE INSERT ON knowledge
+  WHEN new.status = 'approved' AND (
+    new.approved_by IS NULL
+    OR NOT EXISTS (SELECT 1 FROM users WHERE id = new.approved_by AND role = 'owner')
+  )
+  BEGIN
+    SELECT RAISE(ABORT, 'knowledge can only be approved by the owner');
+  END;
+  `,
+  // 20 — every AI call, what it cost, and whether it was allowed.
+  //
+  // Nothing recorded what the valuation AI spent, so the first anyone would
+  // know about a runaway was the invoice. This is the ledger the spend gate
+  // reads, and the reason it is a table rather than a counter is that "how
+  // much have we spent today" and "what did we spend it on" are the same
+  // question asked at different zoom levels.
+  //
+  // Cost is stored in micro-dollars — integers — like every other amount in
+  // this system. A budget compared with floating point drifts, and a spending
+  // cap is the worst possible place for that.
+  //
+  // `price_in_micro` and `price_out_micro` record the per-million-token price
+  // used at the time, so a later price change does not rewrite the history of
+  // what the shop actually spent. Model prices move; this table should still
+  // add up next year.
+  //
+  // `allowed` is false for a call the gate refused. Those rows matter more
+  // than the successful ones: they are how a ceiling that is set too low
+  // shows up as "the suggestion stopped appearing" rather than as a mystery.
+  `
+  CREATE TABLE ai_spend (
+    id                TEXT PRIMARY KEY,
+    at                TEXT NOT NULL,
+    -- 'valuation', 'studio', 'research'. What the money was for.
+    purpose           TEXT NOT NULL,
+    model             TEXT NOT NULL,
+    prompt_tokens     INTEGER NOT NULL DEFAULT 0,
+    completion_tokens INTEGER NOT NULL DEFAULT 0,
+    cost_micro_usd    INTEGER NOT NULL DEFAULT 0,
+    price_in_micro    INTEGER NOT NULL DEFAULT 0,
+    price_out_micro   INTEGER NOT NULL DEFAULT 0,
+    -- Whether the call happened. False means the gate stopped it.
+    allowed           INTEGER NOT NULL DEFAULT 1 CHECK (allowed IN (0, 1)),
+    -- Why it was refused, for the row the owner will be looking at.
+    refusal           TEXT NOT NULL DEFAULT '',
+    item_id           TEXT REFERENCES items(id),
+    actor             TEXT NOT NULL DEFAULT 'agent'
+  );
+  CREATE INDEX ai_spend_at ON ai_spend(at);
+  CREATE INDEX ai_spend_allowed ON ai_spend(allowed, at);
+  `,
 ];
+
+

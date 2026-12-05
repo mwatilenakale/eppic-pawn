@@ -30,6 +30,7 @@ const SECTIONS = {
   requirements: 5,
   screening: 6,
   collections: 8,
+  records: 9,
 } as const;
 
 /** Rate-table rows the rest of the system looks up by name. */
@@ -51,6 +52,20 @@ export interface Category {
    * Empty is legal: a category with no list is matched on its own name only.
    */
   recognise: string[];
+}
+
+/**
+ * What the AI may spend (section 9). Money in micro-dollars, integers, for
+ * the same reason loans are in cents: a cap kept in floating point is a cap
+ * that drifts.
+ */
+export interface AiBudget {
+  dailyMicroUsd: number;
+  monthlyMicroUsd: number;
+  /** The burst guard. A daily cap alone lets a loop spend it in a minute. */
+  callsPerHour: number;
+  routineModel: string;
+  carefulModel: string;
 }
 
 export interface RateRule {
@@ -109,6 +124,8 @@ export interface Playbook {
   };
   /** Days an override by Lukas is reused before it expires (section 3). */
   adjustmentMemoryDays: number;
+  /** What the AI may spend, and which model does which job (section 9). */
+  aiBudget: AiBudget;
   rates: RateRule[];
   grace: { defaultDays: number; flexibleUpToDays: number };
   partialPaymentCompounds: boolean;
@@ -120,6 +137,25 @@ export interface Playbook {
      * extension to be allowed at all.
      */
     extensionCeilingPct: number;
+    /**
+     * Section 8 step 2: days before the due date a reminder goes out. One
+     * message, that many days out.
+     */
+    reminderDaysBeforeDue: number;
+    /**
+     * Section 8 step 2: a final notice on the last day of grace — "pay today,
+     * or from tomorrow the item is up for sale".
+     *
+     * On the last day rather than after it, because a warning the customer can
+     * still act on is worth something and one they cannot is just bad news.
+     */
+    finalNoticeOnLastGraceDay: boolean;
+    /**
+     * Whether the system keeps chasing once grace has gone. False: by then the
+     * customer has had a reminder and a final warning and there is nothing
+     * left to tell them.
+     */
+    chaseAfterGrace: boolean;
   };
   /** Documents the customer brings in (section 5). */
   requirements: string[];
@@ -136,6 +172,35 @@ export interface Playbook {
   proofOfPurchaseAboveCents: number;
   /** Screening bullets per category slug (section 6). */
   screening: Map<string, ChecklistItem[]>;
+  /**
+   * Named detail photos per category slug (section 6, "Detail photos").
+   *
+   * One photo of the item is not a pre-screen. These are the pictures the
+   * shop has to *have* rather than tick — the back of the TV with its serial,
+   * a screenshot of a phone's battery health — and each one is asked for by
+   * name so it arrives under a known kind instead of being filed as whatever
+   * photo question happened to be pending.
+   */
+  detailPhotos: Map<string, DetailPhoto[]>;
+  /**
+   * How to find out, for a customer who answered "not sure" (section 6,
+   * "How to check"). Keyed by the phrase to look for in the question.
+   *
+   * Ordered, because the first matching phrase wins and some are substrings
+   * of others. Empty when the document says nothing, which is the behaviour
+   * before any of this existed: no hint, and the question still gets asked.
+   */
+  howToCheck: { phrase: string; advice: string }[];
+}
+
+/** A picture the customer is asked for by name (section 6). */
+export interface DetailPhoto {
+  /** Stored as `item_photos.kind`, so it must stay stable once in use. */
+  kind: string;
+  /** What the customer is asked to send, in the document's words. */
+  ask: string;
+  /** Marked `[decide]` in the document — inferred, not yet Lukas's word. */
+  provisional: boolean;
 }
 
 export function loadPlaybook(path: string): Playbook {
@@ -163,11 +228,14 @@ export function loadPlaybook(path: string): Playbook {
     variantHints: readVariantHints(need(SECTIONS.categories, 'what we accept')),
     loanSizing: readLoanSizing(path, need(SECTIONS.loanSizing, 'loan sizing')),
     adjustmentMemoryDays: readAdjustmentMemoryDays(path, need(SECTIONS.loanSizing, 'loan sizing')),
+    aiBudget: readAiBudget(path, need(SECTIONS.records, 'records')),
     rates: readRates(path, need(SECTIONS.rates, 'interest rates & terms')),
     ...readGraceAndPartials(path, need(SECTIONS.rates, 'interest rates & terms')),
     collections: readCollections(path, need(SECTIONS.collections, 'default & collections')),
     ...readRequirements(path, need(SECTIONS.requirements, 'requirements')),
     screening,
+    detailPhotos: readDetailPhotos(path, need(SECTIONS.screening, 'item screening checklists')),
+    howToCheck: readHowToCheck(path, need(SECTIONS.screening, 'item screening checklists')),
   };
 }
 
@@ -191,15 +259,15 @@ function readOwnerLabel(path: string, markdown: string): string {
 
 /**
  * The number on the contract, on the website and on the flyer. It lives in the
- * playbook's header line ("Windhoek. WhatsApp: 081-282-3046.") rather than in
+ * playbook's header line ("Windhoek. WhatsApp: 081-555-0100.") rather than in
  * code, because changing the shop's number should mean editing one document —
  * not hunting through pages, agreements and links for a copy that went stale.
  */
 function readBusinessNumber(path: string, markdown: string): string {
-  // Mid-sentence in the header: "Windhoek. WhatsApp: 081-282-3046. Run solo…"
+  // Mid-sentence in the header: "Windhoek. WhatsApp: 081-555-0100. Run solo…"
   const match = /WhatsApp:\s*(\+?[\d\s()-]{7,})/i.exec(markdown);
   if (!match) {
-    throw new PlaybookError(path, 'the header does not give the business WhatsApp number (expected a line like "WhatsApp: 081-282-3046")');
+    throw new PlaybookError(path, 'the header does not give the business WhatsApp number (expected a line like "WhatsApp: 081-555-0100")');
   }
   return match[1]!.trim().replace(/[.,]$/, '');
 }
@@ -251,6 +319,42 @@ function readProofThreshold(path: string, block: string): number {
     throw new PlaybookError(path, `section ${SECTIONS.requirements} does not say above what value proof of purchase is required`);
   }
   return Math.round(Number(match[1]!.replace(/,/g, '')) * 100);
+}
+
+/**
+ * The "How to check" hints out of section 6.
+ *
+ * Lukas, 30 October 2026: a customer who is not sure should be told where to
+ * look before the shop treats the question as unanswerable. Each bullet is
+ * `phrase: what to tell them`, and the phrase is matched against the question
+ * text so rewording a question keeps its hint.
+ *
+ * Absent means no hints, not an error: a missing hint leaves the question
+ * exactly as it was asked before, whereas a missing *rule* would be a gap the
+ * shop cannot operate with. A malformed bullet inside the subsection does
+ * throw, because that is a typo rather than a decision.
+ */
+function readHowToCheck(path: string, block: string): { phrase: string; advice: string }[] {
+  const heading = /^####\s+How to check.*$/im.exec(block);
+  if (!heading) return [];
+
+  const after = block.slice(heading.index + heading[0].length);
+  const next = /^#{1,4}\s/m.exec(after);
+  const body = next ? after.slice(0, next.index) : after;
+
+  const hints: { phrase: string; advice: string }[] = [];
+  for (const bullet of bullets(body)) {
+    const text = plain(bullet);
+    const match = /^([^:]{2,60}?)\s*:\s*(.+)$/is.exec(text);
+    if (!match) {
+      throw new PlaybookError(
+        path,
+        `section ${SECTIONS.screening} "How to check" line "${text.slice(0, 50)}" is not written as "phrase: what to tell them"`,
+      );
+    }
+    hints.push({ phrase: match[1]!.toLowerCase().trim(), advice: match[2]!.replace(/\s+/g, ' ').trim() });
+  }
+  return hints;
 }
 
 export class PlaybookError extends Error {
@@ -366,6 +470,59 @@ function readAdjustmentMemoryDays(path: string, block: string): number {
   return Number(match[1]);
 }
 
+/**
+ * What the AI is allowed to spend (section 9).
+ *
+ * Read from the playbook rather than hard-coded for the same reason as every
+ * other limit: Lukas changes his own ceilings. Parsed out of the table so the
+ * numbers he reads are the numbers in force.
+ *
+ * Money is held in micro-dollars — integers — for the same reason loan
+ * amounts are held in cents. A budget compared with floating point would
+ * drift, and the one number that must never quietly creep is a spending cap.
+ */
+function readAiBudget(path: string, block: string): AiBudget {
+  const rows = tableRows(block).map((cells) => cells.map(plain));
+  const find = (pattern: RegExp): string | null =>
+    rows.find((cells) => pattern.test(cells[0] ?? ''))?.[1]?.trim() ?? null;
+
+  const money = (label: string, pattern: RegExp): number => {
+    const raw = find(pattern);
+    const match = raw ? /(?:US\$|\$|USD)?\s*([\d.,]+)/i.exec(raw) : null;
+    if (!match) {
+      throw new PlaybookError(path, `section ${SECTIONS.records} does not say the AI's ${label}`);
+    }
+    const dollars = Number(match[1]!.replace(/,/g, ''));
+    if (!Number.isFinite(dollars) || dollars < 0) {
+      throw new PlaybookError(path, `the AI's ${label} in section ${SECTIONS.records} is not a number`);
+    }
+    return Math.round(dollars * 1_000_000);
+  };
+
+  const callsPerHour = (() => {
+    const raw = find(/questions? per hour|calls? per hour/i);
+    const match = raw ? /(\d+)/.exec(raw) : null;
+    if (!match) {
+      throw new PlaybookError(path, `section ${SECTIONS.records} does not say how many AI questions per hour`);
+    }
+    return Number(match[1]);
+  })();
+
+  const model = (label: string, pattern: RegExp): string => {
+    const raw = find(pattern);
+    if (!raw) throw new PlaybookError(path, `section ${SECTIONS.records} does not name the ${label} model`);
+    return raw;
+  };
+
+  return {
+    dailyMicroUsd: money('spend per day', /spend per day|daily spend/i),
+    monthlyMicroUsd: money('spend per month', /spend per month|monthly spend/i),
+    callsPerHour,
+    routineModel: model('routine', /routine model/i),
+    carefulModel: model('careful', /careful model/i),
+  };
+}
+
 function readRates(path: string, block: string): RateRule[] {
   const rows = tableRows(block);
   if (rows.length === 0) throw new PlaybookError(path, `section ${SECTIONS.rates} has no rate table`);
@@ -430,7 +587,7 @@ function readCollections(path: string, block: string): Playbook['collections'] {
   if (marginThresholdPct === null) {
     throw new PlaybookError(path, `section ${SECTIONS.collections} does not state the margin threshold`);
   }
-  // Section 8 step 3, the 70% line. Deliberately a separate read from the
+  // Section 8 step 3, the 75% line. Deliberately a separate read from the
   // margin threshold: the two tests measure against different bases and can
   // disagree, and the document says so.
   const ceilingLine = block
@@ -441,11 +598,55 @@ function readCollections(path: string, block: string): Playbook['collections'] {
   if (extensionCeilingPct === null) {
     throw new PlaybookError(
       path,
-      `section ${SECTIONS.collections} does not state the extension ceiling (expected a line like "at or below 70% of current market value")`,
+      `section ${SECTIONS.collections} does not state the extension ceiling (expected a line like "at or below 75% of current market value")`,
     );
   }
 
-  return { marginThresholdPct, extensionCeilingPct };
+  // Section 8 step 2, the outreach cadence. Lukas's decision, 25 October
+  // 2026; before that the document said "direct outreach" and never said when,
+  // which is a rule nobody should be inventing in a transport.
+  const reminderLine = block
+    .split('\n')
+    .map(plain)
+    .find((line) => /reminder before the due date/i.test(line));
+  const reminderDaysBeforeDue = reminderLine ? dayCount(reminderLine) : null;
+  if (reminderDaysBeforeDue === null) {
+    throw new PlaybookError(
+      path,
+      `section ${SECTIONS.collections} does not say how many days before the due date a reminder goes out`,
+    );
+  }
+
+  // The final warning, and the absence of chasing after it. Both read rather
+  // than assumed: "nothing after grace" is a decision, and somebody who later
+  // thinks more chasing is better should have to edit the document to get it.
+  const lines = block.split('\n').map(plain);
+  const finalNotice = lines.find((line) => /final notice/i.test(line) && /grace/i.test(line));
+  const afterGrace = lines.find((line) => /after grace runs out/i.test(line));
+
+  if (!finalNotice) {
+    throw new PlaybookError(
+      path,
+      `section ${SECTIONS.collections} does not say when the final notice goes out (expected a line like "Final notice on the last day of grace")`,
+    );
+  }
+  if (!afterGrace) {
+    throw new PlaybookError(path, `section ${SECTIONS.collections} does not say what happens after grace runs out`);
+  }
+
+  return {
+    marginThresholdPct,
+    extensionCeilingPct,
+    reminderDaysBeforeDue,
+    finalNoticeOnLastGraceDay: /last day of grace/i.test(finalNotice),
+    chaseAfterGrace: !/nothing after/i.test(afterGrace),
+  };
+}
+
+/** `Reminder before the due date: 3 days.` -> 3 */
+function dayCount(line: string): number | null {
+  const match = /(\d+)\s*days?/i.exec(line);
+  return match ? Number(match[1]) : null;
 }
 
 function readScreening(block: string): Map<string, ChecklistItem[]> {
@@ -454,7 +655,14 @@ function readScreening(block: string): Map<string, ChecklistItem[]> {
   // Section 6 introduces each category with a bold heading on its own line;
   // bullets underneath belong to it, even when a bullet itself starts bold
   // (e.g. the consoles `**[decide, draft proposed]**` item).
-  for (const { label, body } of labelledBlocks(block, { inlineBullets: false })) {
+  //
+  // Cut at the first `###`, the same as section 5. The detail-photo
+  // subsection is written in exactly this shape — a bold category heading
+  // with bullets under it — so without the cut every "send a screenshot of
+  // the battery health screen" would also become a screening check, which
+  // means a worksheet line for the hire and a yes/no question for the
+  // customer about a photo they had already sent.
+  for (const { label, body } of labelledBlocks(untilSubsection(block), { inlineBullets: false })) {
     const slug = slugify(label);
     const items = bullets(body).map(plain).map((text, index) => ({
       id: `${slug}-${index + 1}`,
@@ -466,4 +674,55 @@ function readScreening(block: string): Map<string, ChecklistItem[]> {
   }
 
   return screening;
+}
+
+/**
+ * The detail photos, out of section 6's `### Detail photos` subsection.
+ *
+ * Each bullet is `kind: what to ask the customer`. The kind is stored on the
+ * photo row, so it is read from the document rather than derived from the
+ * text — the wording of an ask will be reworded, and a reworded ask must not
+ * silently become a different kind and leave the old pictures orphaned.
+ *
+ * Returns an empty map when the subsection is absent. That is deliberate and
+ * is the one place in this file that does not throw: the rest of section 6 is
+ * a rule the shop cannot operate without, whereas no detail photos simply
+ * means the intake asks what it asked before. A malformed *bullet* inside the
+ * subsection does throw, because that is a typo in a rule rather than its
+ * absence.
+ */
+function readDetailPhotos(path: string, block: string): Map<string, DetailPhoto[]> {
+  const photos = new Map<string, DetailPhoto[]>();
+  const heading = /^###\s+Detail photos.*$/im.exec(block);
+  if (!heading) return photos;
+
+  // From that heading to the next `###`, or the end of the section.
+  const after = block.slice(heading.index + heading[0].length);
+  const next = /^###\s/m.exec(after);
+  const body = next ? after.slice(0, next.index) : after;
+
+  for (const { label, body: lines } of labelledBlocks(body, { inlineBullets: false })) {
+    const slug = slugify(label);
+    const entries: DetailPhoto[] = [];
+    for (const bullet of bullets(lines)) {
+      const text = plain(bullet);
+      // A `[decide]` note addressed to Lukas, not a photo to ask for.
+      if (/^\*{0,2}\[decide/i.test(text)) continue;
+      const match = /^([a-z][a-z0-9-]*)\s*:\s*(.+)$/is.exec(text);
+      if (!match) {
+        throw new PlaybookError(
+          path,
+          `section ${SECTIONS.screening} detail photo "${text.slice(0, 60)}" is not written as "kind: what to ask"`,
+        );
+      }
+      entries.push({
+        kind: match[1]!.toLowerCase(),
+        ask: match[2]!.replace(/\s+/g, ' ').trim(),
+        provisional: /\[decide/i.test(text),
+      });
+    }
+    if (entries.length > 0) photos.set(slug, entries);
+  }
+
+  return photos;
 }

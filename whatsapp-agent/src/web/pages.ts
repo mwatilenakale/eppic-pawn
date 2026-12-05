@@ -20,7 +20,23 @@ import type { Question } from '../intake/questions.ts';
 import { THEME, iconFor } from './theme.ts';
 import { whatsappLink, type PrecheckOutcome, type PrecheckQuote } from './precheck.ts';
 
-const STEPS = ['Item', 'Details', 'Research', 'Quote'] as const;
+// "Estimate", not "Research": there is no retrieval step behind it. See the
+// comment on the submit button below (Codex's website audit, finding D).
+/**
+ * The submit label.
+ *
+ * Deliberately not "Research market value". The valuator sends the
+ * description to a model against a fixed schema; it retrieves no listings,
+ * and the page shows no sources, comparables or dates that would back such a
+ * claim. Codex's website audit, finding D.
+ *
+ * A TypeScript comment and not an HTML one, which is where this started: an
+ * HTML comment is served to the browser, so the word stayed on the page and
+ * the test that forbids it kept failing — correctly.
+ */
+const ESTIMATE_BUTTON = 'Work out an estimate &rarr;';
+
+const STEPS = ['Item', 'Details', 'Estimate', 'Quote'] as const;
 
 /** "the manager" → "The manager", for a heading or the start of a sentence. */
 function capitalise(text: string): string {
@@ -42,12 +58,13 @@ function page(title: string, body: string, whatsapp: string, step?: number): str
 ${step ? stepBar(step) : ''}
 ${body}
 <footer>${escapeHtml(BUSINESS.name)} t/a ${escapeHtml(BUSINESS.tradingAs)} · ${escapeHtml(BUSINESS.place)}<br>
-WhatsApp ${escapeHtml(whatsapp)}</footer>
+WhatsApp ${escapeHtml(whatsapp)}<br>
+<a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/data-deletion">Delete my data</a></footer>
 </div></body>
 </html>`;
 }
 
-/** 1 Item → 2 Details → 3 Research → 4 Quote. */
+/** 1 Item → 2 Details → 3 Estimate → 4 Quote. */
 function stepBar(current: number): string {
   return `<div class="step-bar">${STEPS.map((label, index) => {
     const number = index + 1;
@@ -74,9 +91,11 @@ export function landingPage(rules: Rules): string {
 
   return page(`${BUSINESS.tradingAs} — cash against your item, in Windhoek`, `
     <header>
-      <h1>Cash for your<br>stuff. Today.</h1>
-      <p class="lead">Get an instant estimate on what ${escapeHtml(BUSINESS.tradingAs)} would lend you —
-      or pay you outright — in ${escapeHtml(BUSINESS.place.split(',')[0]!)}. No name or number needed.</p>
+      <span class="label">${escapeHtml(BUSINESS.tradingAs)} &middot; ${escapeHtml(BUSINESS.place)}</span>
+      <h1>What is your<br>stuff worth?</h1>
+      <p class="lead">A free value check from a pawn shop in
+      ${escapeHtml(BUSINESS.place.split(',')[0]!)}. See what your item is worth second-hand, what we would
+      lend you against it, and what we would pay to buy it outright. No name or number needed.</p>
     </header>
 
     <div class="card">
@@ -90,7 +109,8 @@ export function landingPage(rules: Rules): string {
         <li>Tell us what the item is and answer a few questions.</li>
         <li>We work out an estimate from what the item is worth second-hand.</li>
         <li>${escapeHtml(capitalise(rules.playbook.ownerLabel))} checks it and confirms the final figure on WhatsApp.</li>
-        <li>You sign on your phone, then bring the item in.</li>
+        <li>You bring the item in and we check it over.</li>
+        <li>Once it is checked and accepted, you sign on your phone and take the cash.</li>
       </ul>
     </div>
 
@@ -141,7 +161,7 @@ export function questionsPage(
   category: { slug: string; label: string },
   variant: string | null,
   questions: Question[],
-  options: { description?: string; error?: string } = {},
+  options: { description?: string; error?: string; answers?: Record<string, string> } = {},
 ): string {
   const variants = rules.variantsFor(category.slug);
 
@@ -171,7 +191,17 @@ export function questionsPage(
         <div class="choices">
           ${['yes', 'no', 'not sure']
             .map(
-              (choice) => `<label><input type="radio" name="${escapeHtml(question.id)}" value="${choice}"${choice === 'not sure' ? ' checked' : ''}><span>${choice}</span></label>`,
+              // Whatever they already chose stays chosen. This used to check
+              // "not sure" unconditionally, so a customer corrected on their
+              // description — "please add its storage size" — got the form
+              // back with all eight answers reset. Re-submitting then recorded
+              // "not sure" against questions they had answered yes, which is
+              // the shop being told something untrue about the item, not just
+              // an annoyance. Falls back to "not sure" only when there is no
+              // previous answer, which is the first visit.
+              (choice) => `<label><input type="radio" name="${escapeHtml(question.id)}" value="${choice}"${
+                choice === (options.answers?.[question.id] ?? 'not sure') ? ' checked' : ''
+              }><span>${choice}</span></label>`,
             )
             .join('')}
         </div>
@@ -198,14 +228,19 @@ export function questionsPage(
       </div>
 
       ${fields}
-      <button class="btn btn-primary" type="submit">Research market value &rarr;</button>
+      <button class="btn btn-primary" type="submit">${ESTIMATE_BUTTON}</button>
     </form>
 
     <p class="muted">We don't ask for your name or number here, and nothing you enter is an application.</p>`,
     rules.playbook.whatsapp, 2);
 }
 
-export function outcomePage(outcome: PrecheckOutcome, whatsapp: string, ownerLabel: string): string {
+export function outcomePage(
+  outcome: PrecheckOutcome,
+  whatsapp: string,
+  ownerLabel: string,
+  precheckId?: string,
+): string {
   const link = whatsappLink(whatsapp, outcome.whatsappText);
 
   if (outcome.status === 'not-accepted') {
@@ -226,6 +261,15 @@ export function outcomePage(outcome: PrecheckOutcome, whatsapp: string, ownerLab
 
     ${outcome.quote?.belowMinimum ? '' : verificationBanner(ownerLabel)}
 
+    ${/*
+       * The choice sits directly under the figures, not at the foot of the
+       * page. Everything below it — what to bring, what they were unsure
+       * about, what gets checked in person — is useful and none of it should
+       * stand between seeing a number and acting on it. Codex's website
+       * audit, finding F: "the quote is too long before the next action."
+       */ ''}
+    ${chooseOrMessage(outcome, link, whatsapp, precheckId)}
+
     ${
       outcome.notes.length
         ? `<div class="card">
@@ -241,6 +285,22 @@ export function outcomePage(outcome: PrecheckOutcome, whatsapp: string, ownerLab
     </div>
 
     ${
+      outcome.weWillCheck.length
+        ? `<div class="card">
+             <h2>You weren't sure about ${outcome.weWillCheck.length === 1 ? 'one thing' : `${outcome.weWillCheck.length} things`} — that's fine</h2>
+             <p class="muted">Here is where to look, if you want to. If you still can't tell, bring the
+             item anyway: we check ${outcome.weWillCheck.length === 1 ? 'it' : 'these'} ourselves when you come in. The estimate above stands,
+             and ${escapeHtml(ownerLabel)} gives you the firm amount once ${outcome.weWillCheck.length === 1 ? 'that is' : 'those are'} checked.</p>
+             <ul class="plain">${outcome.weWillCheck
+               .map((entry) => `<li><strong>${escapeHtml(entry.question)}</strong>${
+                 entry.howToCheck ? `<br><span class="muted">${escapeHtml(entry.howToCheck)}</span>` : ''
+               }</li>`)
+               .join('')}</ul>
+           </div>`
+        : ''
+    }
+
+    ${
       outcome.verifiedInPerson.length
         ? `<div class="card">
              <h2>Checked when you bring it in</h2>
@@ -249,8 +309,144 @@ export function outcomePage(outcome: PrecheckOutcome, whatsapp: string, ownerLab
         : ''
     }
 
-    <a class="btn btn-primary" href="${escapeHtml(link)}">Continue on WhatsApp</a>
-    <p class="muted" style="text-align:center;margin-top:var(--space-3)">or message ${escapeHtml(whatsapp)}</p>`,
+    ${/*
+       * Somebody who read to the bottom needs an action there too, but not a
+       * second copy of the same card — two identical "Which would you like?"
+       * headings on one page read as a bug. A link back to the real one.
+       */ ''}
+    ${
+      outcome.quote && !outcome.quote.belowMinimum && precheckId
+        ? `<p class="muted" style="text-align:center"><a href="#choose">Choose an option above &uarr;</a></p>`
+        : ''
+    }`,
+    whatsapp, 4);
+}
+
+/**
+ * The choice, and why it is here rather than earlier.
+ *
+ * Lukas, 24 November 2026: *"Somebody must only sign up after they choose the
+ * amounts. After the evaluator runs and gives numbers, after they choose the
+ * number, then they must sign up to continue."*
+ *
+ * So nothing is asked of a visitor until they have seen both figures and
+ * decided they want one. Until then the page takes nothing and gives
+ * everything, which is the whole point of a lead-generation page.
+ *
+ * With no figure to choose between — below the minimum, or no estimate at all
+ * — there is nothing to decide, so it stays a plain WhatsApp link rather than
+ * asking somebody to "choose" between one option and none.
+ */
+function chooseOrMessage(
+  outcome: PrecheckOutcome,
+  link: string,
+  whatsapp: string,
+  precheckId?: string,
+): string {
+  const quote = outcome.quote;
+  if (!quote || quote.belowMinimum || !precheckId) {
+    return `<a class="btn btn-primary" href="${escapeHtml(link)}">Continue on WhatsApp</a>
+    <p class="muted" style="text-align:center;margin-top:var(--space-3)">or message ${escapeHtml(whatsapp)}</p>`;
+  }
+
+  const option = (value: string, label: string, note: string, amountCents: number, style: string) =>
+    `<form method="post" action="/continue" style="margin:0">
+      <input type="hidden" name="precheck" value="${escapeHtml(precheckId)}">
+      <input type="hidden" name="option" value="${value}">
+      <button class="btn ${style}" type="submit">${label} &mdash; ${escapeHtml(formatAmount(amountCents))}</button>
+      <p class="muted" style="text-align:center;margin:var(--space-2) 0 var(--space-4)">${note}</p>
+    </form>`;
+
+  return `<div class="card" id="choose">
+      <h2>Which would you like?</h2>
+      <p class="muted" style="margin-bottom:var(--space-4)">Pick one to carry on. We will ask for your name and
+      number on the next screen — nothing before that.</p>
+      ${option('pawn', 'Pawn it, keep it', 'A loan against the item. Pay it back with interest and the item is yours again.', quote.loanCents, 'btn-primary')}
+      ${option('sell', 'Sell it outright', 'More cash now, and the item becomes ours.', quote.buyNowCents, 'btn-success')}
+    </div>
+    <p class="muted" style="text-align:center">Not sure yet? <a href="${escapeHtml(link)}">Ask on WhatsApp</a>
+    or message ${escapeHtml(whatsapp)}.</p>`;
+}
+
+/**
+ * The sign-up, which exists only because somebody chose a figure.
+ *
+ * Two fields. Not Google: a Google account hands back an email address, and
+ * every single thing this shop does afterwards happens on WhatsApp — the
+ * approval, the questions, the photos, the reminders, the signing link. An
+ * email is the one identifier the business cannot use.
+ */
+export function signUpPage(
+  itemLabel: string,
+  precheckId: string,
+  option: 'pawn' | 'sell',
+  amountCents: number,
+  whatsapp: string,
+  error?: string,
+): string {
+  const what = option === 'pawn' ? 'a loan against' : 'to sell';
+  return page('Your details — Eppic Pawn Shop', `
+    <header>
+      <h1>Nearly there</h1>
+      <p class="lead">You chose ${what} your ${escapeHtml(itemLabel)} at about
+      ${escapeHtml(formatAmount(amountCents))}. We need two things to carry on.</p>
+    </header>
+
+    ${error ? `<div class="verification-banner" role="alert"><strong>${escapeHtml(error)}</strong></div>` : ''}
+
+    <form method="post" action="/continue" class="card">
+      <input type="hidden" name="precheck" value="${escapeHtml(precheckId)}">
+      <input type="hidden" name="option" value="${option}">
+      <input type="hidden" name="step" value="details">
+
+      <div class="input-group">
+        <label class="input-label" for="name">Your name</label>
+        <input class="input" type="text" id="name" name="name" required maxlength="120" autocomplete="name">
+      </div>
+
+      <div class="input-group">
+        <label class="input-label" for="phone">Your WhatsApp number</label>
+        <input class="input" type="tel" id="phone" name="phone" required maxlength="24" autocomplete="tel"
+               inputmode="tel" placeholder="081 123 4567">
+        <p class="muted">This is where ${escapeHtml(whatsapp)} will reply to you. We do not call and we do
+        not pass it on.</p>
+      </div>
+
+      <button class="btn btn-primary" type="submit">Continue &rarr;</button>
+    </form>
+
+    <p class="muted" style="text-align:center">No password, and no account to remember. Your number is how we
+    find you again.</p>`,
+    whatsapp, 4);
+}
+
+/** Chosen, details taken, and the last step is their own first message. */
+export function leadThanksPage(
+  name: string,
+  option: 'pawn' | 'sell',
+  amountCents: number,
+  link: string,
+  whatsapp: string,
+  ownerLabel: string,
+): string {
+  return page('Thank you — Eppic Pawn Shop', `
+    <header>
+      <h1>Thanks, ${escapeHtml(name.split(/\s+/)[0] ?? name)}</h1>
+      <p class="lead">We have your ${option === 'pawn' ? 'loan' : 'sale'} enquiry at about
+      ${escapeHtml(formatAmount(amountCents))}, and ${escapeHtml(ownerLabel)} will see it.</p>
+    </header>
+
+    <div class="card">
+      <h2>One more tap</h2>
+      <p>Send us the message below and we can start straight away — we will ask for a few photos and the
+      details of the item, then ${escapeHtml(ownerLabel)} confirms your figure.</p>
+      <p class="muted">The amount above is still an estimate. Nobody has seen your item yet, and the firm
+      figure comes after it has been checked at the shop.</p>
+    </div>
+
+    <a class="btn btn-primary" href="${escapeHtml(link)}">Open WhatsApp</a>
+    <p class="muted" style="text-align:center;margin-top:var(--space-3)">or message ${escapeHtml(whatsapp)}
+    yourself &mdash; we have your number either way.</p>`,
     whatsapp, 4);
 }
 
@@ -310,7 +506,7 @@ function noQuoteCard(ownerLabel: string): string {
   return `<div class="card">
     <h2>${escapeHtml(capitalise(ownerLabel))} will work out your figure</h2>
     <p class="lead" style="margin-top:var(--space-3)">We could not price this one automatically — send it over on
-    WhatsApp with a photo and he will come back to you himself.</p>
+    WhatsApp with a photo and you will get a figure back.</p>
   </div>`;
 }
 
@@ -320,7 +516,8 @@ function verificationBanner(ownerLabel: string): string {
     <span class="verification-icon" aria-hidden="true">&#9888;</span>
     <h2>This is an estimate, not an offer</h2>
     <p class="lead" style="margin-top:var(--space-2)">
-      Every figure here is worked out from what the item is worth second-hand. ${escapeHtml(capitalise(ownerLabel))} confirms the final
+      Every figure here is worked out from an automated guess at what the item is worth second-hand. It is
+      not a checked selling price, and nobody has seen your item yet. ${escapeHtml(capitalise(ownerLabel))} confirms the final
       amount once the item and the photos have been seen — it can go up or down.
     </p>
   </div>`;

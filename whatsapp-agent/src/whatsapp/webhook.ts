@@ -6,7 +6,7 @@
  * without it anyone who finds it could impersonate Lukas and approve a loan.
  */
 
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 
 export interface InboundEvent {
   /** E.164 with a leading +. */
@@ -24,7 +24,7 @@ export function normalizePhone(input: string, defaultCountryCode = '264'): strin
   const digits = input.replace(/[^\d+]/g, '');
   if (digits.startsWith('+')) return digits;
   if (digits.startsWith('00')) return `+${digits.slice(2)}`;
-  // Namibian local form: 081 282 3046 -> +264 81 282 3046
+  // Namibian local form: 081 555 0100 -> +264 81 555 0100
   if (digits.startsWith('0')) return `+${defaultCountryCode}${digits.slice(1)}`;
   return `+${digits}`;
 }
@@ -42,10 +42,27 @@ export function verifySubscription(
   const token = query.get('hub.verify_token');
   const challenge = query.get('hub.challenge') ?? '';
 
-  if (mode === 'subscribe' && token && verifyToken && token === verifyToken) {
+  if (mode === 'subscribe' && token && verifyToken && sameSecret(token, verifyToken)) {
     return { status: 200, body: challenge };
   }
   return { status: 403, body: 'Verification failed' };
+}
+
+/**
+ * Constant-time string comparison, for the verify token.
+ *
+ * `===` on a secret leaks its length and, in principle, its leading bytes
+ * through timing. The handshake endpoint is public and unauthenticated, so an
+ * attacker can call it as often as they like; the signature check next door
+ * already uses `timingSafeEqual` and this should match it rather than being
+ * the weaker of the two.
+ *
+ * Hashed first because `timingSafeEqual` throws on a length mismatch, and the
+ * length is itself something not worth leaking.
+ */
+function sameSecret(left: string, right: string): boolean {
+  const digest = (value: string) => createHash('sha256').update(value, 'utf8').digest();
+  return timingSafeEqual(digest(left), digest(right));
 }
 
 /**
@@ -131,4 +148,16 @@ export function parseWebhookPayload(payload: unknown): InboundEvent[] {
 
 function isKnownType(type: string | undefined): type is InboundEvent['type'] {
   return type === 'text' || type === 'image' || type === 'document' || type === 'audio' || type === 'video';
+}
+
+/**
+ * Meta sends `timestamp` as Unix seconds in a string. Null for anything that
+ * is not one, because a wrong time here is worse than no time: an unknown
+ * window reads as shut, which costs a template, while a wrong one reads as
+ * open and costs a message nobody receives.
+ */
+export function metaTimestampToIso(timestamp: string | undefined): string | null {
+  if (!timestamp || !/^\d{9,11}$/.test(timestamp)) return null;
+  const date = new Date(Number(timestamp) * 1000);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }

@@ -12,6 +12,7 @@ import { randomBytes } from 'node:crypto';
 import { formatAmount } from '../money.ts';
 import type { Rules } from '../playbook/index.ts';
 import { ContractError, type Contract, type Store } from '../store/index.ts';
+import { inflateSync } from 'node:zlib';
 import { addDays } from '../valuation.ts';
 import { buildContract, type ContractDocument } from './document.ts';
 
@@ -20,6 +21,16 @@ export { signingPage, signedPage, contractErrorPage } from './page.ts';
 
 /** A signature bigger than this is not a signature. */
 const MAX_SIGNATURE_BYTES = 1_000_000;
+
+/**
+ * Below this alpha a pixel is not a mark.
+ *
+ * Not zero, because the pad draws with a round cap and anti-aliases, so the
+ * faintest edge of a stroke is a handful of alpha. A stray almost-invisible
+ * pixel should not count as a signature either, so this sits just above the
+ * noise floor rather than at it.
+ */
+const MIN_VISIBLE_ALPHA = 8;
 
 /** How long a signing link stays valid. */
 const DEFAULT_VALID_DAYS = 7;
@@ -131,7 +142,8 @@ export class ContractService {
       customerMessage: this.#customerMessage(document, signingUrl),
       ownerMessage:
         `Contract ${number} is ready for ${customer.name ?? customer.phone} — ${formatAmount(document.terms.principalCents)} at ${document.terms.ratePct}% over ${document.terms.termDays} days.\n` +
-        `They have been sent the signing link. The loan starts when they sign and hand the item over, not before.`,
+        'They have been sent the signing link. The item is already with you and the check is done, so the loan ' +
+        'starts the moment they sign.',
     };
   }
 
@@ -165,6 +177,24 @@ export class ContractService {
   sign(token: string, submission: { name: string; idNumber: string; signatureDataUrl: string }): SignedContract {
     const contract = this.openForSigning(token);
     if (contract.status === 'signed') throw new ContractError(`Contract ${contract.number} is already signed`);
+
+    // The item has to be in the shop before anyone signs.
+    //
+    // Lukas, 30 October 2026: "They can't sign until the item has been
+    // received, so when they sign it is assumed that the item has been
+    // received by our staff and is in the possession of the pawn shop."
+    //
+    // This is what makes everything below correct. Signing creates the loan,
+    // posts the principal and the interest, and starts the clock, and the
+    // agreement tells the customer the loan starts at handover — all true
+    // together only if signing cannot happen first. Nothing enforced it, so a
+    // customer could open the link at home and start owing interest on an
+    // item still in their kitchen (Codex's website audit, finding A).
+    if (!this.#store.item(contract.item_id)?.received_at) {
+      throw new ContractError(
+        'This agreement can only be signed at the shop, once the item is with us. Bring it in and you can sign here.',
+      );
+    }
 
     const name = submission.name.trim();
     const idNumber = submission.idNumber.trim();
@@ -235,7 +265,7 @@ export class ContractService {
       customerPhone,
       customerMessage:
         `Contract ${contract.number} is signed — thank you, ${name}.\n\n` +
-        `Bring the item and your documents in to collect ${formatAmount(contract.principal_cents)}. ` +
+        `Collect ${formatAmount(contract.principal_cents)} from the counter. ` +
         `${formatAmount(contract.total_due_cents)} is due by ${contract.due_date}, with a grace period to ${contract.grace_ends_date}.`,
       ownerMessage:
         `✍️ ${name} signed contract ${contract.number} (${formatAmount(contract.principal_cents)} on ${item.description || 'the item'}).\n` +
@@ -252,11 +282,18 @@ export class ContractService {
       `To repay: ${formatAmount(document.terms.totalDueCents)} by ${document.schedule.dueDate} (${document.terms.ratePct}% over ${document.terms.termDays} days)`,
       `Grace period: ${document.terms.graceDays} days, until ${document.schedule.graceEndsDate}`,
       '',
-      'Read and sign it here before you come in:',
+      // Not "before you come in" any more. The agreement is released after
+      // the physical check (playbook section 7), so by the time this arrives
+      // the customer is at the counter with the item already handed over.
+      'Read it and sign here:',
       signingUrl,
       '',
-      'Bring with you:',
-      ...document.requirements.map((requirement) => `• ${requirement}`),
+      // Deliberately not "your month starts when you sign". It should, and
+      // it nearly does now that release happens with the customer at the
+      // counter — but the dates are still fixed when the contract is issued,
+      // so on the rare release-tonight-sign-tomorrow it would be false.
+      // Reported in docs/website-audit.md, finding A, and not ours to decide.
+      'The dates and the amount to repay are on the agreement above.',
     ].join('\n');
   }
 }
@@ -271,5 +308,111 @@ function readSignatureImage(dataUrl: string): Buffer | null {
   if (image.length === 0 || image.length > MAX_SIGNATURE_BYTES) return null;
   // PNG magic number — the pad produces one; anything else is not from it.
   if (!image.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return null;
+  // And something has to have been drawn on it. See `hasInk`.
+  if (!hasInk(image)) return null;
   return image;
+}
+
+/**
+ * Is there anything actually drawn on this?
+ *
+ * Found by Codex's website audit, 30 October 2026, and confirmed: the checks
+ * above are checks on the *format*, so a fully transparent PNG passed them,
+ * created the loan and posted N$3,750 principal with N$1,087.50 interest. The
+ * shop would have held a signed agreement with nothing on it.
+ *
+ * It is reachable through ordinary use, not only by a crafted request. The
+ * pad's resize handler assigns `canvas.width`, which by specification clears
+ * the canvas, and it did not reset the "signed" flag — so a customer who
+ * rotated their phone after signing submitted a blank image and got a
+ * thank-you page. That half is fixed in `page.ts` too, but the client is not
+ * where this belongs: the browser is untrusted, and a signature is the one
+ * thing in this system a person is later held to.
+ *
+ * So the bytes are decoded here. Only the subset `canvas.toDataURL()` emits is
+ * accepted — 8 bits per channel, RGB or RGBA, no interlacing — and anything
+ * else is refused rather than guessed at, because an image this function
+ * cannot read is not an image it can vouch for.
+ */
+function hasInk(png: Buffer): boolean {
+  try {
+    let width = 0, height = 0, channels = 0;
+    const data: Buffer[] = [];
+
+    // Walk the chunks. Length, type, payload, CRC — repeat to IEND.
+    for (let at = 8; at + 8 <= png.length; ) {
+      const length = png.readUInt32BE(at);
+      const type = png.toString('ascii', at + 4, at + 8);
+      const body = png.subarray(at + 8, at + 8 + length);
+      if (at + 12 + length > png.length) return false;
+
+      if (type === 'IHDR') {
+        width = body.readUInt32BE(0);
+        height = body.readUInt32BE(4);
+        const depth = body[8], colour = body[9], interlace = body[12];
+        if (depth !== 8 || interlace !== 0) return false;
+        if (colour === 6) channels = 4;
+        else if (colour === 2) channels = 3;
+        else return false;
+      } else if (type === 'IDAT') {
+        data.push(body);
+      } else if (type === 'IEND') break;
+
+      at += 12 + length;
+    }
+
+    if (width <= 0 || height <= 0 || channels === 0 || data.length === 0) return false;
+    const raw = inflateSync(Buffer.concat(data));
+    const stride = width * channels;
+    if (raw.length < (stride + 1) * height) return false;
+
+    // Un-filter, one scanline at a time, keeping the previous line for the
+    // filters that refer to it. Doing this properly matters: a transparent
+    // image can still have non-zero bytes on the wire, so looking at the raw
+    // deflate output without reversing the filters would be a guess.
+    const previous = Buffer.alloc(stride);
+    const current = Buffer.alloc(stride);
+    for (let row = 0; row < height; row += 1) {
+      const start = row * (stride + 1);
+      const filter = raw[start]!;
+      raw.copy(current, 0, start + 1, start + 1 + stride);
+
+      for (let i = 0; i < stride; i += 1) {
+        const left = i >= channels ? current[i - channels]! : 0;
+        const up = previous[i]!;
+        const upLeft = i >= channels ? previous[i - channels]! : 0;
+        let add = 0;
+        if (filter === 1) add = left;
+        else if (filter === 2) add = up;
+        else if (filter === 3) add = (left + up) >> 1;
+        else if (filter === 4) {
+          // Paeth: whichever of the three neighbours the gradient is nearest.
+          const estimate = left + up - upLeft;
+          const dLeft = Math.abs(estimate - left);
+          const dUp = Math.abs(estimate - up);
+          const dUpLeft = Math.abs(estimate - upLeft);
+          add = dLeft <= dUp && dLeft <= dUpLeft ? left : dUp <= dUpLeft ? up : upLeft;
+        } else if (filter !== 0) return false;
+        current[i] = (current[i]! + add) & 0xff;
+      }
+
+      for (let x = 0; x < width; x += 1) {
+        const pixel = x * channels;
+        // RGBA: anything not fully transparent is a mark. RGB: anything not
+        // white, since a pad with no alpha channel comes back as white paper.
+        if (channels === 4) {
+          if (current[pixel + 3]! > MIN_VISIBLE_ALPHA) return true;
+        } else if (current[pixel]! < 250 || current[pixel + 1]! < 250 || current[pixel + 2]! < 250) {
+          return true;
+        }
+      }
+
+      current.copy(previous);
+    }
+
+    return false;
+  } catch {
+    // Unreadable is not signed.
+    return false;
+  }
 }

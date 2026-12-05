@@ -64,6 +64,13 @@ export interface Item {
   description: string;
   declared_details: string;
   status: string;
+  /**
+   * When the item physically arrived at the shop, and who recorded it.
+   * Null until somebody says it is here — and nobody can sign before that
+   * (playbook section 7, "The item has to be here first").
+   */
+  received_at?: string | null;
+  received_by?: string | null;
 }
 export interface Valuation {
   id: string;
@@ -129,6 +136,24 @@ export interface LedgerEntry {
   reverses_entry_id: string | null;
   created_at: string;
 }
+/** A website pre-check, plus the lead's choice once they have made one. */
+export interface PrecheckRow {
+  id: string;
+  category_slug: string;
+  variant: string | null;
+  description: string;
+  answers: string;
+  status: string;
+  created_at: string;
+  quote_loan_cents: number | null;
+  quote_buy_now_cents: number | null;
+  chosen_option: string | null;
+  chosen_amount_cents: number | null;
+  lead_name: string | null;
+  lead_phone: string | null;
+  chosen_at: string | null;
+}
+
 export interface AuditRow {
   id: string;
   at: string;
@@ -588,7 +613,62 @@ export class Store {
    * Records an inbound message. Returns null when WhatsApp redelivers a
    * message we already handled, so retries never double-run the intake step.
    */
-  recordInbound(message: { conversationId: string; providerMessageId?: string | null; body?: string; mediaId?: string | null }): string | null {
+  // --- Meta's 24-hour window (migration 14) --------------------------------
+
+  /**
+   * Notes that this number messaged us, and when.
+   *
+   * Called for **every** inbound message from every number — customer, owner
+   * and staff alike — because the shop's number sending to any of them is
+   * subject to the same 24-hour rule, and the approval request to Lukas is the
+   * message this whole project depends on.
+   *
+   * `at` is Meta's own send time when we have it. Only ever moves forward: a
+   * webhook redelivered out of order must not wind somebody's window back.
+   */
+  noteInbound(phone: string, at?: string | null): void {
+    const tail = phone.replace(/\D/g, '').slice(-9);
+    if (tail.length < 9) return;
+
+    const source = at ? 'meta' : 'received';
+    const when = at ?? this.#now();
+
+    this.db
+      .prepare(
+        'INSERT INTO inbound_windows (phone, last_inbound_at, source, updated_at) VALUES (?, ?, ?, ?)' +
+          ' ON CONFLICT(phone) DO UPDATE SET' +
+          '   last_inbound_at = CASE WHEN excluded.last_inbound_at > last_inbound_at THEN excluded.last_inbound_at ELSE last_inbound_at END,' +
+          '   source = CASE WHEN excluded.last_inbound_at > last_inbound_at THEN excluded.source ELSE source END,' +
+          '   updated_at = excluded.updated_at',
+      )
+      .run(tail, when, source, this.#now());
+  }
+
+  /**
+   * When this number last messaged us, or null if we have never heard from
+   * them — which a caller must read as "the window is shut", not as "no
+   * restriction". Guessing the window is open costs a message nobody
+   * receives; guessing it is shut costs the price of a template.
+   */
+  lastInboundAt(phone: string): { at: string; source: 'meta' | 'received' } | null {
+    const tail = phone.replace(/\D/g, '').slice(-9);
+    if (tail.length < 9) return null;
+
+    const row = this.db
+      .prepare('SELECT last_inbound_at, source FROM inbound_windows WHERE phone = ?')
+      .get(tail) as { last_inbound_at: string; source: 'meta' | 'received' } | undefined;
+
+    return row ? { at: row.last_inbound_at, source: row.source } : null;
+  }
+
+  recordInbound(message: {
+    conversationId: string;
+    providerMessageId?: string | null;
+    body?: string;
+    mediaId?: string | null;
+    /** Meta's own send time, where the webhook gave us one. */
+    at?: string | null;
+  }): string | null {
     if (message.providerMessageId) {
       const seen = this.db
         .prepare('SELECT id FROM messages WHERE provider_message_id = ?')
@@ -599,7 +679,17 @@ export class Store {
     const id = randomUUID();
     this.db
       .prepare("INSERT INTO messages (id, conversation_id, direction, provider_message_id, body, media_id, created_at) VALUES (?, ?, 'in', ?, ?, ?, ?)")
-      .run(id, message.conversationId, message.providerMessageId ?? null, message.body ?? '', message.mediaId ?? null, this.#now());
+      .run(
+        id,
+        message.conversationId,
+        message.providerMessageId ?? null,
+        message.body ?? '',
+        message.mediaId ?? null,
+        // Meta's send time where we have it. Using our receipt time instead
+        // made a webhook delivered after an outage look freshly arrived, which
+        // would reopen a 24-hour window that had closed days earlier.
+        message.at ?? this.#now(),
+      );
     return id;
   }
 
@@ -666,6 +756,50 @@ export class Store {
 
   item(itemId: string): Item | null {
     return (this.db.prepare('SELECT * FROM items WHERE id = ?').get(itemId) as unknown as Item) ?? null;
+  }
+
+  /**
+   * Records that the item is physically in the shop.
+   *
+   * Idempotent on purpose: the first person to say so is the one recorded,
+   * and saying it twice is a thing people do. Not an approval — the hire
+   * takes items in, and this writes no money.
+   */
+  markItemReceived(itemId: string, actor: string): Item | null {
+    this.db
+      .prepare('UPDATE items SET received_at = ?, received_by = ?, updated_at = ? WHERE id = ? AND received_at IS NULL')
+      .run(this.#now(), actor, this.#now(), itemId);
+    this.audit({ actor, action: 'item.received', entity: 'item', entityId: itemId });
+    return this.item(itemId);
+  }
+
+  /**
+   * Re-prices an approval after the physical check, before the agreement.
+   *
+   * Lukas, 24 November 2026: *"this amount is not approved — even if it's
+   * approved it's still subject to final product inspection, so it's a
+   * ballpark amount."* Until this existed, the figure he gave before anybody
+   * had seen the item was the only figure the contract could carry, so a
+   * cracked screen left him choosing between overpaying and killing a deal he
+   * would happily have done lower.
+   *
+   * The old figure is not lost: `suggested_loan_cents` still holds what was
+   * estimated, and the audit row holds what he first said. A revision is his
+   * decision like the original was, so it is recorded against him.
+   */
+  reviseApproval(approvalId: string, amountCents: number, actor: string, reason: string): void {
+    const before = this.db
+      .prepare('SELECT approved_loan_cents FROM approvals WHERE id = ?')
+      .get(approvalId) as { approved_loan_cents: number | null } | undefined;
+
+    this.db.prepare('UPDATE approvals SET approved_loan_cents = ? WHERE id = ?').run(amountCents, approvalId);
+    this.audit({
+      actor,
+      action: 'approval.revised',
+      entity: 'approval',
+      entityId: approvalId,
+      details: { fromCents: before?.approved_loan_cents ?? null, toCents: amountCents, reason },
+    });
   }
 
   /** Stores a photo encrypted on disk and links it to the item. */
@@ -1280,6 +1414,50 @@ export class Store {
 
   // --- contracts ---------------------------------------------------------
 
+  /** Claim once per loan and kind, atomically, before any network request. */
+  reserveCollectionNotice(loanId: string, kind: 'reminder' | 'final'): boolean {
+    const at = this.#now();
+    return Number(this.db.prepare("INSERT OR IGNORE INTO collection_notices (loan_id, kind, state, created_at, updated_at) VALUES (?, ?, 'sending', ?, ?)").run(loanId, kind, at, at).changes) === 1;
+  }
+
+  collectionNotice(loanId: string, kind: 'reminder' | 'final'): { state: 'sending' | 'accepted' | 'failed'; provider_message_id: string | null; error: string } | null {
+    return this.db.prepare('SELECT state, provider_message_id, error FROM collection_notices WHERE loan_id = ? AND kind = ?').get(loanId, kind) as { state: 'sending' | 'accepted' | 'failed'; provider_message_id: string | null; error: string } | undefined ?? null;
+  }
+
+  finishCollectionNotice(loanId: string, kind: 'reminder' | 'final', result: { providerMessageId: string } | { error: string }): void {
+    const accepted = 'providerMessageId' in result;
+    if (accepted && !result.providerMessageId) throw new Error('A notice needs a provider message ID');
+    this.db.prepare("UPDATE collection_notices SET state = ?, provider_message_id = ?, error = ?, updated_at = ? WHERE loan_id = ? AND kind = ? AND state = 'sending'")
+      .run(accepted ? 'accepted' : 'failed', accepted ? result.providerMessageId : null, accepted ? '' : result.error, this.#now(), loanId, kind);
+  }
+
+  collectionNoticesNeedingReview(): number {
+    return Number((this.db.prepare("SELECT COUNT(*) n FROM collection_notices WHERE state <> 'accepted'").get() as { n: number }).n);
+  }
+
+  /**
+   * Inbound WhatsApp messages that were taken in and not handled.
+   *
+   * Dispatch is deliberately at-most-once: a message that fails is never
+   * replayed, because replaying it could repeat a money command. That policy
+   * is right, and it makes this count the only way anyone learns it happened.
+   * Without it a failed receipt lived in stderr and in a hand-written SQL
+   * query — and the case that matters is Lukas's own: he types *APPROVE A1B2*,
+   * handling throws, the row is marked failed, and he is told nothing, so he
+   * believes a customer has been approved who has not.
+   *
+   * `processing` counts too. After a restart it means the outcome is unknown,
+   * not that the work is still running.
+   */
+  inboundNeedingReview(): { failed: number; unfinished: number } {
+    const row = this.db
+      .prepare(
+        "SELECT SUM(state = 'failed') AS failed, SUM(state = 'processing') AS unfinished FROM twilio_receipts",
+      )
+      .get() as { failed: number | null; unfinished: number | null };
+    return { failed: Number(row.failed ?? 0), unfinished: Number(row.unfinished ?? 0) };
+  }
+
   /** `EPP-2026-0007` — sequential within the year the contract is issued. */
   nextContractNumber(year: number): string {
     const row = this.db
@@ -1420,10 +1598,16 @@ export class Store {
     description?: string;
     answers: unknown;
     status: string;
+    /** The two figures shown, so the one they choose can be read back here. */
+    loanCents?: number | null;
+    buyNowCents?: number | null;
   }): string {
     const id = randomUUID();
     this.db
-      .prepare('INSERT INTO prechecks (id, category_slug, variant, description, answers, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .prepare(
+        'INSERT INTO prechecks (id, category_slug, variant, description, answers, status, created_at,' +
+          ' quote_loan_cents, quote_buy_now_cents) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      )
       .run(
         id,
         precheck.categorySlug,
@@ -1432,8 +1616,55 @@ export class Store {
         JSON.stringify(precheck.answers),
         precheck.status,
         this.#now(),
+        precheck.loanCents ?? null,
+        precheck.buyNowCents ?? null,
       );
     return id;
+  }
+
+  /**
+   * A visitor chose one of the figures and gave their details — the moment
+   * they stop being a visitor and become a lead.
+   *
+   * The amount is stored with the choice because it is the figure they were
+   * shown and decided on. If the estimate moves later, what they saw does not.
+   *
+   * This writes no money, creates no item and approves nothing: it is a note
+   * that somebody wants a deal of this shape. Everything that follows still
+   * goes through intake and Lukas's reply.
+   */
+  claimPrecheck(
+    precheckId: string,
+    lead: { option: string; amountCents: number | null; name: string; phone: string },
+  ): void {
+    this.db
+      .prepare(
+        'UPDATE prechecks SET chosen_option = ?, chosen_amount_cents = ?, lead_name = ?, lead_phone = ?,' +
+          ' chosen_at = ? WHERE id = ?',
+      )
+      .run(lead.option, lead.amountCents, lead.name.slice(0, 120), lead.phone, this.#now(), precheckId);
+    this.audit({
+      actor: 'website',
+      action: 'precheck.chosen',
+      entity: 'precheck',
+      entityId: precheckId,
+      details: { option: lead.option, amountCents: lead.amountCents },
+    });
+  }
+
+  /** A pre-check by id, for the step that follows choosing. */
+  precheck(precheckId: string): PrecheckRow | null {
+    return (this.db.prepare('SELECT * FROM prechecks WHERE id = ?').get(precheckId) as PrecheckRow | undefined) ?? null;
+  }
+
+  /**
+   * Leads who chose a figure, newest first — including the ones who never
+   * went on to message, which is the whole reason this is recorded.
+   */
+  leads(limit = 50): PrecheckRow[] {
+    return this.db
+      .prepare('SELECT * FROM prechecks WHERE chosen_at IS NOT NULL ORDER BY chosen_at DESC LIMIT ?')
+      .all(limit) as unknown as PrecheckRow[];
   }
 
   /** How many pre-checks by category — what the website is actually bringing in. */
@@ -1575,3 +1806,4 @@ function migrate(db: DatabaseSync): void {
     }
   }
 }
+

@@ -15,15 +15,18 @@ import { CloudApiTransport, type WhatsAppTransport } from './whatsapp/transport.
 import { parseWebhookPayload, verifySignature, verifySubscription } from './whatsapp/webhook.ts';
 import { createValuator } from './valuator/index.ts';
 import { ContractError } from './store/index.ts';
-import { ContractService, contractErrorPage, signedPage, signingPage } from './contract/index.ts';
+import { BUSINESS, ContractService, contractErrorPage, signedPage, signingPage } from './contract/index.ts';
 import { CustomerDirectory } from './customers/directory.ts';
-import { chooseCategoryPage, landingPage, outcomePage, questionsPage } from './web/pages.ts';
+import { chooseCategoryPage, landingPage, leadThanksPage, outcomePage, questionsPage, signUpPage } from './web/pages.ts';
+import { dataDeletionPage, privacyPage, termsPage } from './web/legal.ts';
 import { dashboardPage } from './web/dashboard.ts';
 import { DashboardQuery } from './dashboard/index.ts';
 import { can } from './staff/access.ts';
-import { evaluatePrecheck, precheckQuestions, type PrecheckQuote } from './web/precheck.ts';
+import { evaluatePrecheck, precheckQuestions, whatsappLink, type PrecheckQuote } from './web/precheck.ts';
 import { PriceMemory } from './valuator/memory.ts';
 import { QuoteService, missingPhoneDetails } from './valuator/quotes.ts';
+import { inspectionRequest } from './inspection/http.ts';
+import { TwilioTransport, verifiedTwilioForm, dispatchTwilio } from './whatsapp/twilio.ts';
 
 export interface BuiltServer {
   server: Server;
@@ -31,19 +34,29 @@ export interface BuiltServer {
   router: AgentRouter;
   contracts: ContractService;
   config: Config;
+  /** Drain acknowledged webhook work before a cloud rolling restart. */
+  shutdown: () => Promise<void>;
 }
 
 export function buildServer(
   config: Config,
-  overrides: { transport?: WhatsAppTransport; store?: Store; valuator?: Valuator | null } = {},
+  overrides: { transport?: WhatsAppTransport; store?: Store; valuator?: Valuator | null; twilioFetch?: typeof globalThis.fetch } = {},
 ): BuiltServer {
   const rules = getRules();
   const store =
     overrides.store ??
     new Store(config.dbPath, { mediaDirectory: config.mediaDirectory, mediaKey: config.mediaKey });
+  // `shutdown` closes the database, so it must only close one it opened. A
+  // caller that passed its own store still owns it — closing that on their
+  // behalf is how a test ends up reading from a closed handle.
+  const ownsStore = overrides.store === undefined;
 
+  const twilioTransport = config.messagingProvider === 'twilio'
+    ? new TwilioTransport(config.twilio ?? (() => { throw new Error('Missing Twilio configuration'); })(), overrides.twilioFetch)
+    : undefined;
   const transport =
     overrides.transport ??
+    twilioTransport ??
     new CloudApiTransport({ token: config.whatsapp.token, phoneNumberId: config.whatsapp.phoneNumberId });
 
   const memory = new PriceMemory(store, rules);
@@ -91,14 +104,22 @@ export function buildServer(
     }
   };
 
+  const inFlight = new Set<Promise<void>>();
   const server = createServer((request, response) => {
-    handleRequest(request, response, config, router, contracts, store, priceIt).catch((error) => {
+    const work = handleRequest(request, response, config, router, contracts, store, priceIt, twilioTransport).catch((error) => {
       console.error('[server]', error);
       if (!response.headersSent) respond(response, 500, 'Internal error');
     });
+    inFlight.add(work);
+    void work.finally(() => inFlight.delete(work));
   });
 
-  return { server, store, router, contracts, config };
+  const shutdown = async (): Promise<void> => {
+    await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    await Promise.allSettled([...inFlight]);
+    if (ownsStore) store.close();
+  };
+  return { server, store, router, contracts, config, shutdown };
 }
 
 async function handleRequest(
@@ -109,17 +130,71 @@ async function handleRequest(
   contracts: ContractService,
   store: Store,
   priceIt: (categorySlug: string, variant: string | null, description: string) => Promise<PrecheckQuote | null>,
+  twilioTransport?: TwilioTransport,
 ): Promise<void> {
   const url = new URL(request.url ?? '/', `http://${request.headers.host ?? 'localhost'}`);
   const rules = getRules();
+
+  if (await inspectionRequest(request, response, url, store, rules, readBody, respondHtml, (jobId) => {
+    // Fire and forget: the inspector's page must not wait on WhatsApp, and a
+    // send that fails is logged by the router's own error path.
+    void router.inspectionSubmitted(jobId);
+  })) return;
 
   if (request.method === 'GET' && url.pathname === '/health') {
     return respond(response, 200, 'ok');
   }
 
+  if (url.pathname === '/webhooks/twilio' && request.method === 'POST' && twilioTransport && config.twilio) {
+    if (request.headers['content-type']?.split(';')[0]?.trim() !== 'application/x-www-form-urlencoded') {
+      return respond(response, 415, 'Expected form-encoded webhook');
+    }
+    // Use configured public origin, NEVER Host/X-Forwarded-* supplied by callers.
+    const signature = request.headers['x-twilio-signature'];
+    const form = verifiedTwilioForm((await readBody(request)).toString('utf8'),
+      typeof signature === 'string' ? signature : undefined,
+      `${config.publicBaseUrl}${url.pathname}${url.search}`, config.twilio.authToken);
+    if (!form) return respond(response, 401, 'Invalid signature');
+    if (store.db.prepare('SELECT 1 FROM twilio_receipts WHERE message_id = ?').get(form['MessageSid'] ?? '')) {
+      response.writeHead(200, { 'content-type': 'text/xml' }); response.end('<Response/>'); return;
+    }
+    let event;
+    try { event = await twilioTransport.inbound(form); }
+    catch (error) {
+      const status = error instanceof Error && 'status' in error && error.status === 400 ? 400 : 503;
+      return respond(response, status, 'Inbound verification unavailable or invalid');
+    }
+    // Always-on process, not a serverless handler. Reserve before the first await
+    // in router.handle so simultaneous retries cannot repeat owner commands.
+    const processing = dispatchTwilio(store.db, event, (inbound) => router.handle(inbound));
+    response.writeHead(200, { 'content-type': 'text/xml' }); response.end('<Response/>');
+    await processing;
+    return;
+  }
+
+  if (url.pathname === '/webhook' && config.messagingProvider === 'twilio') return respond(response, 404, 'Not found');
+
   // --- the public website (architecture step 6) ---------------------------
   if (request.method === 'GET' && url.pathname === '/') {
     return respondHtml(response, 200, landingPage(rules));
+  }
+
+  // --- the public legal pages ---------------------------------------------
+  //
+  // Required before Meta will publish the app. Deliberately placed with the
+  // landing page and above every authenticated route: they must answer for a
+  // reviewer who holds no credential, and they must never be reachable only
+  // behind a token.
+  //
+  // Nothing on them is customer data, so there is nothing here to protect.
+  if (request.method === 'GET' && url.pathname === '/privacy') {
+    return respondHtml(response, 200, privacyPage(rules));
+  }
+  if (request.method === 'GET' && url.pathname === '/terms') {
+    return respondHtml(response, 200, termsPage(rules));
+  }
+  if (request.method === 'GET' && url.pathname === '/data-deletion') {
+    return respondHtml(response, 200, dataDeletionPage(rules));
   }
 
   // --- the staff dashboard ------------------------------------------------
@@ -134,7 +209,7 @@ async function handleRequest(
     if (!user || !can(user, 'book.chase')) return respond(response, 404, 'Not found');
 
     const dashboard = new DashboardQuery(store, rules).read();
-    return respondHtml(response, 200, dashboardPage(dashboard, user.name, can(user, 'book.totals')));
+    return respondHtml(response, 200, dashboardPage(dashboard, user.name, can(user, 'book.totals'), can(user, 'inspections.work') ? `/staff/${staffLink[1]!}/inspections` : undefined));
   }
 
   if (request.method === 'GET' && url.pathname === '/apply') {
@@ -172,7 +247,7 @@ async function handleRequest(
     if (category && description.trim() && missing.length) {
       return respondHtml(response, 200, questionsPage(rules, category, form.get('variant'),
         precheckQuestions(rules, category.slug, form.get('variant')),
-        { description, error: `Before estimating this item, please add its ${missing.join(' and ')}.` }));
+        { description, answers, error: `Before estimating this item, please add its ${missing.join(' and ')}.` }));
     }
 
     // Step 3 of the design — the research the loader stands for. Lukas's own
@@ -188,17 +263,79 @@ async function handleRequest(
       quote,
     });
 
-    if (category) {
-      store.recordPrecheck({
-        categorySlug: category.slug,
-        variant: form.get('variant'),
-        description,
-        answers: outcome.answers,
-        status: outcome.status,
-      });
+    const precheckId = category
+      ? store.recordPrecheck({
+          categorySlug: category.slug,
+          variant: form.get('variant'),
+          description,
+          answers: outcome.answers,
+          status: outcome.status,
+          loanCents: outcome.quote?.loanCents ?? null,
+          buyNowCents: outcome.quote?.buyNowCents ?? null,
+        })
+      : undefined;
+
+    return respondHtml(response, 200, outcomePage(outcome, rules.playbook.whatsapp, rules.playbook.ownerLabel, precheckId));
+  }
+
+  // --- choosing a figure, and only then signing up ------------------------
+  //
+  // Lukas, 24 November 2026: "Somebody must only sign up after they choose
+  // the amounts. After the evaluator runs and gives numbers, after they
+  // choose the number, then they must sign up to continue."
+  //
+  // Two posts land here. The first carries a choice and gets the form; the
+  // second carries the details and records the lead. Nothing is asked of
+  // anybody who only wanted to know what their phone is worth.
+  if (request.method === 'POST' && url.pathname === '/continue') {
+    const form = new URLSearchParams((await readBody(request)).toString('utf8'));
+    const precheckId = form.get('precheck') ?? '';
+    const option = form.get('option') === 'sell' ? 'sell' : 'pawn';
+
+    const precheck = store.precheck(precheckId);
+    // An unknown id is a stale tab or a hand-made request, not an error worth
+    // explaining. Back to the start, where a real estimate can be made.
+    if (!precheck) return respondHtml(response, 404, chooseCategoryPage(rules, 'That estimate has expired. Here are the five we price.'));
+
+    const category = rules.category(precheck.category_slug);
+    const itemLabel = precheck.description.trim() || (category?.label ?? 'item').replace(/\s*\(.*\)$/, '');
+
+    // Read back from the server's own record, never from the form: a hidden
+    // field is whatever the browser says it is, and a forged post would file a
+    // lead at an invented figure.
+    const amountCents = (option === 'sell' ? precheck.quote_buy_now_cents : precheck.quote_loan_cents) ?? 0;
+
+    // No figure stored means the estimate never produced one, so there was
+    // nothing to choose. Treat it as the stale-tab case rather than inventing
+    // a zero-rand deal.
+    if (amountCents <= 0) {
+      return respondHtml(response, 404, chooseCategoryPage(rules, 'That estimate has expired. Here are the five we price.'));
     }
 
-    return respondHtml(response, 200, outcomePage(outcome, rules.playbook.whatsapp, rules.playbook.ownerLabel));
+    if (form.get('step') !== 'details') {
+      return respondHtml(response, 200, signUpPage(itemLabel, precheckId, option, amountCents, rules.playbook.whatsapp));
+    }
+
+    const name = (form.get('name') ?? '').trim();
+    const phone = (form.get('phone') ?? '').trim();
+    const problem = !name
+      ? 'Please tell us your name.'
+      : !/^[\d\s+()-]{7,24}$/.test(phone)
+        ? 'That does not look like a phone number. Local format is fine — 081 123 4567.'
+        : null;
+    if (problem) {
+      return respondHtml(response, 200, signUpPage(itemLabel, precheckId, option, amountCents, rules.playbook.whatsapp, problem));
+    }
+
+    store.claimPrecheck(precheckId, { option, amountCents, name, phone });
+
+    const handoff = `Hello, I am ${name}. I filled in the pre-check on your website and I would like to ` +
+      `${option === 'pawn' ? 'pawn' : 'sell'} my ${itemLabel}.`;
+    return respondHtml(
+      response,
+      200,
+      leadThanksPage(name, option, amountCents, whatsappLink(rules.playbook.whatsapp, handoff), rules.playbook.whatsapp, rules.playbook.ownerLabel),
+    );
   }
 
   if (request.method === 'GET' && url.pathname === '/webhook') {
@@ -237,7 +374,20 @@ async function handleRequest(
     if (request.method === 'GET') {
       try {
         const contract = contracts.openForSigning(token);
-        return respondHtml(response, 200, contract.status === 'signed' ? signedPage(contract, rules.playbook.whatsapp) : signingPage(contract));
+        if (contract.status === 'signed') {
+          return respondHtml(response, 200, signedPage(contract, rules.playbook.whatsapp));
+        }
+        // Nothing to sign until the item is here. Told on the page rather
+        // than only on submit, so a customer who opens the link at home
+        // learns it before filling anything in (playbook section 7).
+        if (!store.item(contract.item_id)?.received_at) {
+          return respondHtml(response, 200, contractErrorPage(
+            'Your agreement is ready, but it can only be signed at the shop, once the item is with us. '
+              + `Bring it in to ${BUSINESS.tradingAs} and you can sign on this same link while you are there.`,
+            rules.playbook.whatsapp,
+          ));
+        }
+        return respondHtml(response, 200, signingPage(contract));
       } catch (error) {
         return respondHtml(response, 404, contractErrorPage(messageFor(error), rules.playbook.whatsapp));
       }
@@ -306,10 +456,20 @@ function respond(response: ServerResponse, status: number, body: string): void {
 /** `npm start` */
 if (import.meta.filename === process.argv[1]) {
   const config = loadConfig();
-  const { server, config: active } = buildServer(config);
+  const { server, config: active, shutdown } = buildServer(config);
+  let stopping = false;
+  const stop = (): void => {
+    if (stopping) return;
+    stopping = true;
+    // The host's termination grace period must exceed the longest agent task.
+    void shutdown().then(() => process.exit(0), () => process.exit(1));
+  };
+  process.once('SIGTERM', stop);
+  process.once('SIGINT', stop);
   server.listen(active.port, () => {
     console.log(`Eppic WhatsApp agent listening on :${active.port}`);
     console.log(`Rules: ${getRules().paths.playbook}`);
     console.log(`Owner: ${active.ownerName} ${active.ownerPhone}`);
   });
 }
+

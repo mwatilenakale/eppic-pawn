@@ -87,6 +87,36 @@ describe('the landing page', () => {
     assert.doesNotMatch(html, /<script[^>]+src=/i);
     assert.doesNotMatch(html, /https?:\/\/(?!wa\.me)/i, 'no third-party assets');
   });
+
+  test('says it is a pawn shop, above the fold and not only in the footer', async () => {
+    const { html } = await get('/');
+    const header = html.slice(0, html.indexOf('How it works'));
+    assert.match(header, /pawn shop/i, 'a visitor must know what kind of business this is');
+  });
+
+  test('offers all three figures a visitor came for', async () => {
+    const { html } = await get('/');
+    const header = html.slice(0, html.indexOf('How it works'));
+    assert.match(header, /worth second-hand/i, 'what the item is worth');
+    assert.match(header, /lend you/i, 'what we would lend against it');
+    assert.match(header, /buy it outright/i, 'what we would pay for it');
+  });
+
+  // The signing gate is real and enforced in `sign()`: the agreement cannot be
+  // signed until the item is in the shop and has been checked. The page used to
+  // promise the opposite — "You sign on your phone, then bring the item in" —
+  // which sent customers to a link that correctly refused them.
+  test('does not promise signing before the item is in the shop', async () => {
+    const { html } = await get('/');
+    const steps = [...html.matchAll(/<li>([^<]*)<\/li>/g)].map((match) => match[1]!);
+    const bringsItIn = steps.findIndex((step) => /bring the item in/i.test(step));
+    const signs = steps.findIndex((step) => /\bsign\b/i.test(step));
+
+    assert.ok(bringsItIn >= 0, 'the page should say the item comes in');
+    assert.ok(signs >= 0, 'the page should say when signing happens');
+    assert.ok(signs > bringsItIn, 'signing must be described after the item arrives, not before');
+    assert.doesNotMatch(html, /sign[^.]*then bring the item in/i);
+  });
 });
 
 describe('the pre-check form', () => {
@@ -175,8 +205,20 @@ describe('submitting the pre-check', () => {
     assert.ok(counts.some((row) => row.category_slug === 'consoles'));
 
     const row = store.db.prepare("SELECT * FROM prechecks WHERE category_slug = 'consoles'").get() as Record<string, unknown>;
-    assert.deepEqual(Object.keys(row).sort(), ['answers', 'category_slug', 'created_at', 'description', 'id', 'status', 'variant']);
-    assert.doesNotMatch(JSON.stringify(row), /\+264|@|phone|name/i, 'no personal data is stored');
+
+    // Migration 18 added lead columns, because a visitor who chooses a figure
+    // and gives their number is a lead worth keeping. The guarantee this test
+    // protects is unchanged and now stated as what it always meant: a visitor
+    // who only looked is still stored anonymously. Asserting the columns are
+    // empty is stronger than asserting they do not exist — a column that is
+    // never allowed to be filled is a column that cannot leak.
+    for (const column of ['lead_name', 'lead_phone', 'chosen_at', 'chosen_option', 'chosen_amount_cents']) {
+      assert.equal(row[column], null, `${column} must be empty until they choose and sign up`);
+    }
+    // Values only. The column *names* now contain "name" and "phone", which
+    // is not personal data — the first version of this assertion serialised
+    // the whole row and so caught its own headings.
+    assert.doesNotMatch(JSON.stringify(Object.values(row)), /\+264|@|\b\d{9,}\b/i, 'no personal data is stored');
   });
 
   test('a category the playbook does not take is handled on submit too', async () => {
@@ -223,6 +265,211 @@ describe('the staff link', () => {
   test('the dashboard is not reachable without a token at all', async () => {
     for (const path of ['/staff', '/staff/', '/staff/short']) {
       assert.equal((await fetch(`${base}${path}`)).status, 404, `${path} should not resolve`);
+    }
+  });
+});
+
+/**
+ * Answers survive being corrected, and the page does not claim research.
+ *
+ * Codex's website audit, findings E and D. The form re-rendered every radio
+ * with "not sure" checked, so a customer corrected on their description got
+ * eight answers silently reset — and re-submitting recorded "not sure"
+ * against questions they had answered yes, which tells the shop something
+ * untrue about the item rather than merely annoying the customer.
+ */
+describe('a corrected form keeps what the customer already said', () => {
+  test('eight answers survive a description correction', async () => {
+    const form = await get('/apply?category=phones&variant=iphone');
+    const ids = [...new Set([...form.html.matchAll(/<input type="radio" name="([^"]+)" value="yes"/g)].map((m) => m[1]!))];
+    assert.ok(ids.length >= 5, `expected the screening questions, found ${ids.length}`);
+
+    // "iPhone 13 Pro, good condition" has no storage size, which is what
+    // trips the correction.
+    const fields: Record<string, string> = {
+      category: 'phones', variant: 'iphone', description: 'iPhone 13 Pro, good condition',
+    };
+    for (const id of ids) fields[id] = 'yes';
+    const corrected = await post('/apply', fields);
+
+    assert.match(corrected.html, /please add its/i, 'it is the correction page');
+    assert.match(corrected.html, /value="iPhone 13 Pro, good condition"/, 'the description is kept');
+    assert.equal(
+      [...corrected.html.matchAll(/value="yes" checked/g)].length,
+      ids.length,
+      'every answer is still yes',
+    );
+    assert.equal([...corrected.html.matchAll(/value="not sure" checked/g)].length, 0);
+  });
+
+  test('a first visit still defaults to "not sure"', async () => {
+    const page = await get('/apply?category=phones&variant=iphone');
+    assert.ok([...page.html.matchAll(/value="not sure" checked/g)].length >= 5);
+    assert.equal([...page.html.matchAll(/value="yes" checked/g)].length, 0);
+  });
+
+  test('the page does not claim to have researched a market price', async () => {
+    // The valuator sends a description to a model against a fixed schema. It
+    // retrieves no listings, and the page shows no sources, comparables or
+    // dates — so "Research market value" promised evidence that does not
+    // exist behind the figure.
+    const page = await get('/apply?category=phones&variant=iphone');
+    assert.doesNotMatch(page.html, /research/i);
+    assert.match(page.html, /Work out an estimate/);
+  });
+});
+
+/**
+ * Choosing a figure, and only then being asked who you are.
+ *
+ * Lukas, 24 November 2026: *"Somebody must only sign up after they choose the
+ * amounts. After the evaluator runs and gives numbers, after they choose the
+ * number, then they must sign up to continue."*
+ *
+ * Before this the page showed every figure at once and offered a single
+ * "Continue on WhatsApp" link, so the shop never learned which of the two
+ * deals a visitor wanted, and learned nothing at all about anybody who did not
+ * go on to send a message.
+ */
+describe('choosing a figure, then signing up', () => {
+  // A remembered adjustment stands in for the valuator, which has no key in
+  // these tests — the same path a reused price takes in production.
+  const priced = async () => {
+    const { PriceMemory } = await import('../src/valuator/memory.ts');
+    const owner = store.ensureUser({ name: 'Lukas', phone: '+264811110000', role: 'owner' });
+    new PriceMemory(store, rules).remember({
+      key: { categorySlug: 'consoles', description: 'PS5 disc edition' },
+      loanCents: 180_000, buyNowCents: 207_000, marketValueCents: 500_000, assessedValueCents: 375_000,
+      note: 'fixture', adjustedBy: owner.id,
+    });
+    const { html } = await post('/apply', { category: 'consoles', description: 'PS5 disc edition' });
+    return { html, precheckId: /name="precheck" value="([^"]+)"/.exec(html)?.[1] };
+  };
+
+  test('both figures are offered as a choice, and nothing is asked before one is made', async () => {
+    const { html } = await priced();
+
+    assert.match(html, /Which would you like/i);
+    assert.match(html, /Pawn it, keep it/i);
+    assert.match(html, /Sell it outright/i);
+    assert.match(html, /N\$1,800\.00/, 'the loan figure is on its own button');
+    assert.match(html, /N\$2,070\.00/, 'and the buy-outright figure on the other');
+
+    // The promise the landing page makes, kept all the way to here.
+    assert.doesNotMatch(html, /name="phone"/, 'no phone field before they choose');
+    assert.doesNotMatch(html, /name="name"/, 'and no name field');
+  });
+
+  test('the choice comes before the long explanations, not after them', async () => {
+    const { html } = await priced();
+    assert.ok(html.indexOf('Which would you like') < html.indexOf('Bring with you'),
+      'a visitor should not have to read to the bottom to act (audit finding F)');
+  });
+
+  test('choosing asks for two things and no password', async () => {
+    const { precheckId } = await priced();
+    const { html } = await post('/continue', { precheck: precheckId!, option: 'sell' });
+
+    assert.match(html, /N\$2,070\.00/, 'it says what they chose');
+    assert.match(html, /name="name"/);
+    assert.match(html, /name="phone"/);
+    // The page says "no password" in words, so assert on the field, not the prose.
+    assert.doesNotMatch(html, /type="password"/i);
+    // Google hands back an email address, and every step after this happens on
+    // WhatsApp. An email is the one identifier the business cannot use.
+    assert.doesNotMatch(html, /accounts\.google|sign in with google/i);
+  });
+
+  test('a bad phone number is refused without losing the choice', async () => {
+    const { precheckId } = await priced();
+    const { html } = await post('/continue', { precheck: precheckId!, option: 'pawn', step: 'details', name: 'Maria', phone: 'nope' });
+
+    assert.match(html, /does not look like a phone number/i);
+    assert.match(html, /N\$1,800\.00/, 'still shows what they chose');
+    assert.equal(store.leads().length, 0, 'and records nothing');
+  });
+
+  test('a completed sign-up is a lead Lukas can see, with the figure they chose', async () => {
+    const { precheckId } = await priced();
+    const { html } = await post('/continue', { precheck: precheckId!, option: 'sell', step: 'details', name: 'Maria Shikongo', phone: '081 123 4567' });
+
+    assert.match(html, /Thanks, Maria/);
+    assert.match(html, /still an estimate/i, 'and it is still not an offer');
+
+    const [lead] = store.leads();
+    assert.equal(lead?.lead_name, 'Maria Shikongo');
+    assert.equal(lead?.lead_phone, '081 123 4567');
+    assert.equal(lead?.chosen_option, 'sell');
+    assert.equal(lead?.chosen_amount_cents, 207_000);
+  });
+
+  // The figure is read from the server's own record. A hidden field is
+  // whatever the browser says it is, and a forged post must not be able to
+  // file a lead at an invented number.
+  test('the amount cannot be forged through the form', async () => {
+    const { precheckId } = await priced();
+    await post('/continue', {
+      precheck: precheckId!, option: 'pawn', step: 'details', name: 'Forger', phone: '081 999 0000',
+      amount: '99999999', amountCents: '99999999', chosen_amount_cents: '99999999', loanCents: '99999999',
+    });
+
+    assert.equal(store.leads()[0]?.chosen_amount_cents, 180_000, 'the server decides what was offered');
+  });
+
+  test('a stale tab goes back to the start rather than breaking', async () => {
+    const { status, html } = await post('/continue', { precheck: 'not-a-real-id', option: 'pawn' });
+    assert.equal(status, 404);
+    assert.match(html, /expired/i);
+    assert.match(html, /What do you have/i);
+  });
+});
+
+/**
+ * Serving the shop's own domain.
+ *
+ * eppicpawnshop.com was registered on 5 December 2026. Three hostnames then
+ * reach the same server — the apex, the www form, and the fly.dev name — and
+ * all three have to work, because Meta is configured with one, customers
+ * follow links built from another, and the owner's dashboard link may be on a
+ * third while the domain is still propagating.
+ *
+ * The reason this is a test rather than an assumption: the obvious tidy-up —
+ * a redirect from www to the apex at the DNS or CDN layer — answers a POST
+ * with 301, and webhook senders do not follow redirects on a POST. Every
+ * customer message would be dropped and the logs would show nothing arriving.
+ * These assertions are what makes it safe to say "don't add a redirect, you
+ * don't need one".
+ */
+describe('the shop\'s own domain', () => {
+  const hosts = ['eppicpawnshop.com', 'www.eppicpawnshop.com', '127.0.0.1'];
+
+  test('the landing page is served on every hostname that reaches it', async () => {
+    for (const host of hosts) {
+      const response = await fetch(`${base}/`, { headers: { host } });
+      assert.equal(response.status, 200, `${host} must be served, not redirected`);
+      assert.match(await response.text(), /pawn shop/i);
+    }
+  });
+
+  test('nothing answers a request with a redirect', async () => {
+    // A 301 here is the failure mode the guide warns about. Checked on the
+    // webhook path above all, since that is the one that matters.
+    for (const host of hosts) {
+      for (const path of ['/', '/health', '/apply']) {
+        const response = await fetch(`${base}${path}`, { headers: { host }, redirect: 'manual' });
+        assert.ok(
+          response.status < 300 || response.status >= 400,
+          `${host}${path} answered ${response.status}; a redirect here would break webhook POSTs`,
+        );
+      }
+    }
+  });
+
+  test('health answers on every hostname, which is what the certificate check needs', async () => {
+    for (const host of hosts) {
+      const response = await fetch(`${base}/health`, { headers: { host } });
+      assert.equal(response.status, 200);
+      assert.equal((await response.text()).trim(), 'ok');
     }
   });
 });

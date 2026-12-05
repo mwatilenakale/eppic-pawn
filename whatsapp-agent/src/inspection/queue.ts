@@ -53,6 +53,14 @@ export interface WorksheetLine {
   provisional: boolean;
   answer: CheckAnswer | null;
   note: string;
+  /**
+   * How to carry this check out, from the playbook's "How to check" hints.
+   *
+   * The same text the agent sends a customer who answers "not sure", shown
+   * here because the person holding the item needs it more than the customer
+   * did: a check nobody knows how to perform gets a confident "pass".
+   */
+  howToCheck: string | null;
 }
 
 /**
@@ -126,6 +134,19 @@ export class InspectionQueue {
   }
 
   /**
+   * The submitted inspection for an item, if there is one.
+   *
+   * The second gate needs this (docs/tasks/002): the agreement is released
+   * after the physical check, so something has to be able to ask whether that
+   * check has happened. It belongs here rather than as SQL in the gate — this
+   * class is the contract for job state, and a second reader of
+   * `inspection_jobs` is how two answers to "has it been inspected" appear.
+   */
+  submittedFor(itemId: string): Job | null {
+    return this.#jobs("j.item_id = ? AND j.status = 'submitted'", [itemId])[0] ?? null;
+  }
+
+  /**
    * Takes a job. Refuses one somebody else is already holding — including
    * Lukas's, because "I'll just do this one" while the hire is halfway
    * through it is exactly the collision the claim exists to prevent.
@@ -181,14 +202,30 @@ export class InspectionQueue {
       provisional: check.provisional,
       answer: answered.get(check.id)?.answer ?? null,
       note: answered.get(check.id)?.note ?? '',
+      howToCheck: this.#howToCheck(check.text),
     }));
   }
 
+  /**
+   * The playbook's hint for a check, matched the way the agent matches it, so
+   * the inspector and the customer are never told two different things about
+   * where to look.
+   */
+  #howToCheck(text: string): string | null {
+    const asked = text.toLowerCase();
+    return this.#rules.playbook.howToCheck.find((hint) => asked.includes(hint.phrase))?.advice ?? null;
+  }
+
   /** Saves progress without finishing. A long inspection survives a dropped phone. */
-  record(jobId: string, user: User, results: CheckResult[]): void {
+  record(jobId: string, user: User, results: CheckResult[], findings?: string): void {
     const job = this.#claimedBy(jobId, user);
+    // Validated on a progress save as well as on submit: a half-finished
+    // sheet is still a sheet somebody will read, and the page posts the same
+    // form either way.
     const clean = this.#validate(job.id, results);
-    this.#store.db.prepare('UPDATE inspection_jobs SET results = ? WHERE id = ?').run(JSON.stringify(clean), job.id);
+    this.#store.db
+      .prepare('UPDATE inspection_jobs SET results = ?, findings = ? WHERE id = ?')
+      .run(JSON.stringify(clean), findings ?? job.findings, job.id);
   }
 
   /**
@@ -394,3 +431,4 @@ function readDeclared(json: string | null | undefined): { question: string; answ
     return [];
   }
 }
+

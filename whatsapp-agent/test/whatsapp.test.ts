@@ -18,6 +18,7 @@ import {
 } from '../src/whatsapp/webhook.ts';
 import { buildServer } from '../src/server.ts';
 import { loadConfig, ConfigError } from '../src/config.ts';
+import { png } from './support/png-fixture.ts';
 
 const rules = loadRules();
 // Lukas's own phone. Deliberately not the shop's number in the playbook:
@@ -45,10 +46,10 @@ const textPayload = (from: string, body: string, id = 'wamid.1') => ({
 describe('phone numbers', () => {
   test('normalises the forms Meta and Namibians use', () => {
     assert.equal(normalizePhone('264811234567'), '+264811234567');
-    assert.equal(normalizePhone('081 282 3046'), '+264812823046');
-    assert.equal(normalizePhone('+264 81 282 3046'), '+264812823046');
-    assert.equal(normalizePhone('00264812823046'), '+264812823046');
-    assert.ok(samePhone('081 282 3046', '264812823046'));
+    assert.equal(normalizePhone('081 555 0100'), '+264815550100');
+    assert.equal(normalizePhone('+264 81 555 0100'), '+264815550100');
+    assert.equal(normalizePhone('00264815550100'), '+264815550100');
+    assert.ok(samePhone('081 555 0100', '264815550100'));
   });
 });
 
@@ -220,6 +221,8 @@ describe('routing', () => {
   });
 
   test('an image is downloaded and stored encrypted against the item', async () => {
+    const image = png({ width: 2, height: 2, paint: () => ({ r: 30, g: 30, b: 30, a: 255 }) });
+    transport.media.set('media-9', { content: image, mimeType: 'image/png', extension: 'png' });
     await router.handle(event(CUSTOMER, 'hi', 'm1'));
     await router.handle(event(CUSTOMER, 'Test Customer', 'm-name'));
     await router.handle(event(CUSTOMER, 'phone', 'm2'));
@@ -230,7 +233,7 @@ describe('routing', () => {
     const item = store.db.prepare('SELECT id FROM items LIMIT 1').get() as { id: string };
     const photos = store.photos(item.id);
     assert.equal(photos.length, 1);
-    assert.equal(store.media!.get(photos[0]!.media_path).toString(), 'fake-media:media-9');
+    assert.deepEqual(store.media!.get(photos[0]!.media_path), image);
   });
 
   test('a redelivered webhook produces no second reply', async () => {
@@ -349,5 +352,48 @@ describe('configuration', () => {
     });
     assert.equal(config.ownerPhone, OWNER);
     assert.equal(config.anthropicApiKey, null);
+  });
+});
+
+/**
+ * The verify-token comparison, which guards a public, unauthenticated
+ * endpoint that anyone who finds the address can call as often as they like.
+ *
+ * It used `===` until 30 November 2026. The signature check next door has
+ * always been constant-time; this is now the same, so the handshake is not
+ * the weaker of the two.
+ */
+describe('the subscription handshake compares the token in constant time', () => {
+  const TOKEN = 'eppic-xS9kQ2mN4pL7vB1cZ8tR6wY3';
+  const handshake = (token: string) =>
+    verifySubscription(new URLSearchParams({ 'hub.mode': 'subscribe', 'hub.verify_token': token, 'hub.challenge': 'C' }), TOKEN);
+
+  test('the right token still passes and echoes the challenge', () => {
+    assert.deepEqual(handshake(TOKEN), { status: 200, body: 'C' });
+  });
+
+  test('tokens that differ only in length are refused, not thrown on', () => {
+    // timingSafeEqual throws on a length mismatch, so the values are hashed
+    // to a fixed width first. A regression here would be a 500 on a public
+    // endpoint rather than a quiet 403.
+    for (const wrong of ['', 'x', TOKEN.slice(0, -1), TOKEN + 'x', 'x'.repeat(4096)]) {
+      assert.equal(handshake(wrong).status, 403, `should refuse: ${wrong.length} chars`);
+    }
+  });
+
+  test('a token differing in one character is refused', () => {
+    assert.equal(handshake(`${TOKEN.slice(0, -1)}X`).status, 403);
+    assert.equal(handshake(TOKEN.toUpperCase()).status, 403, 'and case matters');
+  });
+
+  test('no challenge is echoed on failure', () => {
+    assert.doesNotMatch(handshake('wrong').body, /C/);
+  });
+
+  test('an empty configured token refuses everything, including an empty guess', () => {
+    const unset = (token: string) =>
+      verifySubscription(new URLSearchParams({ 'hub.mode': 'subscribe', 'hub.verify_token': token, 'hub.challenge': 'C' }), '');
+    assert.equal(unset('').status, 403, 'an unconfigured server must not hand out the challenge');
+    assert.equal(unset('anything').status, 403);
   });
 });

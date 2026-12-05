@@ -17,8 +17,10 @@ import { buildQuestionPlan, liveQuestions, readConfirmation, type Question, type
 
 export interface Incoming {
   text?: string;
-  media?: { content: Buffer; extension?: string };
+  media?: { content: Buffer; extension?: string; mimeType?: string };
   providerMessageId?: string | null;
+  /** Meta's own send time, where the webhook gave us one. */
+  at?: string | null;
 }
 
 export interface Answer {
@@ -54,6 +56,16 @@ export interface IntakeState {
   unusableAnswers?: string[];
   /** Times each document has been asked for, so we ask twice and move on. */
   photoAsks?: Record<string, number>;
+  /**
+   * Questions we have already told them how to check. One hint each: a
+   * person who still cannot tell is not helped by the same hint again.
+   */
+  unsureAsks?: Record<string, number>;
+  /**
+   * Pictures sent beyond what was asked for, kept as `extra`. Counted only so
+   * the pending question is repeated once rather than after every one.
+   */
+  extraPhotos?: number;
   /** The last thing we asked, and how many times running we have asked it. */
   lastAsk?: string;
   repeatedAsk?: number;
@@ -116,6 +128,15 @@ function whichCategory(categories: string[]): string {
     .map((label) => `• ${label}`)
     .join('\n')}\n\nWhich one do you have?`;
 }
+
+/**
+ * Pictures beyond the ones asked for that are kept per conversation.
+ *
+ * A bound on disk, not a judgement about photographs. Each one is encrypted
+ * and written to the media directory, and nothing else stops a customer
+ * sending hundreds.
+ */
+const MOST_EXTRA_PHOTOS = 12;
 
 const copy = {
   greeting: GREETING,
@@ -193,6 +214,22 @@ const copy = {
   photoExpected: (ask: string) => `I still need that as a photo. ${ask}`,
   confirmExpected: (ask: string) => `Sorry, I didn't catch that. ${ask}`,
   photoReceived: 'Got the photo, thank you.',
+  /**
+   * Where to look, for a customer who said they were not sure. The hint
+   * first, then the question again — and only once, after which the answer
+   * is carried as unknown rather than asked for a third time.
+   */
+  whereToLook: (advice: string, ask: string) =>
+    `No problem — here is how to check.\n\n${advice}\n\n${ask}\n\n` +
+    "If you still can't tell, reply *not sure* again and we'll check it for you when you bring the item in.",
+  /**
+   * More pictures than were asked for. They are kept and Lukas sees them —
+   * extra pictures of the item are useful, not a mistake — so this says
+   * thank you rather than correcting anybody, and carries the pending
+   * question so the conversation can still move.
+   */
+  moreThanAsked: (ask: string) => `Got that one too, thank you — I'll keep it with the others.\n\n${ask}`,
+  enoughPictures: "That's plenty of pictures, thank you — I have what I need for now.",
   askAmount: (owner: string) =>
     'Last question: how much are you hoping to borrow? Give me a figure if you have one, or reply *not sure*.\n\n' +
     `(This is not an offer — ${owner} sets the final amount.)`,
@@ -248,10 +285,20 @@ export class IntakeAgent {
       conversationId: conversation.id,
       providerMessageId: incoming.providerMessageId ?? null,
       body: incoming.text ?? (incoming.media ? '[photo]' : ''),
+      at: incoming.at ?? null,
     });
     if (recorded === null) return { replies: [] };
 
     const state = JSON.parse(conversation.state) as IntakeState;
+    // Defence in depth for internal callers as well as the public router.
+    // Existing legacy internal photo callers omit MIME; explicit audio/video
+    // can never satisfy a photo/document question.
+    if (incoming.media && ((incoming.media.mimeType &&
+        !incoming.media.mimeType.startsWith('image/') && incoming.media.mimeType !== 'application/pdf') ||
+        /^(ogg|oga|opus|mp3|m4a|wav|webm|mp4)$/i.test(incoming.media.extension ?? '') ||
+        incoming.media.content.subarray(0, 4).toString('ascii') === 'OggS')) {
+      return { replies: ['Please send those details as text, or send a clear photo. I have not counted this attachment as a document.'] };
+    }
     const outcome = this.#advance(customer, conversation.id, state, incoming);
 
     // Is it getting anywhere?
@@ -531,6 +578,9 @@ export class IntakeAgent {
 
     if (question.kind === 'photo') {
       if (incoming.media) {
+        if (incoming.media.mimeType === 'application/pdf' && !['id', 'ownership', 'police-declaration'].includes(question.photoKind ?? 'item')) {
+          return { replies: [`I need a photo for this check, not a PDF. ${question.ask}`] };
+        }
         this.#storePhoto(customer, conversationId, state, question, incoming.media);
         this.#record(state, question, '[photo received]', true);
         return { replies: [copy.photoReceived, ...this.#nextPrompt(customer, conversationId, state)] };
@@ -569,9 +619,41 @@ export class IntakeAgent {
     }
 
     if (incoming.media) {
-      // A photo arrived while a written answer was expected — keep it anyway.
-      this.#storePhoto(customer, conversationId, state, { ...question, photoKind: 'item' }, incoming.media);
-      return { replies: [copy.photoReceived, question.ask] };
+      // A photo arrived while a written answer was expected — keep it, but do
+      // not pretend to know what it is of.
+      //
+      // People send several pictures in a row, which is the behaviour the
+      // detail-photo list in playbook section 6 is there to use. The ones
+      // beyond what was asked for land here, and filing them as `item` was a
+      // small lie that the rest of the system then believed: the approval
+      // message and the "ready for the office" list count photos by kind. So
+      // they are stored as `extra` — an unlabelled picture of this item,
+      // which is exactly what it is, there for Lukas to look at.
+      const extras = (state.extraPhotos ?? 0) + 1;
+      state.extraPhotos = extras;
+
+      // Bounded. Each picture is encrypted and written to disk, and nothing
+      // else here limits how many one conversation can send — a customer
+      // holding down the send button should not be able to fill the media
+      // directory. A technical limit, not a business rule, so it lives here
+      // rather than in the playbook: the same reasoning as the 20 MB download
+      // cap in the Twilio adapter.
+      if (extras <= MOST_EXTRA_PHOTOS) {
+        this.#storePhoto(customer, conversationId, state, { ...question, photoKind: 'extra' }, incoming.media);
+      }
+
+      // The pending question goes out every time, which is the part that
+      // matters. An earlier version of this acknowledged the extras and said
+      // nothing else, and a customer sending a burst of pictures was left
+      // with no idea what was wanted next — a conversation that cannot move
+      // is worse than a prompt they have already read.
+      //
+      // What changes with a burst is only the wording, because four identical
+      // "Can you confirm: Must be a Smart TV?" replies in a row read like a
+      // broken machine rather than a shop.
+      if (extras === 1) return { replies: [copy.photoReceived, question.ask] };
+      if (extras > MOST_EXTRA_PHOTOS) return { replies: [copy.enoughPictures, question.ask] };
+      return { replies: [copy.moreThanAsked(question.ask)] };
     }
 
     if (!text) return { replies: [copy.confirmExpected(question.ask)] };
@@ -581,6 +663,27 @@ export class IntakeAgent {
       if (confirmation === null) {
         return { replies: [copy.confirmExpected(question.ask)] };
       }
+
+      // "Not sure" gets told where to look, once.
+      //
+      // Lukas, 30 October 2026: "If they are not sure, most of this can be
+      // verified, or they can be guided how to check. If they still can't,
+      // then we can just give an estimated value." Most of these questions
+      // have an answer the customer can find in a minute if somebody says
+      // where to look — the hints are in playbook section 6, "How to check".
+      //
+      // Asked once more and then carried, the same shape as a document the
+      // customer does not have yet: a person who genuinely cannot tell must
+      // not be asked a third time, and the gap goes to Lukas instead.
+      if (confirmation === 'unsure') {
+        const advice = this.#adviceFor(question.ask);
+        const asked = (state.unsureAsks ??= {});
+        if (advice && !asked[question.id]) {
+          asked[question.id] = 1;
+          return { replies: [copy.whereToLook(advice, question.ask)] };
+        }
+      }
+
       this.#record(state, question, text, confirmation === 'yes' ? true : confirmation === 'no' ? false : null);
       return { replies: this.#nextPrompt(customer, conversationId, state) };
     }
@@ -679,6 +782,19 @@ export class IntakeAgent {
     });
     state.itemId = item.id;
     return item;
+  }
+
+  /**
+   * Where to look, for a question the customer could not answer.
+   *
+   * The hints live in playbook section 6 so Lukas can reword them, matched
+   * on a phrase in the question so a reworded question keeps its hint. No
+   * hint means the question is simply carried, which is what happened to all
+   * of them before this existed.
+   */
+  #adviceFor(ask: string): string | null {
+    const asked = ask.toLowerCase();
+    return this.#rules.playbook.howToCheck.find((hint) => asked.includes(hint.phrase))?.advice ?? null;
   }
 
   #storePhoto(

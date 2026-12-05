@@ -30,11 +30,17 @@ import {
   renderCustomerChoices,
   type BookCommand,
 } from './book/index.ts';
-import { samePhone, type InboundEvent } from './whatsapp/webhook.ts';
+import { metaTimestampToIso, samePhone, type InboundEvent } from './whatsapp/webhook.ts';
 import { can } from './staff/access.ts';
-import type { WhatsAppTransport } from './whatsapp/transport.ts';
+import { parseReceivedCommand, recordReceipt } from './intake/received.ts';
+import { InspectionQueue } from './inspection/queue.ts';
+import { referenceFor } from './reference.ts';
+import { ReleaseGate, parseReleaseCommand } from './approval/release.ts';
+import { WindowAwareTransport, type WhatsAppTransport, type OutboundMessage } from './whatsapp/transport.ts';
+import { Collections } from './book/collections.ts';
 import { QuoteService } from './valuator/quotes.ts';
 import type { EstimateInput } from './valuator/prompt.ts';
+import { validateDownloadedEvidence, VOICE_FALLBACK, MEDIA_FALLBACK } from './whatsapp/media.ts';
 
 /**
  * Supplies market estimates for the valuation engine. Optional: with none
@@ -64,6 +70,8 @@ export interface RouterOptions {
 }
 
 export class AgentRouter {
+  /** Callable by the future scheduler; construction never starts a timer. */
+  readonly collections: Collections;
   readonly #store: Store;
   readonly #transport: WhatsAppTransport;
   readonly #intake: IntakeAgent;
@@ -80,6 +88,9 @@ export class AgentRouter {
   readonly #desk: HandoverDesk;
   /** What customers call whoever decides — "the manager", from the playbook. */
   readonly #ownerLabel: string;
+  /** The inspection queue and the second gate (docs/tasks/002). */
+  readonly #inspections: InspectionQueue;
+  readonly #release: ReleaseGate;
   readonly #forfeiture: Forfeiture;
   readonly #extensions: Extensions;
   readonly #repayments: Repayments;
@@ -87,7 +98,11 @@ export class AgentRouter {
 
   constructor(options: RouterOptions) {
     this.#store = options.store;
-    this.#transport = options.transport;
+    const onFailure = (message: OutboundMessage, error: Error) => this.#deliveryFailure(message, error);
+    this.#transport = new WindowAwareTransport(options.transport, {
+      lastInboundAt: (phone) => options.store.lastInboundAt(phone), clock: options.clock, onFailure,
+    });
+    this.collections = new Collections(options.store, options.rules, options.transport, { clock: options.clock, onFailure });
     this.#intake = new IntakeAgent(options.store, options.rules);
     this.#approvals = new ApprovalWorkflow(options.store, options.rules);
     this.#ownerPhone = options.ownerPhone;
@@ -117,6 +132,8 @@ export class AgentRouter {
     this.#gate = new CategoryGate(options.store, options.rules);
     this.#desk = new HandoverDesk(options.store);
     this.#ownerLabel = options.rules.playbook.ownerLabel;
+    this.#inspections = new InspectionQueue(options.store, options.rules);
+    this.#release = new ReleaseGate(options.store, options.rules);
     this.#forfeiture = new Forfeiture(options.store, options.rules, this.#book);
     this.#extensions = new Extensions(options.store, options.rules, this.#book, this.#valuator);
     this.#repayments = new Repayments(options.store, options.rules, this.#book);
@@ -125,6 +142,15 @@ export class AgentRouter {
 
   async handle(event: InboundEvent): Promise<void> {
     try {
+      // Meta's 24-hour window, for every number without exception.
+      //
+      // The shop sending to anybody — customer, hire, or Lukas himself — is
+      // subject to the same rule, and only an inbound message from them opens
+      // it. Recording this on the customer path alone meant the system could
+      // not tell whether the approval request would be delivered at all, and
+      // that is the message every decision in this project depends on.
+      this.#store.noteInbound(event.from, metaTimestampToIso(event.timestamp));
+
       if (samePhone(event.from, this.#ownerPhone)) {
         await this.#handleOwner(event);
         return;
@@ -154,7 +180,6 @@ export class AgentRouter {
     // Do this before handover or any async research. A replay must not escalate
     // or advance a different question after its first delivery has completed.
     if (this.#store.db.prepare('SELECT id FROM messages WHERE provider_message_id = ?').get(event.messageId)) return;
-    const media = event.mediaId ? await this.#transport.downloadMedia(event.mediaId) : undefined;
 
     // Before anything else: is this one of ours to answer at all?
     //
@@ -165,10 +190,25 @@ export class AgentRouter {
     // guessing at those costs far more than waiting does.
     if (await this.#handedToAPerson(event)) return;
 
+    // Until transcription is configured, voice is explicitly unsupported—not
+    // silently stored as the photograph currently being asked for. This does
+    // not advance intake, satisfy a document, or create an approval.
+    if (event.type === 'audio') return this.#mediaFallback(event, VOICE_FALLBACK);
+    if (event.type === 'video' || event.type === 'unsupported') return this.#mediaFallback(event, MEDIA_FALLBACK);
+    let media;
+    if (event.mediaId) {
+      const downloaded = await this.#transport.downloadMedia(event.mediaId);
+      try { media = validateDownloadedEvidence(event, downloaded); }
+      catch { return this.#mediaFallback(event, MEDIA_FALLBACK); }
+    } else if (event.type === 'image' || event.type === 'document') {
+      return this.#mediaFallback(event, MEDIA_FALLBACK);
+    }
+
     const outcome = this.#intake.handle(event.from, {
       text: event.text,
       providerMessageId: event.messageId,
-      media: media ? { content: media.content, extension: media.extension } : undefined,
+      at: metaTimestampToIso(event.timestamp),
+      media: media ? { content: media.content, extension: media.extension, mimeType: media.mimeType } : undefined,
     });
 
     // A profile nickname must not overwrite a customer's stated or signed name.
@@ -185,6 +225,21 @@ export class AgentRouter {
     if (outcome.stuck) await this.#escalateStuck(event.from);
 
     if (outcome.submission) await this.#requestApproval(outcome.submission);
+  }
+
+  /** Keep the unsupported message/fallback in the transcript for the human
+   * operator, without asking the intake machine to interpret attachment bytes.
+   */
+  async #mediaFallback(event: InboundEvent, body: string): Promise<void> {
+    const customer = this.#store.upsertCustomer(event.from);
+    const conversation = this.#store.activeConversation(customer.id) ??
+      this.#store.openConversation(customer.id, initialState(customer.name));
+    const recorded = this.#store.recordInbound({ conversationId: conversation.id,
+      providerMessageId: event.messageId, body: `[${event.type} attachment]${event.text ? ` ${event.text}` : ''}`,
+      at: metaTimestampToIso(event.timestamp) });
+    if (recorded === null) return;
+    await this.#transport.sendText({ to: event.from, body });
+    this.#store.recordOutbound({ conversationId: conversation.id, body });
   }
 
   async #requestApproval(submission: IntakeSubmission): Promise<void> {
@@ -216,6 +271,18 @@ export class AgentRouter {
    * totals, who is due, who is past grace, and one customer's history.
    */
   async #handleStaff(event: InboundEvent, staff: User): Promise<void> {
+    // The hire is usually the one who takes the item in, so this comes first.
+    if (await this.#runReceived(event, staff)) return;
+
+    // RELEASE / HOLD is Lukas's. Answered here rather than left to fall
+    // through to the help text, so somebody who tries it is told why not and
+    // what to do instead — a list of other commands is not an answer.
+    const attemptedRelease = parseReleaseCommand(event.text ?? '');
+    if (attemptedRelease) {
+      await this.#transport.sendText({ to: event.from, body: this.#release.run(attemptedRelease, staff).ownerMessage });
+      return;
+    }
+
     const query = parseBookCommand(event.text ?? '');
     if (query) {
       await this.#transport.sendText({ to: event.from, body: this.#answer(query, staff) });
@@ -302,6 +369,7 @@ export class AgentRouter {
         conversationId: conversation.id,
         providerMessageId: event.messageId,
         body: event.text ?? (event.mediaId ? '[photo]' : ''),
+        at: metaTimestampToIso(event.timestamp),
       });
       return true;
     }
@@ -312,6 +380,7 @@ export class AgentRouter {
       conversationId: conversation.id,
       providerMessageId: event.messageId,
       body: event.text ?? '',
+      at: metaTimestampToIso(event.timestamp),
     });
 
     const message = this.#desk.escalate(conversation, handover, customer!.name, event.from);
@@ -365,6 +434,36 @@ export class AgentRouter {
     // TAKE / SAY / BACK / WAITING — talking to a customer by hand. Before the
     // approval parser: "BACK" must not be read as anything about money.
     if (await this.#runHandover(event, this.#owner)) return;
+
+    // RECEIVED marks an item as physically in the shop, which is what lets the
+    // customer sign at all. Before the book commands: it is the thing that
+    // happens at the counter first, and it moves no money.
+    if (await this.#runReceived(event, this.#owner)) return;
+
+    // RELEASE / HOLD — the second gate. The agreement is issued here, after
+    // the physical check, and nowhere else (docs/tasks/002).
+    const release = parseReleaseCommand(event.text ?? '');
+    if (release) {
+      const outcome = this.#release.run(release, this.#owner);
+      await this.#transport.sendText({ to: this.#ownerPhone, body: outcome.ownerMessage });
+
+      // A re-priced release tells the customer the new figure first, so the
+      // agreement is never the thing that breaks the news.
+      if (outcome.customerNotice && outcome.customerPhone) {
+        await this.#safeSend(outcome.customerPhone, outcome.customerNotice);
+      }
+
+      if (outcome.releaseApprovalId && this.#contracts) {
+        const item = this.#store.item(
+          (this.#store.db.prepare('SELECT item_id FROM approvals WHERE id = ?').get(outcome.releaseApprovalId) as { item_id: string }).item_id,
+        );
+        const customer = item ? this.#store.customer(item.customer_id) : null;
+        if (customer) await this.#sendContract(outcome.releaseApprovalId, customer.phone, item?.conversation_id);
+      } else if (outcome.customerMessage && outcome.customerPhone) {
+        await this.#safeSend(outcome.customerPhone, outcome.customerMessage);
+      }
+      return;
+    }
 
     // PAID records money coming back. First of the book commands, because it
     // is the one that happens most and the one he will be typing at a counter
@@ -444,9 +543,18 @@ export class AgentRouter {
         this.#store.recordOutbound({ conversationId, body: result.customerMessage });
       }
 
-      if (result.approval?.status === 'approved' && this.#contracts) {
-        await this.#sendContract(result.approval.id, result.customerPhone, conversationId);
-      }
+      // Deliberately no contract here any more.
+      //
+      // Lukas, 30 October 2026: "The customer cannot have access to the
+      // agreement, because the agreement is at the end of their process...
+      // They only sign when the item has been approved — our staff have
+      // checked the item, approved, and then only then they sign."
+      //
+      // This one reply used to do two jobs: tell the customer a figure, and
+      // put a signable agreement on their phone before anyone had seen the
+      // item. The figure is still sent, and the message already says it is
+      // subject to the in-person check. The agreement waits for *RELEASE*
+      // (docs/tasks/002).
 
       // The application is decided, so the next customer message starts a new one.
       if (conversationId) this.#store.closeConversation(conversationId);
@@ -504,7 +612,7 @@ export class AgentRouter {
       this.#onError(error, { from: customerPhone, messageId: '', type: 'text' });
       await this.#safeSend(
         this.#ownerPhone,
-        'The offer went out, but the contract could not be generated. Check the agent logs before handover.',
+        'Agreement generation or delivery failed. Check the agent logs before handover; do not assume the signing link reached the customer.',
       );
     }
   }
@@ -536,6 +644,94 @@ export class AgentRouter {
       this.#onError(error, { from: to, messageId: '', type: 'text' });
     }
   }
+
+  /**
+   * An inspection has been submitted — tell Lukas, with the report.
+   *
+   * The second gate is a decision he makes, so he has to be handed what he
+   * needs to make it: who checked it, the outcome, every failure spelled out,
+   * and their findings in their own words. Without this nothing prompts him
+   * and the customer waits on a message that never comes.
+   */
+  async inspectionSubmitted(jobId: string): Promise<void> {
+    const job = this.#inspections.job(jobId);
+    if (!job) return;
+
+    const failed = this.#inspections.worksheet(jobId).filter((line) => line.answer === 'fail');
+    const approval = this.#store.db
+      .prepare("SELECT id FROM approvals WHERE item_id = ? AND status = 'approved' ORDER BY decided_at DESC LIMIT 1")
+      .get(job.itemId) as { id: string } | undefined;
+    const reference = approval ? referenceFor(approval.id) : null;
+
+    const body =
+      `*Inspection in* — ${job.description || 'item'}${job.customerName ? `, ${job.customerName}` : ''}.\n` +
+      `Checked by ${job.claimedByName ?? 'staff'}. Outcome: *${job.outcome ?? 'unknown'}*.\n\n` +
+      (failed.length > 0
+        ? `*Failed:*\n${failed.map((line) => `  • ${line.text}${line.note ? ` — ${line.note}` : ''}`).join('\n')}\n\n`
+        : 'Every check passed.\n\n') +
+      `*What they found:*\n${job.findings || '(nothing written)'}\n\n` +
+      (reference
+        ? `Reply *RELEASE ${reference}* to send the agreement, or *HOLD ${reference} <reason>*.\n` +
+          `If the check changed what it is worth, re-price it: *RELEASE ${reference} <amount> <reason>* — ` +
+          'the customer is told the new figure and why before the agreement reaches them.\n' +
+          'Nothing goes to the customer until you reply.'
+        : 'No approved application is attached to this item, so there is nothing to release.');
+
+    await this.#safeSend(this.#ownerPhone, body);
+  }
+
+  /**
+   * *RECEIVED <ref>* — the item is in the shop.
+   *
+   * Reachable from both the owner path and the staff path, because either of
+   * them may be the one standing at the counter when a customer walks in. It
+   * is not an approval: nothing about the money changes, and what it unlocks
+   * is only the customer's ability to sign (playbook section 7).
+   */
+  async #runReceived(event: InboundEvent, actor: User): Promise<boolean> {
+    const command = parseReceivedCommand(event.text ?? '');
+    if (!command) return false;
+
+    const result = recordReceipt(this.#store, command, actor, {
+      onReceived: (itemId, approvalId) => {
+        // The inspection becomes real work the moment the item is here.
+        // docs/tasks/002 put this at approval time; receipt is the better
+        // trigger now that there is one, because a queue full of items that
+        // may never arrive is a queue nobody trusts.
+        try {
+          this.#inspections.open({ itemId, approvalId, actor: actor.id });
+        } catch (error) {
+          this.#onError(error, event);
+        }
+      },
+      signingUrlFor: (approvalId) => {
+        const contract = this.#store.db
+          .prepare("SELECT token FROM contracts WHERE approval_id = ? AND status <> 'void' ORDER BY created_at DESC LIMIT 1")
+          .get(approvalId) as { token: string } | undefined;
+        return contract && this.#contracts ? this.#contracts.signingUrl(contract.token) : null;
+      },
+      ownerLabel: this.#ownerLabel,
+    });
+
+    await this.#transport.sendText({ to: event.from, body: result.reply });
+    if (result.customerMessage && result.customerPhone) {
+      await this.#safeSend(result.customerPhone, result.customerMessage);
+    }
+    return true;
+  }
+
+  async #deliveryFailure(message: OutboundMessage, error: Error): Promise<void> {
+    this.#onError(error, { from: message.to, messageId: '', type: 'text' });
+    // Report through the same window-aware path. Never recurse if the owner's
+    // own template is unavailable; that failure stays visible in server logs.
+    if (samePhone(message.to, this.#ownerPhone)) return;
+    try {
+      await this.#transport.sendText({ to: this.#ownerPhone,
+        body: `Message to ${message.to} was not confirmed. ${error.message} Check WhatsApp Manager and the logs before retrying; do not assume delivery.` });
+    } catch (notificationError) {
+      this.#onError(notificationError, { from: this.#ownerPhone, messageId: '', type: 'text' });
+    }
+  }
 }
 
 /**
@@ -557,3 +753,4 @@ function holdingLine(handover: Handover, owner: string): string {
   }
   return `Of course — I've asked ${owner} to pick this up with you directly. You'll get a reply here on this number.`;
 }
+

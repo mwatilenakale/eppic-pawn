@@ -1,12 +1,29 @@
 import { test, describe, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { loadRules } from '../src/playbook/index.ts';
+import { defaultRulesPaths, loadRules } from '../src/playbook/index.ts';
 import { Store, generateMediaKey } from '../src/store/index.ts';
 import { IntakeAgent, type IntakeSubmission } from '../src/intake/agent.ts';
-import { buildQuestionPlan, readConfirmation } from '../src/intake/questions.ts';
+import { buildQuestionPlan, readConfirmation, OTHER } from '../src/intake/questions.ts';
+
+test('mechanic context is one check rather than dependent sentence fragments', () => {
+  const plan = buildQuestionPlan(loadRules(), 'cars');
+  const mechanic = plan.inPersonChecks.filter((check) => /mechanic/i.test(check.text));
+  assert.equal(mechanic.length, 1);
+  assert.match(mechanic[0]!.text, /customer covers.*but he keeps.*to avoid.*he bears/s);
+  assert.ok(!plan.inPersonChecks.some((check) => /^(but|to avoid|he bears)/i.test(check.text)));
+});
+
+test('fraud examples and load-test observations remain attached to their check', () => {
+  const rules = loadRules();
+  const phone = buildQuestionPlan(rules, 'phones', 'iphone');
+  assert.equal(phone.inPersonChecks.filter((check) => /fraud patterns|cloned box|blacklisted post-loan/i.test(check.text)).length, 1);
+  const consolePlan = buildQuestionPlan(rules, 'consoles');
+  assert.ok(!consolePlan.inPersonChecks.some((check) => /^watching for/i.test(check.text)));
+  assert.ok(consolePlan.inPersonChecks.some((check) => /stress test.*watching for.*disc-read/s.test(check.text)));
+});
 
 const rules = loadRules();
 const CUSTOMER = '+264811234567';
@@ -48,7 +65,11 @@ function runFullIntake(opts: { category?: string; variant?: string; withoutDocum
     const last = transcript.filter((line) => line.from === 'agent').at(-1)!.text;
     const outcome = /police declaration/i.test(last) && opts.withoutDocument
       ? say("I haven't been to the police station yet")
-      : /send (me )?a (clear )?photo|photo of/i.test(last)
+      // "screenshot" matters: the detail photos the playbook asks for by name
+      // are screenshots of a battery-health or system-information screen, and
+      // a helper that only looked for the word "photo" answered those with
+      // the item description instead of a picture.
+      : /send (me )?a (clear )?photo|photo of|screenshot|send the/i.test(last)
       ? say(undefined, photo())
       : /how much are you hoping/i.test(last)
         ? say('3000')
@@ -686,5 +707,366 @@ describe('commentary in the playbook is not a rule', () => {
     assert.ok(rules.playbook.requirements.some((entry) => /proof of ownership/i.test(entry)));
     assert.ok(rules.playbook.declarations.some((entry) => /bought outright/i.test(entry)));
     assert.equal(rules.playbook.declarations.length, 1, 'one confirmation, not three paragraphs of prose');
+  });
+});
+
+
+/**
+ * Which side of the counter a check belongs on.
+ *
+ * Found by printing every category's worksheet and reading it as the person
+ * who has to sign it, which is what task 001 asked for. Two faults, opposite
+ * directions, same root: the split was decided by whether a phrase happened
+ * to appear in `IN_PERSON_ONLY`.
+ *
+ * The customer was asked, mandatorily, "Can you confirm: BIOS serial?",
+ * "battery health?", "drive health?", "restart + battery-only test?" — none
+ * of which a person can answer about their own laptop, and a "yes" to which
+ * means nothing. Meanwhile the laptop worksheet had a single line on it, so
+ * the bench checks were in the chat and not in the shop.
+ */
+describe('a check belongs to whoever can actually answer it', () => {
+  const sheet = (slug: string, variant: string | null = null) =>
+    buildQuestionPlan(rules, slug, variant).inPersonChecks.map((check) => check.text);
+  const asked = (slug: string, variant: string | null = null) =>
+    buildQuestionPlan(rules, slug, variant).questions.map((question) => question.ask).join('\n');
+
+  test('a measurement is never put to the customer', () => {
+    const laptops = asked('laptops');
+    for (const nonsense of [/bios serial/i, /battery health/i, /drive health/i, /battery-only test/i, /exact model/i]) {
+      assert.doesNotMatch(laptops, nonsense, 'the customer cannot answer this about their own machine');
+    }
+    assert.doesNotMatch(asked('consoles'), /serial and model verified against the box/i);
+    assert.doesNotMatch(asked('phones', 'android'), /verified inside settings/i);
+  });
+
+  test('the measurements are on the worksheet instead, where somebody holds the thing', () => {
+    const laptops = sheet('laptops');
+    for (const bench of [/bios serial/i, /bitlocker/i, /battery health/i, /drive health/i, /battery-only test/i]) {
+      assert.ok(laptops.some((line) => bench.test(line)), `missing from the laptop worksheet: ${bench}`);
+    }
+    // It had exactly one line before this change.
+    assert.ok(laptops.length >= 8, `a laptop inspection is more than ${laptops.length} lines`);
+  });
+
+  test('a lock is asked early and checked again in the shop', () => {
+    // Both halves matter. Asked remotely, a "no" ends it before the customer
+    // has photographed their ID; checked in person, because the Spectra
+    // handset was lost to an answer that was collected and believed.
+    for (const [slug, variant, lock] of [
+      ['laptops', null, /bios-locked laptops unlocked/i],
+      ['tvs', null, /account\/login removed/i],
+      ['phones', 'iphone', /activation lock/i],
+      ['phones', 'android', /factory reset protection/i],
+      ['phones', 'android', /knox guard/i],
+    ] as [string, string | null, RegExp][]) {
+      assert.match(asked(slug, variant), lock, `not asked: ${lock}`);
+      assert.ok(sheet(slug, variant).some((line) => lock.test(line)), `not re-checked in person: ${lock}`);
+    }
+  });
+
+  test('no check appears twice on one worksheet', () => {
+    // The documents cross-reference each other — "20-30 minute load test
+    // (already in the playbook)", "Smart TV only (per playbook)" — and a form
+    // that asks the same thing twice teaches the person not to read it.
+    for (const [slug, variant] of [['cars', null], ['phones', 'iphone'], ['phones', 'android'], ['laptops', null], ['tvs', null], ['consoles', null]] as [string, string | null][]) {
+      const lines = sheet(slug, variant);
+      assert.equal(new Set(lines).size, lines.length, `${slug} repeats a line verbatim`);
+      assert.doesNotMatch(lines.join('\n'), /already in the playbook|per playbook/i, `${slug} keeps a cross-reference as its own line`);
+    }
+    const loadTests = sheet('consoles').filter((line) => /20-30 minute|demanding game/i.test(line));
+    assert.equal(loadTests.length, 1, 'the console load test is one line, not two');
+    const tvAccount = sheet('tvs').filter((line) => /account/i.test(line));
+    assert.equal(tvAccount.length, 1, 'removing the TV account is one line, not two');
+  });
+
+  test('an unsettled rule carries its flag, not its raw marker', () => {
+    const consoles = buildQuestionPlan(rules, 'consoles').inPersonChecks;
+    const loadTest = consoles.find((check) => /demanding game/i.test(check.text))!;
+    assert.doesNotMatch(loadTest.text, /\[decide/i, 'the page shows "(proposed rule)" from the flag instead');
+    assert.ok(loadTest.text.startsWith('run a demanding game'), loadTest.text);
+    assert.equal(loadTest.provisional, true, 'and the flag is still set, so the caveat is not lost');
+  });
+
+  test('a worksheet line is an instruction, not a question', () => {
+    for (const [slug, variant] of [['cars', null], ['laptops', null], ['consoles', null]] as [string, string | null][]) {
+      for (const line of sheet(slug, variant)) {
+        assert.doesNotMatch(line, /^Can you confirm:/i, line);
+      }
+    }
+  });
+});
+
+/**
+ * The pictures Lukas asked for, 29 October 2026.
+ *
+ * "People are going to send multiple pictures about phones and so on. We need
+ * to get those pictures... especially for the back of the TV. And some
+ * pictures for the phones — screenshots showing battery life."
+ *
+ * Before this, every category asked for the same single "clear photo of the
+ * item itself" and nothing else. Worse, a customer who sent four pictures of
+ * a TV had the second one — the back label carrying the model and serial —
+ * stored as the **box** photo, because the agent hands any incoming photo to
+ * whichever photo question is pending. Nothing was lost and the labels were
+ * wrong, which is the worse failure: the approval message and the "ready for
+ * the office" list both count photos by kind, so an item with no box photo
+ * looked complete.
+ */
+describe('detail photos are asked for by name', () => {
+  const photoKinds = (slug: string, variant: string | null = null) =>
+    buildQuestionPlan(rules, slug, variant).questions.filter((q) => q.kind === 'photo').map((q) => q.photoKind);
+
+  test('the playbook supplies them per category', () => {
+    assert.deepEqual(rules.detailPhotosFor('tvs').map((p) => p.kind), ['back-label', 'screen-on']);
+    assert.deepEqual(rules.detailPhotosFor('laptops').map((p) => p.kind), ['specs-screen', 'underside-label']);
+    assert.ok(rules.detailPhotosFor('phones').some((p) => p.kind === 'battery'), 'the battery screenshot he named');
+    assert.match(rules.detailPhotosFor('tvs')[0]!.ask, /back of the TV/i);
+    assert.match(rules.detailPhotosFor('phones').find((p) => p.kind === 'battery')!.ask, /battery health/i);
+  });
+
+  test('they are asked after the item photo and before the documents', () => {
+    // The customer is still holding the item when asked about the item; the
+    // ID and the receipt are a different errand.
+    const kinds = photoKinds('tvs');
+    assert.deepEqual(kinds.slice(0, 3), ['item', 'back-label', 'screen-on']);
+    assert.ok(kinds.indexOf('back-label') < kinds.indexOf('id'));
+    assert.ok(kinds.indexOf('screen-on') < kinds.indexOf('ownership'));
+  });
+
+  test('a one-off outside the five categories is asked for none', () => {
+    // The agent cannot know what the details of an unfamiliar thing are, so
+    // it takes the general photo and Lukas looks at it himself.
+    assert.deepEqual(rules.detailPhotosFor(OTHER), []);
+    const generic = ['item', 'box', 'id', 'ownership', 'police-declaration'];
+    assert.deepEqual(photoKinds(OTHER).filter((kind) => !generic.includes(kind ?? '')), []);
+  });
+
+  test('the detail-photo subsection does not become screening checks', () => {
+    // It is written in section 6 in exactly the shape the checklist parser
+    // reads — a bold category heading with bullets under it. Without the cut
+    // at the first `###`, "send a screenshot of the battery health screen"
+    // becomes a worksheet line for the hire and a yes/no question to the
+    // customer about a photo they had already sent.
+    for (const slug of ['tvs', 'laptops', 'phones', 'consoles', 'cars']) {
+      const checks = rules.checklistFor(slug).map((c) => c.text).join('\n');
+      assert.doesNotMatch(checks, /screenshot|back-label|specs-screen|underside-label|odometer|vin-plate/i, slug);
+    }
+    const asked = buildQuestionPlan(rules, 'tvs').questions.filter((q) => q.kind === 'confirm').map((q) => q.ask).join('\n');
+    assert.doesNotMatch(asked, /screenshot|back of the TV/i);
+  });
+});
+
+describe('several pictures in a row', () => {
+  let n = 0;
+  const send = (text?: string, withPhoto = false) =>
+    agent.handle(CUSTOMER, { text, providerMessageId: `wamid.burst-${++n}`,
+      ...(withPhoto ? { media: { content: photo() } } : {}) });
+  const kinds = () => {
+    const item = store.db.prepare('SELECT id FROM items ORDER BY created_at DESC LIMIT 1').get() as { id: string };
+    return store.photos(item.id).map((p) => p.kind);
+  };
+
+  const startATv = () => {
+    send('hello');
+    send('Aina');
+    send('I want to pawn my TV');
+    send('Samsung 55 inch 4K Smart TV, model UA55AU8000, good condition');
+  };
+
+  test('the back label is stored as the back label, not as the box', () => {
+    startATv();
+    // Front, back label, screen. The agent asks for each by name in between,
+    // so these land where they belong.
+    send(undefined, true);
+    send(undefined, true);
+    send(undefined, true);
+    assert.deepEqual(kinds(), ['item', 'back-label', 'screen-on']);
+    // The bug this replaces: the second picture became the box photo, so an
+    // item with no box looked like an item with one.
+    assert.ok(!kinds().includes('box'), 'no box photo was sent, so none is recorded');
+  });
+
+  test('pictures beyond the ones asked for are kept as extras, never relabelled', () => {
+    startATv();
+    for (let i = 0; i < 6; i += 1) send(undefined, true);
+    const stored = kinds();
+    // item, back-label, screen-on, box are real slots; the rest are extras.
+    assert.deepEqual(stored.slice(0, 4), ['item', 'back-label', 'screen-on', 'box']);
+    assert.ok(stored.slice(4).every((kind) => kind === 'extra'), stored.join(', '));
+    assert.equal(stored.filter((kind) => kind === 'item').length, 1, 'only the photo actually asked for is the item');
+  });
+
+  test('an extra picture never leaves the customer without a prompt', () => {
+    // The whole point. An earlier version of this acknowledged extras and
+    // said nothing else, so a customer sending a burst was left with no idea
+    // what was wanted next — worse than repeating a prompt they have read.
+    startATv();
+    for (let i = 0; i < 4; i += 1) send(undefined, true);
+    for (let i = 0; i < 8; i += 1) {
+      const out = send(undefined, true);
+      assert.ok(out.replies.length > 0, 'something comes back');
+      assert.match(out.replies.join('\n'), /confirm|send|photo of|hoping to borrow/i,
+        `reply ${i} carries the pending question: ${out.replies.join(' | ')}`);
+    }
+  });
+
+  test('extras are bounded, and the conversation still moves afterwards', () => {
+    startATv();
+    for (let i = 0; i < 40; i += 1) send(undefined, true);
+    const extras = kinds().filter((kind) => kind === 'extra').length;
+    assert.ok(extras <= 12, `kept ${extras} extras; a customer holding down send must not fill the disk`);
+    const out = send(undefined, true);
+    assert.match(out.replies.join('\n'), /plenty of pictures/i);
+    assert.match(out.replies.join('\n'), /confirm|send|photo of|hoping to borrow/i, 'and still says what is needed');
+  });
+});
+
+/**
+ * "Not sure" is told where to look, once.
+ *
+ * Lukas, 30 October 2026: "If they are not sure, most of this can be
+ * verified, or they can be guided how to check. If they still can't, then we
+ * can just give an estimated value, and then we'll say we'll give a solid
+ * amount when you come, after we've checked that particular thing."
+ *
+ * The hints are in playbook section 6 so he can reword them. Asked once more
+ * and then carried — the same shape as a document the customer does not have
+ * yet, because somebody who genuinely cannot tell is not helped by being
+ * asked a third time.
+ */
+describe('a customer who does not know', () => {
+  let n = 0;
+  const send = (text?: string, withPhoto = false) =>
+    agent.handle(CUSTOMER, { text, providerMessageId: `wamid.unsure-${++n}`,
+      ...(withPhoto ? { media: { content: photo() } } : {}) });
+
+  /** Drives the conversation to a named confirm question and stops there. */
+  function upTo(pattern: RegExp): string {
+    send('hello');
+    send('Aina');
+    send('iPhone');
+    let last = send('iPhone 13 Pro, 256GB, good condition');
+    for (let turn = 0; turn < 20; turn += 1) {
+      const asked = last.replies.join(' ');
+      if (pattern.test(asked)) return asked;
+      last = /send|screenshot|photo of/i.test(asked) ? send(undefined, true) : send('yes');
+    }
+    throw new Error(`never reached ${pattern}`);
+  }
+
+  test('the first "not sure" gets the playbook hint and the question again', () => {
+    upTo(/Activation Lock/i);
+    const reply = send('not sure').replies.join('\n');
+
+    assert.match(reply, /here is how to check/i);
+    assert.match(reply, /Settings, your name at the top/, 'the hint from playbook section 6');
+    assert.match(reply, /Activation Lock/, 'and the question again, so they can answer it');
+    assert.match(reply, /check it for you when you bring the item in/i, 'and a way out');
+  });
+
+  test('the second "not sure" is carried, not asked a third time', () => {
+    upTo(/Activation Lock/i);
+    send('not sure');
+    const reply = send('not sure').replies.join('\n');
+
+    assert.doesNotMatch(reply, /how to check/i, 'the same hint twice helps nobody');
+    assert.doesNotMatch(reply, /Activation Lock/, 'the conversation has moved on');
+  });
+
+  test('a question with no hint is carried straight away', () => {
+    // No hint in the document means the question behaves exactly as it did
+    // before any of this existed. "no MDM/school-management profile" has no
+    // matching phrase in section 6's list — deliberately, since there is no
+    // short honest answer to where a customer looks for that.
+    const asked = upTo(/MDM/i);
+    assert.match(asked, /MDM/i);
+    assert.equal(
+      rules.playbook.howToCheck.filter((hint) => asked.toLowerCase().includes(hint.phrase)).length,
+      0,
+      'the fixture only works while this question really has no hint',
+    );
+    const reply = send('not sure').replies.join('\n');
+    assert.doesNotMatch(reply, /how to check/i);
+    assert.doesNotMatch(reply, /MDM/i, 'the conversation moves on');
+  });
+});
+
+/**
+ * Lukas changing the terms himself.
+ *
+ * He asked on 24 November 2026 how he would make the system require a new
+ * document. That is a question a non-programmer should be able to answer by
+ * editing his own document, and for confirmations he already could. For
+ * documents he could not, and the failure was silent in the worst way: a new
+ * line in section 5 reached the agreement under "what the customer provides",
+ * no question was generated, so the dashboard had nothing outstanding to
+ * chase and the agent never asked. A term the shop promised and never
+ * collected.
+ */
+describe('a document added to the playbook is actually asked for', () => {
+  const withRequirements = (extraDocument: string, extraConfirmation?: string) => {
+    const source = readFileSync(defaultRulesPaths().playbook, 'utf8');
+    let edited = source.replace(
+      '- Police declaration of ownership — only if there is no proof of ownership',
+      `- Police declaration of ownership — only if there is no proof of ownership\n- ${extraDocument}`,
+    );
+    if (extraConfirmation) {
+      edited = edited.replace(
+        '- Bought outright, not on an account or payment plan',
+        `- Bought outright, not on an account or payment plan\n- ${extraConfirmation}`,
+      );
+    }
+    const path = join(mkdtempSync(join(tmpdir(), 'eppic-terms-')), 'playbook.md');
+    writeFileSync(path, edited);
+    return loadRules({ playbook: path, architecture: defaultRulesPaths().architecture });
+  };
+
+  test('a new document gets its own photo request and its own kind', () => {
+    const edited = withRequirements('Proof of address — a utility bill or a bank statement, under three months old');
+    const photos = buildQuestionPlan(edited, 'phones', 'iphone').questions.filter((q) => q.kind === 'photo');
+
+    const asked = photos.find((question) => question.photoKind === 'proof-of-address');
+    assert.ok(asked, `no request was generated: ${photos.map((p) => p.photoKind).join(', ')}`);
+    assert.match(asked.ask, /Please send a photo of your proof of address/);
+    assert.match(asked.ask, /utility bill/, 'his own explanation reaches the customer');
+    assert.equal(asked.optional, false, 'a document he listed is required, like the others');
+  });
+
+  test('the kind survives him rewording the explanation after the dash', () => {
+    // Otherwise photos already stored under the old kind would be orphaned.
+    const first = withRequirements('Proof of address — a utility bill, under three months old');
+    const second = withRequirements('Proof of address — a bank statement or a municipal bill, recent');
+    const kindOf = (rules: ReturnType<typeof loadRules>) =>
+      buildQuestionPlan(rules, 'phones', 'iphone').questions.find((q) => /address/i.test(q.ask))?.photoKind;
+
+    assert.equal(kindOf(first), 'proof-of-address');
+    assert.equal(kindOf(second), 'proof-of-address');
+  });
+
+  test('the hand-written entries still win, because they say more', () => {
+    // The police declaration is skipped once proof of ownership is in, and
+    // says "say so and I will ask instead". A derived ask cannot know that.
+    const plan = buildQuestionPlan(rules, 'phones', 'iphone');
+    const declaration = plan.questions.find((q) => q.photoKind === 'police-declaration')!;
+    assert.equal(declaration.unlessPhoto, 'ownership');
+    assert.match(plan.questions.find((q) => q.photoKind === 'ownership')!.ask, /say so and I will ask/i);
+  });
+
+  test('a new confirmation is asked with no code change at all', () => {
+    const edited = withRequirements(
+      'Proof of address — a utility bill',
+      'The item has never been reported to an insurer as lost or stolen',
+    );
+    const asked = buildQuestionPlan(edited, 'phones', 'iphone').questions.map((q) => q.ask).join('\n');
+    assert.match(asked, /Can you confirm: The item has never been reported to an insurer/);
+  });
+
+  test('a new document is chased on the dashboard until it arrives', () => {
+    // The point of the fix: outstanding means outstanding, so the gap is
+    // visible rather than quietly absent.
+    const edited = withRequirements('Proof of address — a utility bill');
+    const ids = buildQuestionPlan(edited, 'phones', 'iphone').questions.map((q) => q.id);
+    assert.ok(ids.includes('document-proof-of-address'), ids.join(', '));
   });
 });

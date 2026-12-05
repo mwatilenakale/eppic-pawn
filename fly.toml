@@ -1,0 +1,55 @@
+# Fly.io configuration for the Eppic Pawn Shop agent.
+#
+# `app` is a placeholder: Fly app names are globally unique, so the real name
+# is whatever `scripts/deploy-fly.sh` manages to claim, and that script
+# rewrites this line. Do not assume the name below exists.
+
+app = "eppic-pawn"
+primary_region = "jnb"          # Johannesburg, the closest region to Windhoek
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  PORT = "8080"
+  # On the mounted volume, so they survive a redeploy. Everything else is a
+  # secret and is set with `fly secrets set`, never here — this file is in git.
+  EPPIC_DB_PATH = "/var/lib/eppic/eppic.db"
+  EPPIC_MEDIA_DIR = "/var/lib/eppic/media"
+  EPPIC_BACKUP_DIR = "/var/lib/eppic/backups"
+
+# The loan book is a SQLite file. Without this, a redeploy replaces the
+# machine's filesystem and the book is gone.
+[[mounts]]
+  source = "eppic_data"
+  destination = "/var/lib/eppic"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+
+  # Both of these matter more than they look.
+  #
+  # A stopped machine does not answer webhooks, and a webhook that is not
+  # answered is a customer who got no reply — Meta does not keep retrying
+  # forever. Fly's default is to stop idle machines to save money; a pawn shop
+  # that is reachable only when it has recently been busy is not reachable.
+  auto_stop_machines = false
+  min_machines_running = 1
+
+  # One machine, deliberately. Two would both open the same SQLite file on
+  # separate volumes, so they would silently keep two different loan books.
+  # Scaling this app means a bigger machine, not more of them.
+  auto_start_machines = true
+
+[checks.health]
+  type = "http"
+  port = 8080
+  path = "/health"
+  interval = "30s"
+  timeout = "5s"
+  grace_period = "20s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

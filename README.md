@@ -11,9 +11,15 @@ eppic-pawn/
 ├── CLAUDE.md              ← standing instructions for Claude Code
 ├── AGENTS.md              ← the same constraints, for any other coding agent
 ├── docs/
+│   ├── get-a-callback-url-now.md ← START HERE for Meta's webhook form
+│   ├── connect-the-domain.md     ← pointing eppicpawnshop.com at the agent
+│   ├── deploy-meta-cloud.md      ← deploying + Meta's webhook (Cloud API)
+│   ├── whatsapp-in-one-page.md   ← getting WhatsApp live, the short way
+│   ├── developer-onboarding.md  ← START HERE if you are new to this code
 │   ├── playbook.md        ← every business rule: rates, terms, screening,
 │   │                         collections logic. The source of truth.
 │   ├── architecture.md    ← full system design and build order
+│   ├── changing-the-rules.md    ← what the owner changes without a developer
 │   └── whatsapp-setup.md  ← getting the shop onto Meta's Cloud API
 └── whatsapp-agent/        ← Step 1, built. See its README to run it.
 ```
@@ -22,7 +28,7 @@ eppic-pawn/
 
 ```bash
 cd whatsapp-agent
-npm install
+npm ci
 npm run sim     # drive the whole flow in your terminal — no Meta account needed
 npm test
 npm run import -- ~/Eppic_PawnWorkbook.xlsx   # dry run against the existing book

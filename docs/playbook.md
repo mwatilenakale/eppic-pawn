@@ -14,7 +14,7 @@ Change the words here and every customer-facing message changes with them.
 
 The number above is the shop's — the one registered with Meta, printed on the
 flyer and the contract, and the one customers message. Lukas's own phone
-(081-282-3046) is separate: approvals arrive there and he replies from it. A
+(081-555-0100) is separate: approvals arrive there and he replies from it. A
 number registered on the WhatsApp Cloud API cannot also run the normal
 WhatsApp app, so these can never be the same number.
 
@@ -174,6 +174,19 @@ from scratch again. His correction is better information than the
 estimate was. After 14 days it expires — second-hand prices move, and a
 stale correction is worse than a fresh estimate.
 
+AI estimates are also reused for the same **14 days**, separately from owner
+corrections. Match the item's specifications and condition, not just its model.
+Owner corrections take precedence; neither kind of remembered price approves a
+deal. A major market change or a new product release permits revaluation:
+record the reason and invalidate the old price before generating a replacement.
+
+*Confirmed by Lukas, 24 November 2026:* "If I gave you a certain price within
+those 2 weeks, I think we can use that price again within those 2 weeks. After
+that, we need to research a new price." The paragraph had carried a `[decide]`
+marker since 30 October because it reached this document on an agent's account
+of what he said, which is the thing `AGENTS.md` rule 0 exists to prevent. He has
+now said it himself, so the marker is gone.
+
 ## 4. Interest rates & terms
 
 | Scenario | Rate | Term | Split |
@@ -302,6 +315,172 @@ So the two ends are deliberately different, and that is the point:
   20-30 minutes, watching for fan noise/grinding, thermal shutdown,
   freezing, disc-read errors. Check ports for damage. Clean run = pass.
 
+### Detail photos — asked for by name, per category
+
+Lukas, 29 October 2026: *"People are going to send multiple pictures about
+phones and so on. We need to get those pictures. We need to get pictures with
+the details, especially for the back of the TV. And some pictures for the
+phones — screenshots showing battery life and all of that. Pictures showing
+details. Laptop details as well."*
+
+One photo of the item is not a pre-screen. The checks in architecture section
+2.3 that the shop has to *record* rather than tick — exact model, serial,
+battery health — are recorded by a picture, and asking for them by name is
+what makes section 7's "the in-person visit becomes confirmation, not data
+collection" true.
+
+Each line below is `kind: what the customer is asked to send`. The agent asks
+for them one at a time, after the general photo of the item and before the
+documents. They are not optional in the sense of being skippable silently —
+the same ask-twice-then-carry-the-gap rule applies as for any document.
+
+**Cars**
+- odometer: a photo of the dashboard with the ignition on, showing the mileage
+- vin-plate: a photo of the VIN plate or sticker (usually the door frame or
+  windscreen)
+
+**Phones (iPhone / Android)**
+- battery: a screenshot of the battery health screen — on an iPhone,
+  Settings > Battery > Battery Health; on Android, the battery section in
+  Settings or the phone's own diagnostics
+- model-screen: a screenshot of the settings screen showing the exact model
+  and the storage size
+- imei: a photo of the IMEI — dial `*#06#` and photograph what comes up
+
+**TVs**
+- back-label: a photo of the back of the TV, close enough to read the model
+  and serial number on the label
+- screen-on: a photo of the screen switched on and showing a picture, taken
+  straight on
+
+**Laptops**
+- specs-screen: a screenshot of the system information — model, processor,
+  memory and storage
+- underside-label: a photo of the label underneath the laptop showing the
+  model and serial number
+
+**Consoles**
+- back-label: a photo of the label on the back or underneath, showing the
+  model and serial number
+- storage-screen: a photo of the storage/system information screen
+
+**[decide]** — the TV and phone lines are Lukas's own words. The rest (cars,
+consoles, the IMEI line, and which of these the shop can realistically expect
+a customer to manage on a cheap Android) are inferred from section 2.3 and
+need his confirmation or his cuts. Nothing below the shop actually needs
+should stay in the list: every extra ask is a customer who gives up partway.
+
+### The agreement comes last
+
+Lukas, 30 October 2026: *"They can't sign until the item has been received, so
+when they sign, it is assumed that the item has been received by our staff and
+is in the possession of the pawn shop."* And, correcting it further the same
+day: *"The customer cannot have access to the agreement, because the agreement
+is at the end of their process. If things are outstanding in between, they
+can't sign. They only sign when the item has been approved — that means our
+staff have checked the item, approved, and then only then they sign."*
+
+So the order is fixed, and there are two decisions in it, both his:
+
+1. **Approved in principle.** The customer is told a figure and that it is
+   subject to the check. No agreement exists and nothing can be signed.
+2. **The item is brought in and received.** Whoever is at the counter records
+   it. The inspection becomes real work at this moment.
+3. **Staff check the item.** The worksheet, in person, with the thing in hand.
+4. **Released.** He reads the report — the outcome, every failed check, what
+   they found, and anything still outstanding — and releases the agreement, or
+   holds it. Only now does an agreement exist and a signing link go out.
+5. **Signed**, at the shop, which is when the month begins and interest starts
+   running.
+
+This is the rule the rest of the arithmetic depends on. Signing is what creates
+the loan, posts the principal and the first month's interest, and starts the
+30-day clock. The agreement also tells the customer the loan starts when the
+item is handed over. Those are the same moment — but only because signing
+cannot happen before the handover. Without this rule they are two different
+days, and a customer who signed at home on the Monday and travelled in on the
+Thursday would have spent three days of their month and owed three days of
+interest on an item still in their own house.
+
+- **Recording receipt is not an approval.** Whoever is at the counter does it,
+  Lukas or the hire. It moves no money and decides nothing; it records where
+  an object is. What it unlocks is only the customer's ability to sign.
+- **No link is sent early, because no agreement exists early.** The first
+  approval sends a figure and nothing else. If a link from an earlier release
+  is opened before the item is recorded as here, it says so plainly rather
+  than letting anyone sign or looking broken.
+- **A gap is only his decision once the item has been seen.** Outstanding
+  photos and documents at the first gate are not waived — they have not
+  happened yet. At the release gate they are listed, and going ahead anyway is
+  recorded against the item as his call (section 5).
+- **A failed check does not refuse anything by itself.** It is put in front of
+  him and he decides. What the system guarantees is that he cannot not be
+  told.
+- **Nobody can start a loan by accident.** A customer cannot bring the clock
+  forward, and neither can the shop.
+
+### "Not sure" is not a no
+
+Lukas, 30 October 2026: *"If they are not sure, most of this can be verified,
+or they can be guided how to check. If they still can't, then we can just give
+an estimated value, and then we'll say we'll give a solid amount when you come,
+after we've checked that particular thing."*
+
+So three steps, in order, and the first two are the point:
+
+1. **Tell them how to check.** Most of these questions have an answer the
+   customer can find in a minute if someone says where to look. The hints
+   below are what the agent and the website say.
+2. **If they find it, that is the answer.** A customer who checks and reports
+   back is better evidence than one who guessed yes to get through the form.
+3. **If they still cannot tell, carry on anyway.** The item is not refused and
+   the application is not held. They get the estimate, the unanswered point
+   goes on the list the shop checks when the item arrives, and they are told
+   plainly that the firm amount comes after that check.
+
+**A "no" is different from a "not sure".** Someone who says the handset *is*
+still on finance has told the shop something that matters, and that is a real
+obstacle to work through. Someone who does not know has told the shop nothing
+yet. The two must not be treated the same, and before this they were.
+
+#### How to check
+
+Each line is `phrase: what to tell them`. The phrase is matched against the
+question, so a question that changes wording keeps its hint as long as the
+phrase still appears. Add to this list freely — anything not covered here
+simply gets no hint, which is the behaviour before this existed.
+
+- find my: On an iPhone, Settings, your name at the top, then Find My. On
+  Android it is Find My Device in Settings under Security.
+- activation lock: Settings, your name at the top. If it asks for an Apple ID
+  password you are still signed in, and signing out clears the lock.
+- apple id: Settings, your name at the top, scroll down to Sign Out.
+- signed out: Open Settings and look for your account at the top. If a name
+  or an email is showing, it is still signed in.
+- factory reset protection: Settings, Accounts. If a Google account is listed,
+  remove it before the reset, or the phone locks to it afterwards.
+- google/samsung account: Settings, Accounts and backup, Manage accounts.
+- device administrator: Settings, Security, then Device admin apps.
+- knox guard: On a Samsung, Settings, About phone. A managed phone usually
+  shows a notice there or on the lock screen.
+- managed by your organisation: It shows as a notice in Settings, usually at
+  the very top or under About phone. A work or school phone often has one.
+- under finance: Check whether you are still paying it off on an account or a
+  contract — a shop account, a network contract, or a bank plan. Your last
+  statement or the shop you bought it from will say.
+- paid off: Check whether anything is still owed on it to a shop, a bank or a
+  network.
+- bios: Restart the laptop and press F2, F10 or Delete as it starts. If it
+  asks for a password you cannot enter, it is BIOS-locked.
+- passwords/accounts removed: Sign out of the Microsoft or Google account and
+  remove any user passwords before bringing it in.
+- smart tv: If it can open YouTube or Netflix on its own, without a box
+  plugged in, it is a Smart TV.
+- account/login removed: Open the TV's settings and sign out of any account
+  and any app you are logged into.
+- registered in the borrower: Check the registration papers show your own
+  name, not a previous owner's.
+
 ## 7. Intake process (moving toward remote pre-screening)
 
 Goal: as much of the checklist above happens *before* the customer walks
@@ -327,25 +506,51 @@ in, so in-person time is minimal.
      market is Lukas's decision on that item, the same as every other
      decision about money here. A loan going quiet does not forfeit on a
      timer.
-3. **Extension test (the 70% line).** A customer who has not settled within
+   - **Reminder before the due date: 3 days.** One message, three days out.
+     Close enough that they have not forgotten, far enough to find the money.
+   - **Final notice on the last day of grace.** On the fourth day of grace —
+     the last one — the customer is told plainly: pay today, or from tomorrow
+     the item is up for sale. That is the whole message and it goes once.
+   - **Nothing after grace runs out.** No chasing, not weekly and not daily.
+     The customer has had a reminder and a final warning, both while they
+     could still do something about it; once grace is gone they have been told
+     everything there is to tell. Who gets a phone call after that is Lukas's
+     decision about that person, and a machine repeating itself is how a
+     customer who would have paid decides not to come back.
+3. **Extension test (the 75% line).** A customer who has not settled within
    the repayment period and asks for another month: add the next month's
    interest to what is already owed — the principal plus every month of
    interest so far — and compare that total against the item's **current
    market value**.
-   - **Total at or below 70% of current market value → the extension may be
+   - **Total at or below 75% of current market value → the extension may be
      granted.**
-   - **Above 70% → no extension. The item goes to market instead.**
+   - **Above 75% → no extension.** The customer is told plainly that the
+     shop cannot extend and that the item has to be sold to recover the
+     money owed.
    - The point of the line is that the shop must still be able to recover
      everything owed from a quick sale, priced to move rather than for the
-     best price (step 5 below). At 70% there is room for that; past it, each
+     best price (step 5 below). At 75% there is room for that; past it, each
      further month makes the position worse, not better.
    - Granting it is still Lukas's decision. Passing the test permits an
      extension; it does not grant one.
 
-   *Worked through, on the example below: a N$10,000 item, N$3,750 loan,
-   N$1,087.50 interest a month. After two months N$5,925 is owed, and 70% of
-   N$10,000 is N$7,000 — inside the line, so another month may be granted.
-   After four months it is N$8,100, past the line, and it goes to market.*
+   *Corrected from 70% to 75% by Lukas on 30 October 2026.* It is not a small
+   difference. On the example below — a N$10,000 item, N$3,750 loan, N$1,087.50
+   interest a month — the third month owes N$7,012.50, which is N$12.50 over
+   the old 70% line of N$7,000 and comfortably inside the 75% line of N$7,500.
+   The old figure refused a third month over twelve rand fifty.
+
+   *Worked through: after two months N$5,925 is owed against a N$7,500
+   ceiling — inside. After three months N$7,012.50 — still inside. After four
+   months N$8,100 — past it, and the item goes to market.*
+
+   **75% of market value is the assessed value.** The valuation in section 3
+   multiplies the market estimate by 0.75 to get the assessed value, so this
+   test is the same sentence said twice: *what would be owed must not exceed
+   what the item would be assessed at today.* That is the version to say to a
+   customer. The arithmetic still runs on current market value, because the
+   item has depreciated since it was first assessed and the original figure is
+   no longer the right one to measure against.
 
 4. **Margin check before selling:** original assessed value + interest
    now owed (defaulted month + another month if extended) vs. current
@@ -364,15 +569,19 @@ in, so in-person time is minimal.
 ### Two tests, and which one governs
 
 **[decide]** Steps 3 and 4 are both tests of the same moment and they do not
-always agree. Step 3 measures what is owed against **70% of current market
-value**; step 4 measures it against the **assessed value** with a 10% margin
-left over. On the worked example they agree. They part company in the middle:
-owed N$7,000 on a N$10,000 item assessed at N$7,500 passes step 3 exactly and
-fails step 4.
+always agree. Step 3 measures what is owed against **75% of current market
+value**, which is the same as the assessed value recomputed today; step 4
+measures it against the **original assessed value** with a 10% margin left
+over. On the worked example they agree. They part company once the item has
+lost value since intake, because step 3 follows the item down and step 4 does
+not: owed N$7,000 against an original assessed N$7,500 passes step 4's margin
+only just, while step 3 on a market value that has since fallen to N$9,000
+gives a N$6,750 ceiling and refuses.
 
 Until Lukas says otherwise, the code treats **step 3 as the extension test**,
-because it is the one he stated in those terms and it is the stricter of the
-two — it stops lending against an item roughly a month earlier. Step 4 stays
+because it is the one he stated in those terms, he restated it on 30 October,
+and it is the one that tracks what the item is worth now rather than what it
+was worth at intake. Step 4 stays
 as written and is shown alongside, so a disagreement is visible rather than
 silently resolved. Neither grants anything: both are checks on a decision that
 remains his.
@@ -384,6 +593,44 @@ remains his.
 - Loan marked **Paid Off** once fully repaid.
 - Item PINs/passwords currently sometimes noted in plain text — needs a
   safer place, not the Ledger itself.
+
+### What the AI is allowed to spend
+
+The valuation AI costs money per question asked. These are the ceilings.
+They are here, with every other limit, so they can be changed without a
+developer.
+
+| Limit | Value |
+|---|---|
+| Spend per day | US$2.00 |
+| Spend per month | US$25.00 |
+| Questions per hour | 40 |
+| Routine model | gpt-5-mini |
+| Careful model | gpt-5 |
+
+**When a ceiling is reached the shop does not stop working.** The agent
+stops asking the AI and asks Lukas for the amount instead, which is
+exactly what it does when there is no API key at all. Nothing is
+declined, no customer is turned away, and no loan is blocked — the only
+thing lost is the suggestion.
+
+The **questions per hour** limit is the one that matters most. A daily
+ceiling still allows a bug to spend the whole day's allowance in a
+minute; an hourly limit means a runaway loop costs pennies and shows up
+in the log while there is still a day's budget left.
+
+The **routine model** is used for straightforward items the shop sees
+often. The **careful model** is used when an item is unfamiliar, the
+figures disagree sharply, or the amount at stake is large. A better
+model earns its cost on a car; it does not on the fourth iPhone 11 this
+week.
+
+*Proposed by Claude, 5 December 2026, marked for Lukas's confirmation.*
+The mechanism is built and tested; these five values are a starting
+point and not his instruction. US$2 a day is roughly 60 to 100 valuation
+questions on the routine model — far more than the shop will ask — and
+US$25 a month is a cap that cannot quietly become a surprise. Change any
+of them in this table.
 
 ## 10. Marketing
 
