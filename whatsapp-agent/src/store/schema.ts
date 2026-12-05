@@ -751,6 +751,48 @@ export const MIGRATIONS: string[] = [
     SELECT RAISE(ABORT, 'knowledge can only be approved by the owner');
   END;
   `,
+  // 20 — every AI call, what it cost, and whether it was allowed.
+  //
+  // Nothing recorded what the valuation AI spent, so the first anyone would
+  // know about a runaway was the invoice. This is the ledger the spend gate
+  // reads, and the reason it is a table rather than a counter is that "how
+  // much have we spent today" and "what did we spend it on" are the same
+  // question asked at different zoom levels.
+  //
+  // Cost is stored in micro-dollars — integers — like every other amount in
+  // this system. A budget compared with floating point drifts, and a spending
+  // cap is the worst possible place for that.
+  //
+  // `price_in_micro` and `price_out_micro` record the per-million-token price
+  // used at the time, so a later price change does not rewrite the history of
+  // what the shop actually spent. Model prices move; this table should still
+  // add up next year.
+  //
+  // `allowed` is false for a call the gate refused. Those rows matter more
+  // than the successful ones: they are how a ceiling that is set too low
+  // shows up as "the suggestion stopped appearing" rather than as a mystery.
+  `
+  CREATE TABLE ai_spend (
+    id                TEXT PRIMARY KEY,
+    at                TEXT NOT NULL,
+    -- 'valuation', 'studio', 'research'. What the money was for.
+    purpose           TEXT NOT NULL,
+    model             TEXT NOT NULL,
+    prompt_tokens     INTEGER NOT NULL DEFAULT 0,
+    completion_tokens INTEGER NOT NULL DEFAULT 0,
+    cost_micro_usd    INTEGER NOT NULL DEFAULT 0,
+    price_in_micro    INTEGER NOT NULL DEFAULT 0,
+    price_out_micro   INTEGER NOT NULL DEFAULT 0,
+    -- Whether the call happened. False means the gate stopped it.
+    allowed           INTEGER NOT NULL DEFAULT 1 CHECK (allowed IN (0, 1)),
+    -- Why it was refused, for the row the owner will be looking at.
+    refusal           TEXT NOT NULL DEFAULT '',
+    item_id           TEXT REFERENCES items(id),
+    actor             TEXT NOT NULL DEFAULT 'agent'
+  );
+  CREATE INDEX ai_spend_at ON ai_spend(at);
+  CREATE INDEX ai_spend_allowed ON ai_spend(allowed, at);
+  `,
 ];
 
 

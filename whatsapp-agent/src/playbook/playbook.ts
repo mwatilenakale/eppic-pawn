@@ -30,6 +30,7 @@ const SECTIONS = {
   requirements: 5,
   screening: 6,
   collections: 8,
+  records: 9,
 } as const;
 
 /** Rate-table rows the rest of the system looks up by name. */
@@ -51,6 +52,20 @@ export interface Category {
    * Empty is legal: a category with no list is matched on its own name only.
    */
   recognise: string[];
+}
+
+/**
+ * What the AI may spend (section 9). Money in micro-dollars, integers, for
+ * the same reason loans are in cents: a cap kept in floating point is a cap
+ * that drifts.
+ */
+export interface AiBudget {
+  dailyMicroUsd: number;
+  monthlyMicroUsd: number;
+  /** The burst guard. A daily cap alone lets a loop spend it in a minute. */
+  callsPerHour: number;
+  routineModel: string;
+  carefulModel: string;
 }
 
 export interface RateRule {
@@ -109,6 +124,8 @@ export interface Playbook {
   };
   /** Days an override by Lukas is reused before it expires (section 3). */
   adjustmentMemoryDays: number;
+  /** What the AI may spend, and which model does which job (section 9). */
+  aiBudget: AiBudget;
   rates: RateRule[];
   grace: { defaultDays: number; flexibleUpToDays: number };
   partialPaymentCompounds: boolean;
@@ -211,6 +228,7 @@ export function loadPlaybook(path: string): Playbook {
     variantHints: readVariantHints(need(SECTIONS.categories, 'what we accept')),
     loanSizing: readLoanSizing(path, need(SECTIONS.loanSizing, 'loan sizing')),
     adjustmentMemoryDays: readAdjustmentMemoryDays(path, need(SECTIONS.loanSizing, 'loan sizing')),
+    aiBudget: readAiBudget(path, need(SECTIONS.records, 'records')),
     rates: readRates(path, need(SECTIONS.rates, 'interest rates & terms')),
     ...readGraceAndPartials(path, need(SECTIONS.rates, 'interest rates & terms')),
     collections: readCollections(path, need(SECTIONS.collections, 'default & collections')),
@@ -450,6 +468,59 @@ function readAdjustmentMemoryDays(path: string, block: string): number {
     throw new PlaybookError(path, `section ${SECTIONS.loanSizing} does not say how long an adjusted price is reused`);
   }
   return Number(match[1]);
+}
+
+/**
+ * What the AI is allowed to spend (section 9).
+ *
+ * Read from the playbook rather than hard-coded for the same reason as every
+ * other limit: Lukas changes his own ceilings. Parsed out of the table so the
+ * numbers he reads are the numbers in force.
+ *
+ * Money is held in micro-dollars — integers — for the same reason loan
+ * amounts are held in cents. A budget compared with floating point would
+ * drift, and the one number that must never quietly creep is a spending cap.
+ */
+function readAiBudget(path: string, block: string): AiBudget {
+  const rows = tableRows(block).map((cells) => cells.map(plain));
+  const find = (pattern: RegExp): string | null =>
+    rows.find((cells) => pattern.test(cells[0] ?? ''))?.[1]?.trim() ?? null;
+
+  const money = (label: string, pattern: RegExp): number => {
+    const raw = find(pattern);
+    const match = raw ? /(?:US\$|\$|USD)?\s*([\d.,]+)/i.exec(raw) : null;
+    if (!match) {
+      throw new PlaybookError(path, `section ${SECTIONS.records} does not say the AI's ${label}`);
+    }
+    const dollars = Number(match[1]!.replace(/,/g, ''));
+    if (!Number.isFinite(dollars) || dollars < 0) {
+      throw new PlaybookError(path, `the AI's ${label} in section ${SECTIONS.records} is not a number`);
+    }
+    return Math.round(dollars * 1_000_000);
+  };
+
+  const callsPerHour = (() => {
+    const raw = find(/questions? per hour|calls? per hour/i);
+    const match = raw ? /(\d+)/.exec(raw) : null;
+    if (!match) {
+      throw new PlaybookError(path, `section ${SECTIONS.records} does not say how many AI questions per hour`);
+    }
+    return Number(match[1]);
+  })();
+
+  const model = (label: string, pattern: RegExp): string => {
+    const raw = find(pattern);
+    if (!raw) throw new PlaybookError(path, `section ${SECTIONS.records} does not name the ${label} model`);
+    return raw;
+  };
+
+  return {
+    dailyMicroUsd: money('spend per day', /spend per day|daily spend/i),
+    monthlyMicroUsd: money('spend per month', /spend per month|monthly spend/i),
+    callsPerHour,
+    routineModel: model('routine', /routine model/i),
+    carefulModel: model('careful', /careful model/i),
+  };
 }
 
 function readRates(path: string, block: string): RateRule[] {

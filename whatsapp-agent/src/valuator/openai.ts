@@ -15,6 +15,7 @@ import type { Rules } from '../playbook/index.ts';
 import type { Valuator } from '../router.ts';
 import type { MarketEstimate } from '../valuation.ts';
 import type { PriceMemory } from './memory.ts';
+import type { Budget } from '../ai/budget.ts';
 import {
   ESTIMATE_SCHEMA,
   readEstimates,
@@ -39,6 +40,13 @@ export interface OpenAiValuatorOptions {
   memory?: PriceMemory | null;
   /** Swappable for tests; defaults to global fetch. */
   fetch?: typeof globalThis.fetch;
+  /**
+   * The spend gate. Optional so existing callers and tests are unaffected,
+   * but the server passes one: without it nothing counts what the AI costs.
+   */
+  budget?: Budget | null;
+  /** Told when the gate refuses, so the owner hears about it once. */
+  onRefusal?: (reason: string) => void;
 }
 
 export class OpenAiValuator implements Valuator {
@@ -48,18 +56,40 @@ export class OpenAiValuator implements Valuator {
   readonly #onError: (error: unknown) => void;
   readonly #memory: PriceMemory | null;
   readonly #fetch: typeof globalThis.fetch;
+  readonly #budget: Budget | null;
+  readonly #onRefusal: (reason: string) => void;
 
   constructor(apiKey: string, rules: Rules, options: OpenAiValuatorOptions = {}) {
     this.#apiKey = apiKey;
     this.#rules = rules;
-    this.#model = options.model ?? process.env['OPENAI_MODEL'] ?? DEFAULT_MODEL;
+    this.#budget = options.budget ?? null;
+    // The playbook's routine model wins over the hard-coded default when a
+    // budget is in play, so "which model do we use" is his decision too.
+    this.#model = options.model
+      ?? process.env['OPENAI_MODEL']
+      ?? this.#budget?.modelFor('routine')
+      ?? DEFAULT_MODEL;
     this.#onError = options.onError ?? ((error) => console.error('[valuator:openai]', error));
+    this.#onRefusal = options.onRefusal ?? ((reason) => console.warn('[valuator:budget]', reason));
     this.#memory = options.memory ?? null;
     this.#fetch = options.fetch ?? globalThis.fetch;
   }
 
   async estimate(input: EstimateInput): Promise<MarketEstimate[]> {
     if (!input.description.trim()) return [];
+
+    // The gate, before the money is spent. Returning an empty list is the
+    // same answer this method gives when the model is unreachable, and the
+    // agent already handles it by asking the owner for the amount — so a
+    // spent budget costs a suggestion, never a loan or a customer.
+    if (this.#budget) {
+      const verdict = this.#budget.check('valuation');
+      if (!verdict.allowed) {
+        this.#budget.recordRefusal('valuation', this.#model, verdict.reason);
+        this.#onRefusal(verdict.reason);
+        return [];
+      }
+    }
 
     try {
       const response = await this.#fetch(ENDPOINT, {
@@ -91,7 +121,19 @@ export class OpenAiValuator implements Valuator {
 
       const payload = (await response.json()) as {
         choices?: { message?: { content?: string | null; refusal?: string | null } }[];
+        usage?: { prompt_tokens?: number; completion_tokens?: number };
       };
+
+      // Recorded before the reply is parsed. A response that arrives
+      // malformed still cost money, and a budget that only counted the
+      // successful calls would undercount exactly when something is wrong.
+      if (this.#budget) {
+        this.#budget.record('valuation', {
+          model: this.#model,
+          promptTokens: payload.usage?.prompt_tokens ?? 0,
+          completionTokens: payload.usage?.completion_tokens ?? 0,
+        });
+      }
 
       const message = payload.choices?.[0]?.message;
       if (message?.refusal) throw new Error(`OpenAI refused to answer: ${message.refusal}`);

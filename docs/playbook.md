@@ -594,6 +594,44 @@ remains his.
 - Item PINs/passwords currently sometimes noted in plain text — needs a
   safer place, not the Ledger itself.
 
+### What the AI is allowed to spend
+
+The valuation AI costs money per question asked. These are the ceilings.
+They are here, with every other limit, so they can be changed without a
+developer.
+
+| Limit | Value |
+|---|---|
+| Spend per day | US$2.00 |
+| Spend per month | US$25.00 |
+| Questions per hour | 40 |
+| Routine model | gpt-5-mini |
+| Careful model | gpt-5 |
+
+**When a ceiling is reached the shop does not stop working.** The agent
+stops asking the AI and asks Lukas for the amount instead, which is
+exactly what it does when there is no API key at all. Nothing is
+declined, no customer is turned away, and no loan is blocked — the only
+thing lost is the suggestion.
+
+The **questions per hour** limit is the one that matters most. A daily
+ceiling still allows a bug to spend the whole day's allowance in a
+minute; an hourly limit means a runaway loop costs pennies and shows up
+in the log while there is still a day's budget left.
+
+The **routine model** is used for straightforward items the shop sees
+often. The **careful model** is used when an item is unfamiliar, the
+figures disagree sharply, or the amount at stake is large. A better
+model earns its cost on a car; it does not on the fourth iPhone 11 this
+week.
+
+*Proposed by Claude, 5 December 2026, marked for Lukas's confirmation.*
+The mechanism is built and tested; these five values are a starting
+point and not his instruction. US$2 a day is roughly 60 to 100 valuation
+questions on the routine model — far more than the shop will ask — and
+US$25 a month is a cap that cannot quietly become a surprise. Change any
+of them in this table.
+
 ## 10. Marketing
 
 - Has access to someone who already does social media marketing and

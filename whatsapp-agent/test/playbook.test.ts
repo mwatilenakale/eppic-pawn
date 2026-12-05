@@ -161,9 +161,16 @@ describe('failure behaviour', () => {
     const paths = defaultRulesPaths();
     const dir = mkdtempSync(join(tmpdir(), 'eppic-rules-'));
     const brokenPlaybook = join(dir, 'playbook.md');
-    const withoutRateTable = readFileSync(paths.playbook, 'utf8')
-      .split('\n')
-      .filter((line) => !line.trim().startsWith('|'))
+    // Only section 4's table. The first version of this stripped every
+    // `|` line in the document, which also removed the AI spending table in
+    // section 9 — so it threw about section 9 and stopped testing what it is
+    // named for. Narrow the damage to the thing under test.
+    const lines = readFileSync(paths.playbook, 'utf8').split('\n');
+    const from = lines.findIndex((line) => /^## 4\./.test(line));
+    const to = lines.findIndex((line, index) => index > from && /^## 5\./.test(line));
+    assert.ok(from >= 0 && to > from, 'the playbook should still have sections 4 and 5');
+    const withoutRateTable = lines
+      .filter((line, index) => !(index > from && index < to && line.trim().startsWith('|')))
       .join('\n');
     writeFileSync(brokenPlaybook, withoutRateTable);
     copyFileSync(paths.architecture, join(dir, 'architecture.md'));
