@@ -204,14 +204,19 @@ now said it himself, so the marker is gone.
   on a N$5,000 loan becomes a new N$5,500 base, then the margin check
   below runs again on the new number.
 
-## 5. Requirements (every loan)
+## 5. Requirements (every loan and outright purchase application)
 
 Documents to bring:
 
-- Copy of ID
+- Certified copy of ID
 - Proof of ownership
 - Signed agreement
 - Police declaration of ownership — only if there is no proof of ownership
+
+Certification is required only once the customer chooses Pawn or Sell outright,
+never for an anonymous preliminary estimate. Staff compare the original ID with
+the certified copy and the customer during physical inspection. This is Eppic's
+approved business requirement, not a statement about a legal requirement.
 
 The customer must also be able to confirm:
 
@@ -263,7 +268,7 @@ not of a debt being settled — which is the whole Spectra lesson.
 
 ### Waiving a document
 
-Every document above is **always** asked for. The agent never drops one, the
+During an application, every applicable document above is **always** asked for. The agent never drops one, the
 website never stops listing it, and no customer is ever told they don't need
 it — whatever the system knows about them. That is not negotiable and is not
 a setting.
@@ -283,7 +288,7 @@ So the two ends are deliberately different, and that is the point:
 ## 6. Item screening checklists
 
 **Cars**
-- Paid off, registered in the borrower's own name; copy of ID, car papers
+- Paid off, registered in the borrower's own name; certified copy of ID, car papers
 - Inspected by a mechanic before acceptance — **customer covers the N$50
   inspection fee** (not built into cost base), but he keeps using his own
   trusted mechanic rather than letting the customer pick one, to avoid a
@@ -291,7 +296,7 @@ So the two ends are deliberately different, and that is the point:
   no loan, he bears that cost himself.
 
 **Phones (iPhone / Android)**
-- Box present? iCloud/account signed out + bypassed, diagnostic mode to
+- Box present? iCloud/account signed out, activation verified by staff, diagnostic mode to
   check all features, test call for speakers, Face ID check
 - Proof of ownership, ID, signed agreement
 - Not under finance — a handset still on an account can be switched off
@@ -452,8 +457,12 @@ simply gets no hint, which is the behaviour before this existed.
 
 - find my: On an iPhone, Settings, your name at the top, then Find My. On
   Android it is Find My Device in Settings under Security.
-- activation lock: Settings, your name at the top. If it asks for an Apple ID
-  password you are still signed in, and signing out clears the lock.
+- activation lock: Staff verify account removal and online activation with the
+  customer present. A reset or Hello screen alone is insufficient. Activation
+  must complete without requesting a previous owner's credentials, alongside
+  the required ownership evidence. Before any reset, explain that data will be
+  erased, obtain informed consent and confirm the customer has backed up their
+  data. Never request Apple Account passwords or verification codes as uploads.
 - apple id: Settings, your name at the top, scroll down to Sign Out.
 - signed out: Open Settings and look for your account at the top. If a name
   or an email is showing, it is still signed in.
@@ -491,9 +500,9 @@ in, so in-person time is minimal.
 - He pre-screens it remotely and, if it looks acceptable, tells whoever
   does the in-person check exactly what to verify — the in-person visit
   becomes confirmation, not data collection.
-- Contract is auto-generated from the declared details and **signed
-  online (finger/touch signature) before handover**, rather than paper
-  signed on the spot.
+- The agreement is generated only after recorded receipt, staff inspection
+  and Lukas's owner-release decision, then signed using a finger/touch
+  signature. Section 6's order governs; signing never precedes handover.
 - Pricing and final acceptance still require his sign-off — the remote
   step narrows things down, it doesn't approve loans on its own.
 
@@ -694,3 +703,42 @@ happen by accident.
 - What separates **Default** from **Written Off** — is Written Off ever
   actually used, and when would it apply?
 - Any customer he'd refuse a repeat loan to, and on what grounds?
+
+## 12. Website journey
+
+Approved by Lukas in this chat: preliminary valuation first, then optional
+application. No identity documents, declarations or detailed inspection checks
+are required merely to display an estimate. Ask for pricing specifications,
+general condition, damage, battery health where relevant, accessories and box.
+
+Show exactly three preliminary figures: estimated current market value first
+and most prominently, estimated pawn loan, then estimated outright purchase
+offer. Assessed value remains internal. Model estimates are not verified prices
+or live market listings. Ownership verification, physical inspection and owner
+approval may change every final amount. This does not authorise WhatsApp figures
+before the owner's reply; section 3's WhatsApp restriction remains in force.
+
+After choosing Pawn or Sell outright, collect name, phone and email. The complete
+application can continue on the website; customer WhatsApp use is optional.
+Verify private access before accepting documents or showing application data.
+An email or phone typed into a form alone must never grant access to records.
+
+Missing or uncertain evidence does not silently refuse or approve an application.
+Allow submission for review with gaps shown to the customer and staff. Above
+the existing proof-of-purchase threshold, a declaration does not satisfy the
+receipt/settlement-letter requirement. Only Lukas may record an individual
+exception at the existing release gate. No blanket high-value declaration
+exception, approval shortcut or change to loan calculations is authorised here.
+
+- Home assistance: Visit us—or request assistance at home. We can help you in
+  the comfort of your own home and arrange item collection, subject to confirmation.
+  A fee applies and will be quoted before booking. A request is not an approval
+  of the item, loan, collection or appointment.
+- Reset safety: Do not reset a device to obtain an estimate. Any later reset
+  requires informed consent and confirmation of a backup; a Hello screen alone
+  is not ownership or Activation Lock evidence. Never upload account passwords
+  or verification codes.
+
+Store address, hours, directions, service areas, availability and the home
+inspection/custody/handover arrangements remain unconfirmed. Do not invent them
+or promise approval or signing at home. Home requests are secondary to valuation.

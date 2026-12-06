@@ -23,6 +23,17 @@ each one is a page of the site.
 | Shop | `/shop` | Find your next favourite. | Quality pre-owned items | Two product cards, one picked out in gold |
 | Collection | `/collection` | We come to you. | Convenient item collection | A van arriving on a ground line |
 
+Pages added since, which carry the same stage because the standard applies to
+every public page, not only the four that were drawn:
+
+| Page | Headline | Mark |
+|---|---|---|
+| `/visit` | Visit our store. / We come to you. | The van, reused |
+| `/application/*` | Rendered through the same `page()` shell | — |
+
+**One `<h1>` per page, and it is the stage.** Asserted by test. A page that
+wants its own title below the stage uses an `<h2>`.
+
 The headlines and sub-lines are the approved copy and are used verbatim. On
 the landing page the previous headline, *"What is your stuff worth?"*, was
 kept directly below the stage as an `<h2>` — it does work the brand line does
@@ -115,9 +126,15 @@ inherited from the parent so hover and theming work for free.
 
 ## 6. Loading and layout
 
-- **Nothing is fetched.** No images, no fonts, no scripts, no iframes, no
-  `@import`. One HTML document with its CSS inlined, and it renders complete.
-  Asserted by test on every public page.
+- **Nothing is fetched.** No images, no fonts, no external scripts, no
+  iframes, no `@import`, no reference to any outside origin. One HTML document
+  with its CSS inlined, and it renders complete. Asserted by test on every
+  public page.
+  - The one exception is *inline* script: the questions page carries a few
+    lines that disable the submit button and show "working out your
+    preliminary estimate" while the valuation runs. It is part of the
+    document and costs no round trip. The test forbids `<script src=`, not
+    `<script`.
 - **No horizontal scroll at 390px.** Checked in a real browser, not inferred.
 - Touch targets are at least 48px; inputs are 16px so iOS does not zoom on
   focus; zoom is not disabled.

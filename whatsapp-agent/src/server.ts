@@ -17,7 +17,7 @@ import { createValuator } from './valuator/index.ts';
 import { ContractError } from './store/index.ts';
 import { BUSINESS, ContractService, contractErrorPage, signedPage, signingPage } from './contract/index.ts';
 import { CustomerDirectory } from './customers/directory.ts';
-import { chooseCategoryPage, collectionPage, landingPage, leadThanksPage, outcomePage, questionsPage, shopPage, signUpPage } from './web/pages.ts';
+import { chooseCategoryPage, collectionPage, landingPage, outcomePage, questionsPage, shopPage, signUpPage, visitPage } from './web/pages.ts';
 import { Sales } from './book/sale.ts';
 import { dataDeletionPage, privacyPage, termsPage } from './web/legal.ts';
 import { log, logError, logStartupConfiguration, redactPhone, describeSecret } from './log.ts';
@@ -25,9 +25,11 @@ import { describeWebhookFields } from './webhook-fields.ts';
 import { dashboardPage } from './web/dashboard.ts';
 import { DashboardQuery } from './dashboard/index.ts';
 import { can } from './staff/access.ts';
-import { evaluatePrecheck, precheckQuestions, whatsappLink, type PrecheckQuote } from './web/precheck.ts';
+import { evaluatePrecheck, type PrecheckQuote } from './web/precheck.ts';
 import { PriceMemory } from './valuator/memory.ts';
 import { QuoteService, missingPhoneDetails } from './valuator/quotes.ts';
+import { applicationRequest, beginWebsiteApplication, websiteNonce, websiteCookie, validWebsiteCsrf } from './web/applications.ts';
+import { verificationMailer, type VerificationMailer } from './web/email.ts';
 import { inspectionRequest } from './inspection/http.ts';
 import { TwilioTransport, verifiedTwilioForm, dispatchTwilio } from './whatsapp/twilio.ts';
 
@@ -43,7 +45,7 @@ export interface BuiltServer {
 
 export function buildServer(
   config: Config,
-  overrides: { transport?: WhatsAppTransport; store?: Store; valuator?: Valuator | null; twilioFetch?: typeof globalThis.fetch } = {},
+  overrides: { transport?: WhatsAppTransport; store?: Store; valuator?: Valuator | null; twilioFetch?: typeof globalThis.fetch; verificationMailer?: VerificationMailer } = {},
 ): BuiltServer {
   const rules = getRules();
   const store =
@@ -108,8 +110,9 @@ export function buildServer(
   };
 
   const inFlight = new Set<Promise<void>>();
+  const mailer = overrides.verificationMailer ?? verificationMailer(config);
   const server = createServer((request, response) => {
-    const work = handleRequest(request, response, config, router, contracts, store, priceIt, twilioTransport).catch((error) => {
+    const work = handleRequest(request, response, config, router, contracts, store, priceIt, twilioTransport, mailer).catch((error) => {
       console.error('[server]', error);
       if (!response.headersSent) respond(response, 500, 'Internal error');
     });
@@ -134,9 +137,12 @@ async function handleRequest(
   store: Store,
   priceIt: (categorySlug: string, variant: string | null, description: string) => Promise<PrecheckQuote | null>,
   twilioTransport?: TwilioTransport,
+  mailer?: VerificationMailer,
 ): Promise<void> {
   const url = new URL(request.url ?? '/', `http://${request.headers.host ?? 'localhost'}`);
   const rules = getRules();
+
+  if (await applicationRequest(request, response, url, store, rules, config.publicBaseUrl, mailer)) return;
 
   if (await inspectionRequest(request, response, url, store, rules, readBody, respondHtml, (jobId) => {
     // Fire and forget: the inspector's page must not wait on WhatsApp, and a
@@ -190,6 +196,9 @@ async function handleRequest(
   if (request.method === 'GET' && url.pathname === '/') {
     return respondHtml(response, 200, landingPage(rules));
   }
+  if (request.method === 'GET' && url.pathname === '/visit') {
+    return respondHtml(response,200,visitPage(rules,url.searchParams.get('type')==='home'));
+  }
 
   // The shop. `sellableItems()` returns authorisations Lukas has approved and
   // staff have photographed — never an item still under loan. See the comment
@@ -240,7 +249,7 @@ async function handleRequest(
     if (!user || !can(user, 'book.chase')) return respond(response, 404, 'Not found');
 
     const dashboard = new DashboardQuery(store, rules).read();
-    return respondHtml(response, 200, dashboardPage(dashboard, user.name, can(user, 'book.totals'), can(user, 'inspections.work') ? `/staff/${staffLink[1]!}/inspections` : undefined));
+    return respondHtml(response, 200, dashboardPage(dashboard, user.name, can(user, 'book.totals'), can(user, 'inspections.work') ? `/staff/${staffLink[1]!}/inspections` : undefined).replace('<h1>Today</h1>', `<h1>Today</h1><a href="/staff/${staffLink[1]!}/applications">Website applications</a>`));
   }
 
   if (request.method === 'GET' && url.pathname === '/apply') {
@@ -263,34 +272,41 @@ async function handleRequest(
     return respondHtml(
       response,
       200,
-      questionsPage(rules, category, variant, precheckQuestions(rules, category.slug, variant)),
+      questionsPage(rules, category, variant, []),
     );
   }
 
   if (request.method === 'POST' && url.pathname === '/apply') {
+    if (request.headers['content-type']?.split(';')[0] !== 'application/x-www-form-urlencoded') return respond(response, 415, 'Expected form');
+    // No credentials or personal data on the anonymous estimate endpoint.
     const form = new URLSearchParams((await readBody(request)).toString('utf8'));
     const answers = Object.fromEntries([...form.entries()].filter(([key]) => !['category', 'variant', 'description'].includes(key)));
 
     const category = rules.category(form.get('category') ?? '');
-    const description = form.get('description') ?? '';
+    const description = (form.get('description') ?? '').trim();
+    const variant = form.get('variant');
+    if (!category || !description || description.length > 160 || (variant && !rules.variantsFor(category.slug).some(v => v.variant === variant))) {
+      return respondHtml(response, 400, chooseCategoryPage(rules, 'Please choose a category and add an item description of up to 160 characters.'));
+    }
 
     const missing = missingPhoneDetails(description);
     if (category && description.trim() && missing.length) {
       return respondHtml(response, 200, questionsPage(rules, category, form.get('variant'),
-        precheckQuestions(rules, category.slug, form.get('variant')),
+        [],
         { description, answers, error: `Before estimating this item, please add its ${missing.join(' and ')}.` }));
     }
 
-    // Step 3 of the design — the research the loader stands for. Lukas's own
+    // The loader represents a model estimate, not live market retrieval. Lukas's own
     // recent adjustment for this kind of item wins over a fresh estimate
     // (playbook section 3); a valuation only happens if there is none.
     const quote = category ? await priceIt(category.slug, form.get('variant'), description) : null;
 
     const outcome = evaluatePrecheck(rules, {
+      phase: 'estimate',
       category: form.get('category') ?? '',
       variant: form.get('variant'),
       description,
-      answers,
+      answers: {},
       quote,
     });
 
@@ -306,6 +322,7 @@ async function handleRequest(
         })
       : undefined;
 
+    if (precheckId) store.db.prepare('UPDATE prechecks SET quote_market_cents=? WHERE id=?').run(quote?.marketValueCents ?? null, precheckId);
     return respondHtml(response, 200, outcomePage(outcome, rules.playbook.whatsapp, rules.playbook.ownerLabel, precheckId));
   }
 
@@ -319,8 +336,13 @@ async function handleRequest(
   // second carries the details and records the lead. Nothing is asked of
   // anybody who only wanted to know what their phone is worth.
   if (request.method === 'POST' && url.pathname === '/continue') {
+    if (request.headers['content-type']?.split(';')[0] !== 'application/x-www-form-urlencoded') return respond(response, 415, 'Expected form');
+    // no-referrer can make a same-site browser form send Origin: null.
+    // The details post always requires the unpredictable intake CSRF cookie.
+    if (request.headers.origin && request.headers.origin !== 'null' && request.headers.origin !== new URL(config.publicBaseUrl).origin) return respond(response, 403, 'Invalid origin');
     const form = new URLSearchParams((await readBody(request)).toString('utf8'));
     const precheckId = form.get('precheck') ?? '';
+    if (!['pawn','sell'].includes(form.get('option') ?? '')) return respond(response, 400, 'Invalid option');
     const option = form.get('option') === 'sell' ? 'sell' : 'pawn';
 
     const precheck = store.precheck(precheckId);
@@ -336,37 +358,35 @@ async function handleRequest(
     // lead at an invented figure.
     const amountCents = (option === 'sell' ? precheck.quote_buy_now_cents : precheck.quote_loan_cents) ?? 0;
 
-    // No figure stored means the estimate never produced one, so there was
-    // nothing to choose. Treat it as the stale-tab case rather than inventing
-    // a zero-rand deal.
-    if (amountCents <= 0) {
+    // Enforce the existing floor for priced items. An unpriced application
+    // remains a manual-review enquiry, never a zero-rand offer.
+    if (precheck.quote_loan_cents !== null && (precheck.quote_loan_cents <= 0 || precheck.quote_loan_cents < rules.playbook.loanSizing.minimumLoanCents)) {
       return respondHtml(response, 404, chooseCategoryPage(rules, 'That estimate has expired. Here are the five we price.'));
     }
 
     if (form.get('step') !== 'details') {
-      return respondHtml(response, 200, signUpPage(itemLabel, precheckId, option, amountCents, rules.playbook.whatsapp));
+      const csrf = websiteNonce();
+      response.setHeader('set-cookie', websiteCookie('__Host-eppic-intake', csrf));
+      return respondHtml(response, 200, signUpPage(itemLabel, precheckId, option, amountCents, rules.playbook.whatsapp).replace('name="step" value="details">', `name="step" value="details"><input type="hidden" name="csrf" value="${csrf}">`));
     }
 
+    if (!validWebsiteCsrf(request, form.get('csrf') ?? '')) return respond(response, 403, 'Invalid form token');
+    const email = (form.get('email') ?? '').trim();
     const name = (form.get('name') ?? '').trim();
     const phone = (form.get('phone') ?? '').trim();
-    const problem = !name
+    const problem = !name || name.length > 120
       ? 'Please tell us your name.'
-      : !/^[\d\s+()-]{7,24}$/.test(phone)
+      : !/^[\d\s+()-]{7,24}$/.test(phone) || !/^\d{7,15}$/.test(phone.replace(/\D/g, ''))
         ? 'That does not look like a phone number. Local format is fine — 081 123 4567.'
-        : null;
+        : !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254
+          ? 'Please enter your email address.'
+          : null;
     if (problem) {
-      return respondHtml(response, 200, signUpPage(itemLabel, precheckId, option, amountCents, rules.playbook.whatsapp, problem));
+      return respondHtml(response, 200, signUpPage(itemLabel, precheckId, option, amountCents, rules.playbook.whatsapp, problem).replace('name="step" value="details">', `name="step" value="details"><input type="hidden" name="csrf" value="${form.get('csrf')}">`));
     }
 
-    store.claimPrecheck(precheckId, { option, amountCents, name, phone });
-
-    const handoff = `Hello, I am ${name}. I filled in the pre-check on your website and I would like to ` +
-      `${option === 'pawn' ? 'pawn' : 'sell'} my ${itemLabel}.`;
-    return respondHtml(
-      response,
-      200,
-      leadThanksPage(name, option, amountCents, whatsappLink(rules.playbook.whatsapp, handoff), rules.playbook.whatsapp, rules.playbook.ownerLabel),
-    );
+    await beginWebsiteApplication(store, response, { precheckId, option, amountCents, name, phone, email }, config.publicBaseUrl, mailer);
+    return;
   }
 
   if (request.method === 'GET' && url.pathname === '/webhook') {

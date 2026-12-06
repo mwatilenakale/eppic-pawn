@@ -1,15 +1,15 @@
 /**
  * The public website (architecture step 6), on the Eppic design system.
  *
- * Four steps, as the design specifies: category, details, research, quote.
+ * Public journey: category, basic details, estimate, optional application.
  *
  * What the quote screen shows changed on Lukas's instruction: the customer now
  * sees an **estimate**, not nothing. It is labelled as an estimate everywhere
  * it appears and carries the verification banner, because it is not an offer —
  * he still approves every figure, and that has not changed. See root CLAUDE.md.
  *
- * Loads nothing from anywhere else: no fonts, no scripts, no images. There is
- * nothing here worth stealing and nothing to leak.
+ * No third-party fonts, scripts or images. The estimate form uses a small
+ * inline submit indicator; private application access is handled separately.
  */
 
 import { escapeHtml } from '../html.ts';
@@ -57,8 +57,10 @@ function capitalise(text: string): string {
  * the progress. Folded into the body it rendered *below* the 1-2-3-4 bar,
  * which told a visitor how far through a form they were before showing them
  * whose form it is.
+ *
+ * Exported because the application pages render their own bodies through it.
  */
-function page(title: string, body: string, whatsapp: string, step?: number, hero = ''): string {
+export function page(title: string, body: string, whatsapp: string, step?: number, hero = ''): string {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -76,7 +78,7 @@ ${step ? stepBar(step) : ''}
 ${body}
 <footer>${escapeHtml(BUSINESS.name)} t/a ${escapeHtml(BUSINESS.tradingAs)} · ${escapeHtml(BUSINESS.place)}<br>
 WhatsApp ${escapeHtml(whatsapp)}<br>
-<a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/data-deletion">Delete my data</a></footer>
+<a href="/application/login">Return to application</a><br><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/data-deletion">Delete my data</a></footer>
 </div></body>
 </html>`;
 }
@@ -119,15 +121,15 @@ export function landingPage(rules: Rules): string {
     )
     .join('');
 
-  const requirements = rules.playbook.requirements.map((item) => `<li>${escapeHtml(item)}</li>`).join('');
-
   return page(`${BUSINESS.tradingAs} — cash against your item, in Windhoek`, `
     <header>
       <span class="label">${escapeHtml(BUSINESS.tradingAs)} &middot; ${escapeHtml(BUSINESS.place)}</span>
-      <h2 style="margin-bottom:var(--space-3)">What is your stuff worth?</h2>
-      <p class="lead">A free value check from a pawn shop in
-      ${escapeHtml(BUSINESS.place.split(',')[0]!)}. See what your item is worth second-hand, what we would
-      lend you against it, and what we would pay to buy it outright. No name or number needed.</p>
+      ${/* An h2, not an h1: the approved stage above carries the page's h1.
+             The wording is the valuation-first copy. */ ''}
+      <h2 style="margin-bottom:var(--space-3)">What is your item worth?</h2>
+      <p class="lead">Check its estimated second-hand market value, what you could borrow against it,
+      and what we could offer to buy it outright. No name or number needed for an estimate.</p>
+      <a class="btn btn-primary" href="/apply">Check my item’s value</a>
     </header>
 
     <div class="card">
@@ -140,19 +142,30 @@ export function landingPage(rules: Rules): string {
       <ul class="plain">
         <li>Tell us what the item is and answer a few questions.</li>
         <li>We work out an estimate from what the item is worth second-hand.</li>
-        <li>${escapeHtml(capitalise(rules.playbook.ownerLabel))} checks it and confirms the final figure on WhatsApp.</li>
-        <li>You bring the item in and we check it over.</li>
+        <li>${escapeHtml(capitalise(rules.playbook.ownerLabel))} reviews a preliminary best-case estimate based on the available second-hand market data.</li>
+        <li>Continue on this website, or choose WhatsApp if you prefer.</li><li>Bring the item in, or arrange a confirmed visit. Staff check ownership and inspect it before the manager approves the final amount.</li>
         <li>Once it is checked and accepted, you sign on your phone and take the cash.</li>
       </ul>
     </div>
 
     <div class="card">
-      <h2>Bring with you</h2>
-      <ul class="plain">${requirements}</ul>
+      <h2>Visit us—or request assistance at home</h2><p class="lead">${escapeHtml(rules.playbook.website.homeAssistance)}</p><p>Contact us to confirm store directions, opening hours or a home visit. Address, coverage and appointment details are confirmed by staff.</p><a class="btn btn-secondary" href="/visit">Visit our store</a><a class="btn btn-secondary" href="/visit?type=home">Request a home visit or collection</a>
     </div>
 
     <a class="btn btn-primary" href="/apply">Get my estimate</a>`,
     rules.playbook.whatsapp, 1, heroStage(PAWN_MARK, 'Unlock your value.', 'Pawn. Shop. Discover.'));
+}
+
+export function visitPage(rules: Rules, home: boolean): string {
+  // No <header><h1> of its own: the stage above carries the page's heading,
+  // and two h1s saying the same words is a duplicate for a screen reader as
+  // well as on the screen.
+  return page('Visit or collection — Eppic Pawn Shop', `<div class="card"><p>${escapeHtml(rules.playbook.website.homeAssistance)}</p><p>Our business is in ${escapeHtml(BUSINESS.place)}. Please confirm the store address, opening hours and directions with staff before travelling. Service areas, appointment availability and collection arrangements must also be confirmed.</p><p><a href="tel:${escapeHtml(rules.playbook.whatsapp.replace(/[^+0-9]/g, ''))}">Call the shop: ${escapeHtml(rules.playbook.whatsapp)}</a>. WhatsApp is optional.</p></div><div class="card"><h2>Continue on this website</h2><p>Check your item's value, choose Pawn or Sell, then select a store visit or request home assistance in your private application. A request does not approve the item, loan, visit or collection. Signing remains subject to receipt, inspection and the manager's release.</p><a class="btn btn-primary" href="/apply">Check my item’s value</a></div>
+    <p class="muted" style="text-align:center">Want the fee and the size limit for collection?
+    <a href="/collection">See the collection service</a>.</p>`,
+    rules.playbook.whatsapp, undefined,
+    heroStage(COLLECTION_VAN, home ? 'We come to you.' : 'Visit our store.',
+      home ? 'Convenient item collection' : escapeHtml(BUSINESS.place)));
 }
 
 export function chooseCategoryPage(rules: Rules, error?: string): string {
@@ -197,6 +210,13 @@ export function questionsPage(
   options: { description?: string; error?: string; answers?: Record<string, string> } = {},
 ): string {
   const variants = rules.variantsFor(category.slug);
+  const guidance: Record<string, string> = {
+    cars: 'Tell us the make, exact model, year, mileage, transmission and general condition.',
+    phones: 'Tell us the exact model, storage, condition, battery health if known, accessories and box.',
+    laptops: 'Tell us the exact model, processor, RAM, storage, condition, charger and battery condition if known.',
+    tvs: 'Tell us the exact model, screen size, TV type, condition, remote and box.',
+    consoles: 'Tell us the exact console version, storage, disc or digital edition, condition, controllers and games.',
+  };
 
   if (variants.length > 1 && !variant) {
     const choices = variants
@@ -257,27 +277,28 @@ export function questionsPage(
   return page(`${category.label} — Eppic Pawn Shop`, `
     <header>
       <h2>${escapeHtml(shortLabel(category.label))}</h2>
-      <p class="lead">Answer honestly — this is a check for you, not a test. Everything is confirmed in person anyway.</p>
+      <p class="lead">${escapeHtml(guidance[category.slug] ?? 'Tell us the model, specifications and general condition.')} Detailed checks come after you choose to continue.</p>
     </header>
 
     ${options.error ? `<p class="verification-banner" role="alert">${escapeHtml(options.error)}</p>` : ''}
-    <form method="post" action="/apply" class="card">
+    <form method="post" action="/apply" class="card" id="estimate-form">
       <input type="hidden" name="category" value="${escapeHtml(category.slug)}">
       ${variant ? `<input type="hidden" name="variant" value="${escapeHtml(variant)}">` : ''}
 
       <div class="input-group">
         <label class="input-label" for="description">What is it, exactly?</label>
         <input class="input" type="text" id="description" name="description" maxlength="160"
-               placeholder="${escapeHtml(exampleFor(category.slug).placeholder)}" autocomplete="off" value="${escapeHtml(options.description ?? '')}">
-        <p class="muted" style="margin-top:var(--space-2)">${escapeHtml(exampleFor(category.slug).hint)}</p>
+               placeholder="${escapeHtml(exampleFor(category.slug).placeholder)}" aria-describedby="item-example" autocomplete="off" value="${escapeHtml(options.description ?? '')}" required>
+        <p class="muted" id="item-example" style="margin-top:var(--space-2)">${escapeHtml(exampleFor(category.slug).hint)} The more exact, the closer the estimate.</p>
       </div>
 
       ${fields}
-      <button class="btn btn-primary" type="submit">${ESTIMATE_BUTTON}</button>
+      <button class="btn btn-primary" type="submit">${ESTIMATE_BUTTON}</button><p id="estimate-loading" role="status" aria-live="polite" hidden>Working out your preliminary estimate… Please keep this page open.</p>
     </form>
 
     <p class="muted">We don't ask for your name or number here, and nothing you enter is an application.</p>`,
-    rules.playbook.whatsapp, 2, heroStage(PHONE_SCAN, 'Discover your estimate.', 'Intelligent product assessment'));
+    rules.playbook.whatsapp, 2, heroStage(PHONE_SCAN, 'Discover your estimate.', 'Intelligent product assessment'))
+    .replace('</body>', `<script>document.getElementById('estimate-form')?.addEventListener('submit',function(){this.querySelector('button').disabled=true;this.setAttribute('aria-busy','true');document.getElementById('estimate-loading').hidden=false;});window.addEventListener('pageshow',function(){var f=document.getElementById('estimate-form');if(f){f.querySelector('button').disabled=false;f.removeAttribute('aria-busy');document.getElementById('estimate-loading').hidden=true;}});</script></body>`);
 }
 
 export function outcomePage(
@@ -315,44 +336,7 @@ export function outcomePage(
        */ ''}
     ${chooseOrMessage(outcome, link, whatsapp, precheckId)}
 
-    ${
-      outcome.notes.length
-        ? `<div class="card">
-             <h2>Worth knowing first</h2>
-             <ul class="plain">${outcome.notes.map((note) => `<li class="warn">${escapeHtml(note)}</li>`).join('')}</ul>
-           </div>`
-        : ''
-    }
-
-    <div class="card">
-      <h2>Bring with you</h2>
-      <ul class="plain">${outcome.bring.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul>
-    </div>
-
-    ${
-      outcome.weWillCheck.length
-        ? `<div class="card">
-             <h2>You weren't sure about ${outcome.weWillCheck.length === 1 ? 'one thing' : `${outcome.weWillCheck.length} things`} — that's fine</h2>
-             <p class="muted">Here is where to look, if you want to. If you still can't tell, bring the
-             item anyway: we check ${outcome.weWillCheck.length === 1 ? 'it' : 'these'} ourselves when you come in. The estimate above stands,
-             and ${escapeHtml(ownerLabel)} gives you the firm amount once ${outcome.weWillCheck.length === 1 ? 'that is' : 'those are'} checked.</p>
-             <ul class="plain">${outcome.weWillCheck
-               .map((entry) => `<li><strong>${escapeHtml(entry.question)}</strong>${
-                 entry.howToCheck ? `<br><span class="muted">${escapeHtml(entry.howToCheck)}</span>` : ''
-               }</li>`)
-               .join('')}</ul>
-           </div>`
-        : ''
-    }
-
-    ${
-      outcome.verifiedInPerson.length
-        ? `<div class="card">
-             <h2>Checked when you bring it in</h2>
-             <ul class="plain">${outcome.verifiedInPerson.map((check) => `<li>${escapeHtml(check)}</li>`).join('')}</ul>
-           </div>`
-        : ''
-    }
+    <div class="card"><h2>What happens next?</h2><p>Choose pawn or sell to upload documents and answer detailed checks on this website. Staff verify ownership and inspect the item before the manager approves a final amount.</p></div>
 
     ${/*
        * Somebody who read to the bottom needs an action there too, but not a
@@ -378,9 +362,8 @@ export function outcomePage(
  * decided they want one. Until then the page takes nothing and gives
  * everything, which is the whole point of a lead-generation page.
  *
- * With no figure to choose between — below the minimum, or no estimate at all
- * — there is nothing to decide, so it stays a plain WhatsApp link rather than
- * asking somebody to "choose" between one option and none.
+ * The minimum-loan rule remains enforced. An unpriced item can still enter
+ * the website intake queue for manual pricing without inventing a figure.
  */
 function chooseOrMessage(
   outcome: PrecheckOutcome,
@@ -389,7 +372,7 @@ function chooseOrMessage(
   precheckId?: string,
 ): string {
   const quote = outcome.quote;
-  if (!quote || quote.belowMinimum || !precheckId) {
+  if (quote?.belowMinimum || !precheckId) {
     return `<a class="btn btn-primary" href="${escapeHtml(link)}">Continue on WhatsApp</a>
     <p class="muted" style="text-align:center;margin-top:var(--space-3)">or message ${escapeHtml(whatsapp)}</p>`;
   }
@@ -398,29 +381,22 @@ function chooseOrMessage(
     `<form method="post" action="/continue" style="margin:0">
       <input type="hidden" name="precheck" value="${escapeHtml(precheckId)}">
       <input type="hidden" name="option" value="${value}">
-      <button class="btn ${style}" type="submit">${label} &mdash; ${escapeHtml(formatAmount(amountCents))}</button>
+      <button class="btn ${style}" type="submit">${label}</button>
       <p class="muted" style="text-align:center;margin:var(--space-2) 0 var(--space-4)">${note}</p>
     </form>`;
 
   return `<div class="card" id="choose">
       <h2>Which would you like?</h2>
-      <p class="muted" style="margin-bottom:var(--space-4)">Pick one to carry on. We will ask for your name and
-      number on the next screen — nothing before that.</p>
-      ${option('pawn', 'Pawn it, keep it', 'A loan against the item. Pay it back with interest and the item is yours again.', quote.loanCents, 'btn-primary')}
-      ${option('sell', 'Sell it outright', 'More cash now, and the item becomes ours.', quote.buyNowCents, 'btn-success')}
+      <p class="muted" style="margin-bottom:var(--space-4)">Pick one to carry on. We will ask for your name,
+      phone number and email on the next screen — nothing before that. WhatsApp is optional.</p>
+      ${option('pawn', 'Pawn it, keep it', 'A loan against the item. Pay it back with interest and the item is yours again.', quote?.loanCents ?? 0, 'btn-primary')}
+      ${option('sell', 'Sell it outright', 'More cash now, and the item becomes ours.', quote?.buyNowCents ?? 0, 'btn-success')}
     </div>
     <p class="muted" style="text-align:center">Not sure yet? <a href="${escapeHtml(link)}">Ask on WhatsApp</a>
     or message ${escapeHtml(whatsapp)}.</p>`;
 }
 
-/**
- * The sign-up, which exists only because somebody chose a figure.
- *
- * Two fields. Not Google: a Google account hands back an email address, and
- * every single thing this shop does afterwards happens on WhatsApp — the
- * approval, the questions, the photos, the reminders, the signing link. An
- * email is the one identifier the business cannot use.
- */
+/** Contact details are requested only after a visitor chooses to apply. */
 export function signUpPage(
   itemLabel: string,
   precheckId: string,
@@ -433,8 +409,7 @@ export function signUpPage(
   return page('Your details — Eppic Pawn Shop', `
     <header>
       <h1>Nearly there</h1>
-      <p class="lead">You chose ${what} your ${escapeHtml(itemLabel)} at about
-      ${escapeHtml(formatAmount(amountCents))}. We need two things to carry on.</p>
+      <p class="lead">You chose ${what} your ${escapeHtml(itemLabel)} ${amountCents > 0 ? `at about ${escapeHtml(formatAmount(amountCents))}` : 'with pricing pending'}. Add your contact details to continue on this website. This is still an estimate.</p>
     </header>
 
     ${error ? `<div class="verification-banner" role="alert"><strong>${escapeHtml(error)}</strong></div>` : ''}
@@ -450,48 +425,16 @@ export function signUpPage(
       </div>
 
       <div class="input-group">
-        <label class="input-label" for="phone">Your WhatsApp number</label>
+        <label class="input-label" for="phone">Your phone number</label>
         <input class="input" type="tel" id="phone" name="phone" required maxlength="24" autocomplete="tel"
                inputmode="tel" placeholder="081 123 4567">
-        <p class="muted">This is where ${escapeHtml(whatsapp)} will reply to you. We do not call and we do
-        not pass it on.</p>
+        <p class="muted">WhatsApp is optional. Staff can contact you about this application.</p>
       </div>
 
-      <button class="btn btn-primary" type="submit">Continue &rarr;</button>
+      <div class="input-group"><label class="input-label" for="email">Your email</label><input class="input" type="email" id="email" name="email" required maxlength="254" autocomplete="email"></div><button class="btn btn-primary" type="submit">Continue on website &rarr;</button>
     </form>
 
-    <p class="muted" style="text-align:center">No password, and no account to remember. Your number is how we
-    find you again.</p>`,
-    whatsapp, 4);
-}
-
-/** Chosen, details taken, and the last step is their own first message. */
-export function leadThanksPage(
-  name: string,
-  option: 'pawn' | 'sell',
-  amountCents: number,
-  link: string,
-  whatsapp: string,
-  ownerLabel: string,
-): string {
-  return page('Thank you — Eppic Pawn Shop', `
-    <header>
-      <h1>Thanks, ${escapeHtml(name.split(/\s+/)[0] ?? name)}</h1>
-      <p class="lead">We have your ${option === 'pawn' ? 'loan' : 'sale'} enquiry at about
-      ${escapeHtml(formatAmount(amountCents))}, and ${escapeHtml(ownerLabel)} will see it.</p>
-    </header>
-
-    <div class="card">
-      <h2>One more tap</h2>
-      <p>Send us the message below and we can start straight away — we will ask for a few photos and the
-      details of the item, then ${escapeHtml(ownerLabel)} confirms your figure.</p>
-      <p class="muted">The amount above is still an estimate. Nobody has seen your item yet, and the firm
-      figure comes after it has been checked at the shop.</p>
-    </div>
-
-    <a class="btn btn-primary" href="${escapeHtml(link)}">Open WhatsApp</a>
-    <p class="muted" style="text-align:center;margin-top:var(--space-3)">or message ${escapeHtml(whatsapp)}
-    yourself &mdash; we have your number either way.</p>`,
+    <p class="muted" style="text-align:center">Keep using this browser to return to your private application. Contact details alone do not grant access.</p>`,
     whatsapp, 4);
 }
 
@@ -600,36 +543,23 @@ export function collectionPage(rules: Rules): string {
     <p class="muted" style="text-align:center;margin-top:var(--space-3)">or message ${escapeHtml(whatsapp)}</p>
 
     <p class="muted" style="text-align:center;margin-top:var(--space-6)">Not sure what it is worth yet?
-    <a href="/">Get a free estimate first</a>.</p>`,
+    <a href="/">Get a free estimate first</a>, or <a href="/visit">come to the shop instead</a>.</p>`,
     whatsapp, undefined, heroStage(COLLECTION_VAN, 'We come to you.', 'Convenient item collection'));
 }
 
-/**
- * The figures. Every one of them is labelled an estimate, and the pawn loan is
- * marked as the better deal only in the sense the design intends — more cash
- * kept, since the item comes back.
- */
+/** Exactly three preliminary figures; assessed value stays internal. */
 function quoteCard(quote: PrecheckQuote): string {
   return `<div class="card card-highlight">
-    <span class="label">Estimated pawn loan</span>
+    <span class="label">Estimated current market value</span>
     <div class="price-display price-large price-accent" style="margin:var(--space-2) 0 var(--space-6)">
-      ${escapeHtml(formatAmount(quote.loanCents))}
-    </div>
-
-    <div class="price-row">
-      <span class="label">Market value</span>
-      <strong class="dim">${escapeHtml(formatAmount(quote.marketValueCents))}</strong>
+      ${escapeHtml(formatAmount(quote.marketValueCents))}
     </div>
     <div class="price-row">
-      <span class="label">Assessed value</span>
-      <strong class="dim">${escapeHtml(formatAmount(quote.assessedValueCents))}</strong>
-    </div>
-    <div class="price-row">
-      <span class="label">Pawn loan<span class="badge">Keep it</span></span>
+      <span class="label">Estimated pawn loan<span class="badge">Keep it</span></span>
       <strong class="price-accent">${escapeHtml(formatAmount(quote.loanCents))}</strong>
     </div>
     <div class="price-row">
-      <span class="label">We buy it outright<span class="badge">Most cash</span></span>
+      <span class="label">Estimated outright purchase offer<span class="badge">Most cash</span></span>
       <strong class="price-success">${escapeHtml(formatAmount(quote.buyNowCents))}</strong>
     </div>
 
@@ -659,8 +589,7 @@ function tooSmallCard(quote: PrecheckQuote): string {
 function noQuoteCard(ownerLabel: string): string {
   return `<div class="card">
     <h2>${escapeHtml(capitalise(ownerLabel))} will work out your figure</h2>
-    <p class="lead" style="margin-top:var(--space-3)">We could not price this one automatically — send it over on
-    WhatsApp with a photo and you will get a figure back.</p>
+    <p class="lead" style="margin-top:var(--space-3)">We could not price this one automatically. Continue on this website to upload pictures and request a preliminary estimate. WhatsApp is optional.</p>
   </div>`;
 }
 

@@ -882,6 +882,54 @@ export const MIGRATIONS: string[] = [
     SELECT RAISE(ABORT, 'an item cannot be listed before it is authorized and photographed');
   END;
   `,
+
+  // 22 — the website's private applications (Codex, codex/valuation-first-website).
+  //
+  // Appended as 22 rather than 21: both branches added a migration while the
+  // other was in flight. Renumbering here rather than merging the two into
+  // one keeps each change its own step, which is what makes a half-applied
+  // upgrade diagnosable.
+  `
+  ALTER TABLE prechecks ADD COLUMN quote_market_cents INTEGER;
+  CREATE TABLE web_applications (
+    id TEXT PRIMARY KEY,
+    precheck_id TEXT NOT NULL REFERENCES prechecks(id),
+    session_hash TEXT NOT NULL,
+    email_verified_at TEXT,
+    verification_hash TEXT UNIQUE,
+    verification_expires_at INTEGER,
+    verification_requested_at INTEGER,
+    expires_at INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    phone TEXT NOT NULL,
+    email TEXT NOT NULL,
+    option TEXT NOT NULL CHECK(option IN ('pawn','sell')),
+    amount_cents INTEGER NOT NULL,
+    answers TEXT NOT NULL DEFAULT '{}',
+    visit TEXT NOT NULL DEFAULT 'shop' CHECK(visit IN ('shop','home')),
+    status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','submitted')),
+    review_stage TEXT NOT NULL DEFAULT 'pending' CHECK(review_stage IN ('pending','reviewing','visit-requested')),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE TABLE web_application_uploads (
+    id TEXT PRIMARY KEY,
+    application_id TEXT NOT NULL REFERENCES web_applications(id),
+    kind TEXT NOT NULL,
+    media_path TEXT NOT NULL,
+    mime_type TEXT NOT NULL,
+    bytes INTEGER NOT NULL,
+    sha256 TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX web_application_files ON web_application_uploads(application_id);
+  CREATE TABLE web_email_attempts (
+    id TEXT PRIMARY KEY,
+    at INTEGER NOT NULL,
+    recipient_hash TEXT NOT NULL
+  );
+  CREATE INDEX web_email_attempts_at ON web_email_attempts(at);
+  `,
 ];
 
 

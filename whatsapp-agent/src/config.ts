@@ -10,6 +10,7 @@ import { normalizePhone } from './whatsapp/webhook.ts';
 import type { TwilioOptions } from './whatsapp/twilio.ts';
 
 export interface Config {
+  verificationEmail?: { apiKey: string; from: string };
   messagingProvider?: 'meta' | 'twilio';
   twilio?: TwilioOptions;
   port: number;
@@ -78,6 +79,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const metaRequired = (name: string, hint: string): string => provider === 'meta' ? required(name, hint) : '';
 
   return {
+    verificationEmail: env['RESEND_API_KEY'] && env['APPLICATION_EMAIL_FROM']
+      ? { apiKey: env['RESEND_API_KEY'], from: env['APPLICATION_EMAIL_FROM'] }
+      : undefined,
     messagingProvider: provider,
     twilio,
     port: Number(env['PORT'] ?? 8080),
