@@ -23,16 +23,20 @@ each one is a page of the site.
 | Shop | `/shop` | Find your next favourite. | Quality pre-owned items | Two product cards, one picked out in gold |
 | Collection | `/collection` | We come to you. | Convenient item collection | A van arriving on a ground line |
 
-Pages added since, which carry the same stage because the standard applies to
-every public page, not only the four that were drawn:
+**The stage is for entry pages, not every page.** A page somebody *arrives*
+on gets one — `/`, `/apply`, `/shop`, `/collection`, `/visit` (which reuses
+the van). A page somebody is already mid-task on does not: the estimate, the
+sign-up, the email step and the private application all lead with their own
+content, because a decorative header above a figure or a form is in the way.
 
-| Page | Headline | Mark |
+| Page | Stage | Headline |
 |---|---|---|
-| `/visit` | Visit our store. / We come to you. | The van, reused |
-| `/application/*` | Rendered through the same `page()` shell | — |
+| `/visit` | Yes, the van | Visit our store. / We come to you. |
+| Estimate, sign-up, `/application/*` | No | Their own `<h1>`, their own subject |
 
-**One `<h1>` per page, and it is the stage.** Asserted by test. A page that
-wants its own title below the stage uses an `<h2>`.
+**One `<h1>` per page.** Asserted by test. Where there is a stage, the stage
+is the `h1` and anything below it is an `h2`; where there is not, the page's
+own heading is the `h1`.
 
 The headlines and sub-lines are the approved copy and are used verbatim. On
 the landing page the previous headline, *"What is your stuff worth?"*, was

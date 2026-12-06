@@ -476,6 +476,9 @@ describe('the shop\'s own domain', () => {
  * system for less motion.
  */
 describe('the approved motion design', () => {
+  // The pages somebody arrives on. The estimate, the sign-up and the private
+  // application are deliberately not here: they lead with their own content,
+  // not with a stage. See docs/design/visual-design-standard.md.
   const pages = ['/', '/apply?category=phones', '/apply?category=phones&variant=iphone',
                  '/shop', '/collection', '/visit'];
 
