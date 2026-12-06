@@ -34,10 +34,11 @@ const config = {
 let store: Store;
 let base: string;
 let built: ReturnType<typeof buildServer>;
+const emailedLinks=new Map<string,string>();
 
 before(async () => {
   store = new Store(':memory:', { mediaDirectory: config.mediaDirectory, mediaKey: config.mediaKey });
-  built = buildServer(config, { transport: new MemoryTransport(), store, valuator: null });
+  built = buildServer(config, { transport: new MemoryTransport(), store, valuator: null, verificationMailer:async m=>{emailedLinks.set(m.to,m.url);} });
   await new Promise<void>((resolve) => built.server.listen(0, resolve));
   const { port } = built.server.address() as { port: number };
   base = `http://127.0.0.1:${port}`;
@@ -54,12 +55,22 @@ const get = async (path: string) => {
 };
 
 const post = async (path: string, fields: Record<string, string>) => {
-  const response = await fetch(`${base}${path}`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams(fields).toString(),
-  });
-  return { status: response.status, html: await response.text() };
+  let cookie = '';
+  if(path==='/continue' && fields.step==='details') {
+    const start=await fetch(base+path,{method:'POST',body:new URLSearchParams({precheck:fields.precheck!,option:fields.option!})});
+    cookie=start.headers.get('set-cookie')?.split(';')[0] ?? '';
+    const html=await start.text();
+    fields={email:`customer+${fields.precheck}@example.test`,...fields,csrf:/name="csrf" value="([^"]+)"/.exec(html)?.[1] ?? ''};
+  }
+  const response=await fetch(base+path,{method:'POST',redirect:'manual',headers:{'content-type':'application/x-www-form-urlencoded',cookie},body:new URLSearchParams(fields)});
+  if(response.status===303) {
+    const access=new URL(emailedLinks.get(fields.email!)!);
+    const confirmation=await fetch(base+access.pathname), confirmationHtml=await confirmation.text();
+    const verified=await fetch(base+access.pathname,{method:'POST',redirect:'manual',headers:{cookie:confirmation.headers.get('set-cookie')!.split(';')[0]!},body:new URLSearchParams({token:access.pathname.split('/').pop()!,csrf:/name="csrf" value="([^"]+)"/.exec(confirmationHtml)![1]!})});
+    const next=await fetch(base+response.headers.get('location'),{headers:{cookie:verified.headers.get('set-cookie')?.split(';')[0] ?? ''}});
+    return {status:next.status,html:await next.text()};
+  }
+  return {status:response.status,html:await response.text()};
 };
 
 describe('the landing page', () => {
@@ -76,12 +87,12 @@ describe('the landing page', () => {
     assert.doesNotMatch(html, /furniture|bed|fridge/i);
   });
 
-  test('says what to bring, and quotes nothing before an item is described', async () => {
-    const { html } = await get('/');
-    assert.match(html, /Police declaration/i);
-    assert.doesNotMatch(html, /N\$\s?\d/, 'no figure before there is an item to price');
+  test('promotes home assistance with a quoted fee and no published amount', async () => {
+    const {html}=await get('/');
+    assert.match(html,/comfort of your own home/);
+    assert.match(html,/fee applies and will be quoted before booking/);
+    assert.doesNotMatch(html,/N\$\s?\d/);
   });
-
   test('loads nothing from anywhere else', async () => {
     const { html } = await get('/');
     assert.doesNotMatch(html, /<script[^>]+src=/i);
@@ -97,8 +108,8 @@ describe('the landing page', () => {
   test('offers all three figures a visitor came for', async () => {
     const { html } = await get('/');
     const header = html.slice(0, html.indexOf('How it works'));
-    assert.match(header, /worth second-hand/i, 'what the item is worth');
-    assert.match(header, /lend you/i, 'what we would lend against it');
+    assert.match(header, /second-hand market value/i, 'what the item is worth');
+    assert.match(header, /borrow against it/i, 'what we would lend against it');
     assert.match(header, /buy it outright/i, 'what we would pay for it');
   });
 
@@ -127,14 +138,14 @@ describe('the pre-check form', () => {
     assert.match(html, /Android/);
   });
 
-  test('asks the same questions the WhatsApp intake would', async () => {
-    const { html } = await get('/apply?category=phones&variant=iphone');
-    for (const question of precheckQuestions(rules, 'phones', 'iphone')) {
-      const text = question.ask.split('\n')[0]!.replace(/^Can you confirm:\s*/i, '').replace(/\?$/, '');
-      assert.ok(html.includes(escapeForHtml(text)), `the form is missing: ${text}`);
-    }
+  test('keeps technical screening after the quick estimate', async () => {
+    const {html}=await get('/apply?category=phones&variant=iphone');
+    assert.doesNotMatch(html,/type="radio"/);
+    assert.match(html,/Detailed checks come after/);
+    assert.match(html,/role="status"/);
+    assert.match(html,/disabled=true/);
+    assert.match(html,/pageshow/);
   });
-
   /**
    * Playbook section 2, "Something else", from 21 October 2026. The page used
    * to answer "We don't take fridge" on its own authority. Whether the shop
@@ -155,38 +166,21 @@ describe('the pre-check form', () => {
 });
 
 describe('submitting the pre-check', () => {
-  test('a clean answer set points the customer at WhatsApp', async () => {
-    const answers = Object.fromEntries(precheckQuestions(rules, 'tvs', null).map((question) => [question.id, 'yes']));
-    const { status, html } = await post('/apply', {
-      category: 'tvs',
-      description: 'Samsung 55" Smart TV',
-      ...answers,
-    });
-
-    assert.equal(status, 200);
-    assert.match(html, /Nothing here stops an application/);
-    // Derived from the playbook, not pinned here — a literal would go stale
-    // the next time the shop changes number, which is what just happened.
-    const shopNumber = normalizePhone(rules.playbook.whatsapp).replace('+', '');
-    assert.match(html, new RegExp(`https://wa\\.me/${shopNumber}\\?text=`));
-    assert.match(html, /Samsung/);
-    assert.match(html, /Police declaration/i);
-    assert.doesNotMatch(html, /N\$\s?\d/);
+  test('an unpriced item can continue on the website or optional WhatsApp', async () => {
+    const {status,html}=await post('/apply',{category:'tvs',description:'Samsung 55 inch Smart TV'});
+    assert.equal(status,200);
+    assert.match(html,/manual estimate/);
+    assert.match(html,/action="\/continue"/);
+    assert.match(html,/WhatsApp is optional/);
+    assert.doesNotMatch(html,/N\$\s?\d/);
   });
-
-  test('a playbook condition answered "no" explains the rule, without rejecting anyone', async () => {
-    const questions = precheckQuestions(rules, 'tvs', null);
-    const smartTv = questions.find((question) => /smart tv/i.test(question.ask))!;
-    const answers = Object.fromEntries(questions.map((question) => [question.id, 'yes']));
-
-    const { html } = await post('/apply', { category: 'tvs', ...answers, [smartTv.id]: 'no' });
-
-    assert.match(html, /something to sort out first/i);
-    assert.match(html, /condition of taking the item in/i);
-    assert.match(html, /wa\.me/, 'the conversation is still offered');
-    assert.doesNotMatch(html, /rejected|refused|declined/i);
+  test('quick estimates do not pretend technical questions were answered', async () => {
+    const questions=precheckQuestions(rules,'tvs',null);
+    const answers=Object.fromEntries(questions.map(q=>[q.id,'no']));
+    await post('/apply',{category:'tvs',description:'Samsung smart TV',...answers});
+    const row=store.db.prepare("SELECT answers FROM prechecks ORDER BY rowid DESC LIMIT 1").get() as {answers:string};
+    assert.deepEqual(JSON.parse(row.answers),[]);
   });
-
   test('what the visitor typed cannot become markup', async () => {
     const { html } = await post('/apply', {
       category: 'laptops',
@@ -221,12 +215,11 @@ describe('submitting the pre-check', () => {
     assert.doesNotMatch(JSON.stringify(Object.values(row)), /\+264|@|\b\d{9,}\b/i, 'no personal data is stored');
   });
 
-  test('a category the playbook does not take is handled on submit too', async () => {
-    const { html } = await post('/apply', { category: 'a double bed' });
-    assert.match(html, /don&#39;t take a double bed|don't take a double bed/i);
-    assert.doesNotMatch(html, /wa\.me\/\d+\?text=Hello%2C%20I%20filled/, 'no handoff for an item we cannot take');
-  });
-});
+  test('an unknown category on submit cannot trigger a valuation', async () => {
+    const {status,html}=await post('/apply',{category:'a double bed'});
+    assert.equal(status,400);
+    assert.match(html,/choose a category/i);
+  });});
 
 function escapeForHtml(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -279,35 +272,17 @@ describe('the staff link', () => {
  * untrue about the item rather than merely annoying the customer.
  */
 describe('a corrected form keeps what the customer already said', () => {
-  test('eight answers survive a description correction', async () => {
-    const form = await get('/apply?category=phones&variant=iphone');
-    const ids = [...new Set([...form.html.matchAll(/<input type="radio" name="([^"]+)" value="yes"/g)].map((m) => m[1]!))];
-    assert.ok(ids.length >= 5, `expected the screening questions, found ${ids.length}`);
-
-    // "iPhone 13 Pro, good condition" has no storage size, which is what
-    // trips the correction.
-    const fields: Record<string, string> = {
-      category: 'phones', variant: 'iphone', description: 'iPhone 13 Pro, good condition',
-    };
-    for (const id of ids) fields[id] = 'yes';
-    const corrected = await post('/apply', fields);
-
-    assert.match(corrected.html, /please add its/i, 'it is the correction page');
-    assert.match(corrected.html, /value="iPhone 13 Pro, good condition"/, 'the description is kept');
-    assert.equal(
-      [...corrected.html.matchAll(/value="yes" checked/g)].length,
-      ids.length,
-      'every answer is still yes',
-    );
-    assert.equal([...corrected.html.matchAll(/value="not sure" checked/g)].length, 0);
+  test('a description correction keeps the description without adding technical fields', async () => {
+    const corrected=await post('/apply',{category:'phones',variant:'iphone',description:'iPhone 13 Pro, good condition'});
+    assert.match(corrected.html,/please add its/i);
+    assert.match(corrected.html,/value="iPhone 13 Pro, good condition"/);
+    assert.doesNotMatch(corrected.html,/type="radio"/);
   });
-
-  test('a first visit still defaults to "not sure"', async () => {
-    const page = await get('/apply?category=phones&variant=iphone');
-    assert.ok([...page.html.matchAll(/value="not sure" checked/g)].length >= 5);
-    assert.equal([...page.html.matchAll(/value="yes" checked/g)].length, 0);
+  test('a first visit has no screening answers to default', async () => {
+    const {html}=await get('/apply?category=phones&variant=iphone');
+    assert.doesNotMatch(html,/value="not sure" checked/);
+    assert.match(html,/name="description"/);
   });
-
   test('the page does not claim to have researched a market price', async () => {
     // The valuator sends a description to a model against a fixed schema. It
     // retrieves no listings, and the page shows no sources, comparables or
@@ -360,12 +335,11 @@ describe('choosing a figure, then signing up', () => {
     assert.doesNotMatch(html, /name="name"/, 'and no name field');
   });
 
-  test('the choice comes before the long explanations, not after them', async () => {
-    const { html } = await priced();
-    assert.ok(html.indexOf('Which would you like') < html.indexOf('Bring with you'),
-      'a visitor should not have to read to the bottom to act (audit finding F)');
+  test('the choice comes before application guidance', async () => {
+    const {html}=await priced();
+    assert.ok(html.indexOf('Which would you like')<html.indexOf('What happens next?'));
+    assert.doesNotMatch(html,/Assessed value/);
   });
-
   test('choosing asks for two things and no password', async () => {
     const { precheckId } = await priced();
     const { html } = await post('/continue', { precheck: precheckId!, option: 'sell' });
@@ -389,20 +363,16 @@ describe('choosing a figure, then signing up', () => {
     assert.equal(store.leads().length, 0, 'and records nothing');
   });
 
-  test('a completed sign-up is a lead Lukas can see, with the figure they chose', async () => {
-    const { precheckId } = await priced();
-    const { html } = await post('/continue', { precheck: precheckId!, option: 'sell', step: 'details', name: 'Maria Shikongo', phone: '081 123 4567' });
-
-    assert.match(html, /Thanks, Maria/);
-    assert.match(html, /still an estimate/i, 'and it is still not an offer');
-
-    const [lead] = store.leads();
-    assert.equal(lead?.lead_name, 'Maria Shikongo');
-    assert.equal(lead?.lead_phone, '081 123 4567');
-    assert.equal(lead?.chosen_option, 'sell');
-    assert.equal(lead?.chosen_amount_cents, 207_000);
+  test('contact details create a private application without asserting identity', async () => {
+    const {precheckId}=await priced();
+    const {html}=await post('/continue',{precheck:precheckId!,option:'sell',step:'details',name:'Maria Shikongo',phone:'081 123 4567'});
+    assert.match(html,/Thanks, Maria/);
+    assert.match(html,/still an estimate/i);
+    const app=store.db.prepare('SELECT * FROM web_applications WHERE precheck_id=? ORDER BY rowid DESC LIMIT 1').get(precheckId!)!;
+    assert.equal(app.name,'Maria Shikongo');assert.equal(app.phone,'081 123 4567');
+    assert.equal(app.email,`customer+${precheckId}@example.test`);assert.equal(app.option,'sell');assert.equal(app.amount_cents,207_000);
+    assert.equal(store.precheck(precheckId!)?.lead_name,null,'does not overwrite a shared anonymous estimate with identity');
   });
-
   // The figure is read from the server's own record. A hidden field is
   // whatever the browser says it is, and a forged post must not be able to
   // file a lead at an invented number.
@@ -413,7 +383,7 @@ describe('choosing a figure, then signing up', () => {
       amount: '99999999', amountCents: '99999999', chosen_amount_cents: '99999999', loanCents: '99999999',
     });
 
-    assert.equal(store.leads()[0]?.chosen_amount_cents, 180_000, 'the server decides what was offered');
+    assert.equal(store.db.prepare('SELECT amount_cents FROM web_applications WHERE precheck_id=? ORDER BY rowid DESC LIMIT 1').get(precheckId!)?.amount_cents, 180_000, 'the server decides what was offered');
   });
 
   test('a stale tab goes back to the start rather than breaking', async () => {

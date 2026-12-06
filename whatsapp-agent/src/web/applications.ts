@@ -1,0 +1,271 @@
+/** Website intake is unverified evidence, never an approval or a customer lookup.
+ * A browser credential grants access to exactly one application. Phone/email
+ * are contact fields only. Documents reuse encrypted MediaStore storage.
+ */
+import { randomBytes, randomUUID, createHash, timingSafeEqual } from 'node:crypto';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { Store } from '../store/index.ts';
+import type { Rules } from '../playbook/index.ts';
+import { buildQuestionPlan, liveQuestions } from '../intake/questions.ts';
+import { proofOfPurchaseFor } from '../requirements.ts';
+import { evidenceFormat } from '../whatsapp/media.ts';
+import { can } from '../staff/access.ts';
+import { escapeHtml as esc } from '../html.ts';
+import { page } from './pages.ts';
+import type { VerificationMailer } from './email.ts';
+
+interface Application {
+  id: string; precheck_id: string; session_hash: string; expires_at: number;
+  name: string; phone: string; email: string; option: 'pawn' | 'sell';
+  amount_cents: number; answers: string; visit: 'shop' | 'home'; status: 'draft' | 'submitted';
+  email_verified_at: string | null;
+  review_stage: 'pending' | 'reviewing' | 'visit-requested';
+}
+interface Upload { id: string; kind: string; media_path: string; mime_type: string; bytes: number }
+const digest = (value: string) => createHash('sha256').update(value).digest('hex');
+export const websiteNonce = () => randomBytes(32).toString('hex');
+const cookieName = (id: string) => `__Host-eppic-${id}`;
+/** Security burst limits, unrelated to any lending or valuation calculation. */
+function reserveEmail(store: Store, recipient: string): boolean {
+  const hash=digest(recipient.trim().toLowerCase()), since=Date.now()-3600000;
+  const counts=store.db.prepare('SELECT COUNT(*) total,COALESCE(SUM(recipient_hash=?),0) recipient FROM web_email_attempts WHERE at>?').get(hash,since) as {total:number;recipient:number};
+  if(counts.total>=100 || counts.recipient>=5) return false;
+  store.db.prepare('INSERT INTO web_email_attempts(id,at,recipient_hash) VALUES(?,?,?)').run(randomUUID(),Date.now(),hash);
+  return true;
+}
+export function websiteCookie(name: string, value: string): string {
+  return `${name}=${value}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=604800`;
+}
+function cookie(req: IncomingMessage, name: string): string {
+  return (req.headers.cookie ?? '').split(';').map(s => s.trim()).find(s => s.startsWith(`${name}=`))?.slice(name.length + 1) ?? '';
+}
+export function validWebsiteCsrf(req: IncomingMessage, submitted: string, credential?: string, name = '__Host-eppic-intake'): boolean {
+  const expected = credential ? digest(`csrf:${credential}`) : cookie(req, name);
+  return /^[a-f0-9]{64}$/.test(expected) && /^[a-f0-9]{64}$/.test(submitted) &&
+    timingSafeEqual(Buffer.from(expected), Buffer.from(submitted));
+}
+export async function beginWebsiteApplication(store: Store, response: ServerResponse, input: {
+  precheckId: string; option: 'pawn' | 'sell'; amountCents: number; name: string; phone: string; email: string;
+}, publicBaseUrl: string, mailer?: VerificationMailer): Promise<void> {
+  if (!mailer) { send(response,503,'Private application email verification is not configured yet. Your estimate remains available; please try again later or contact the shop.'); return; }
+  const recent = store.db.prepare('SELECT 1 FROM web_applications WHERE lower(email)=lower(?) AND created_at>? LIMIT 1').get(input.email,new Date(Date.now()-60000).toISOString());
+  if (recent) {send(response,429,'A verification email was recently requested. Check your inbox and spam folder before trying again.');return;}
+  if (!reserveEmail(store,input.email)) {send(response,429,'Email requests are temporarily limited. Please try again later. Your estimate remains available.');return;}
+  const id = randomUUID(), secret = websiteNonce(), now = new Date().toISOString();
+  const verification = websiteNonce();
+  store.db.prepare(`INSERT INTO web_applications
+    (id,precheck_id,session_hash,expires_at,name,phone,email,option,amount_cents,created_at,updated_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(id, input.precheckId, digest(secret), Date.now() + 7 * 86400000,
+      input.name, input.phone, input.email, input.option, input.amountCents, now, now);
+  store.db.prepare('UPDATE web_applications SET verification_hash=?,verification_expires_at=? WHERE id=?').run(digest(verification),Date.now()+30*60000,id);
+  store.db.prepare('UPDATE web_applications SET verification_requested_at=? WHERE id=?').run(Date.now(),id);
+  try { await mailer({to:input.email,url:`${new URL(publicBaseUrl).origin}/application/access/${verification}`,requestId:`application-${id}`}); }
+  catch { store.audit({actor:'website',action:'web.application.email.failed',entity:'web_application',entityId:id,details:{}});send(response,503,'We could not send your verification email. No documents have been accepted. Please try again later.');return; }
+  store.audit({actor: 'website', action: 'web.application.created', entity: 'web_application', entityId: id, details: { option: input.option }});
+  response.writeHead(303, { location: `/application/${id}`, 'set-cookie': websiteCookie(cookieName(id), secret), 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' });
+  response.end();
+}
+async function body(req: IncomingMessage, limit: number): Promise<Buffer> {
+  const chunks: Buffer[] = []; let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > limit) throw new Error('body-limit');
+    chunks.push(Buffer.from(chunk));
+  }
+  return Buffer.concat(chunks);
+}
+function send(res: ServerResponse, status: number, text: string, html = false): void {
+  res.writeHead(status, { 'content-type': html ? 'text/html; charset=utf-8' : 'text/plain; charset=utf-8',
+    'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'x-content-type-options': 'nosniff',
+    'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" });
+  res.end(text);
+}
+function files(store: Store, id: string): Upload[] {
+  return store.db.prepare('SELECT * FROM web_application_uploads WHERE application_id=? ORDER BY created_at').all(id) as unknown as Upload[];
+}
+function applicationPlan(store: Store, rules: Rules, app: Application) {
+  const precheck = store.precheck(app.precheck_id)!;
+  return buildQuestionPlan(rules, precheck.category_slug, precheck.variant);
+}
+function missing(store: Store, rules: Rules, app: Application, uploads: Upload[]): string[] {
+  const kinds = uploads.map(f => f.kind), answers = JSON.parse(app.answers) as Record<string, string>;
+  const result: string[] = [];
+  if (!kinds.includes('id')) result.push(rules.playbook.requirements.find(r=>/copy of id/i.test(r)) ?? 'ID document');
+  if (!kinds.includes('item')) result.push('Item photo');
+  const market = store.db.prepare('SELECT quote_market_cents FROM prechecks WHERE id=?').get(app.precheck_id) as {quote_market_cents: number | null};
+  const proof = proofOfPurchaseFor(rules, market.quote_market_cents);
+  if (!kinds.includes('ownership') && (proof.required || !kinds.includes('police-declaration'))) {
+    result.push(proof.instruction || 'Proof of ownership, or the permitted police declaration fallback');
+  }
+  for (const q of liveQuestions(applicationPlan(store, rules, app), kinds)) {
+    if (q.optional) continue;
+    if (q.kind === 'photo') {
+      if (q.photoKind && !kinds.includes(q.photoKind) && !['id','item','ownership','police-declaration'].includes(q.photoKind)) result.push(q.ask);
+    } else if (!answers[q.id]?.trim()) result.push(q.ask);
+  }
+  return [...new Set(result)];
+}
+function customerPage(store: Store, rules: Rules, app: Application, secret: string, error = ''): string {
+  const uploads = files(store, app.id), plan = applicationPlan(store, rules, app), outstanding = missing(store, rules, app, uploads);
+  const market=store.db.prepare('SELECT quote_market_cents FROM prechecks WHERE id=?').get(app.precheck_id) as {quote_market_cents:number|null};
+  const proof=proofOfPurchaseFor(rules,market.quote_market_cents);
+  const answers = JSON.parse(app.answers) as Record<string, string>;
+  const csrf = digest(`csrf:${secret}`), action = `/application/${app.id}`;
+  const hidden = `<input type="hidden" name="csrf" value="${csrf}">`;
+  const questions = liveQuestions(plan, uploads.map(f => f.kind)).filter(q => q.kind !== 'photo').map(q => {
+    const label = `<label class="input-label" for="${esc(q.id)}">${esc(q.ask.replace(/^Can you confirm:\s*/i, '').replace(/Reply \*yes\*[\s\S]*$/i, '').trim())}${q.optional ? ' (optional)' : ''}</label>`;
+    return `<div class="input-group">${label}${q.kind === 'confirm' ?
+      `<select class="input" id="${esc(q.id)}" name="${esc(q.id)}"><option value="">Choose</option>${['yes','no','not sure'].map(v => `<option${answers[q.id] === v ? ' selected' : ''}>${v}</option>`).join('')}</select>` :
+      `<textarea class="input" id="${esc(q.id)}" name="${esc(q.id)}" maxlength="2000">${esc(answers[q.id] ?? (q.id === 'item-description' ? store.precheck(app.precheck_id)!.description : ''))}</textarea>`}</div>`;
+  }).join('');
+  const kinds = new Map([['id',rules.playbook.requirements.find(r=>/copy of id/i.test(r)) ?? 'ID document'], ['item','Item photos'], ['ownership','Proof of ownership'], ['police-declaration','Police declaration (where permitted)']]);
+  for (const q of plan.questions) if (q.photoKind && !kinds.has(q.photoKind)) kinds.set(q.photoKind, q.ask);
+  if(proof.required) {
+    kinds.set('ownership','Original receipt or settlement letter');
+    kinds.set('police-declaration','Police declaration — does not replace the receipt requirement at this value');
+  }
+  return page('Your application — Eppic Pawn Shop', `<header><h1>Thanks, ${esc(app.name.split(/\s+/)[0]!)}</h1><p class="lead">Your ${app.option === 'pawn' ? 'pawn' : 'sale'} application. This is still an estimate; nothing here approves a loan.</p></header>
+    ${error ? `<p class="verification-banner" role="alert">${esc(error)}</p>` : ''}
+    ${proof.instruction ? `<div class="card"><h2>Ownership evidence required</h2><p>${esc(proof.instruction)}</p><p>You can still submit for review with this outstanding. Only the manager can record an individual exception at the existing release gate.</p></div>` : ''}
+    <div class="card"><h2>Your progress</h2><ol class="plain"><li>Estimate, contact details and email verification received</li><li>${outstanding.length ? `${outstanding.length} outstanding checks or uploads` : 'Remote checklist received — evidence still needs verification'}</li><li>${app.status === 'submitted' ? 'Submitted for staff review; outstanding requirements remain outstanding' : 'Next: submit for staff review'}</li><li>${app.review_stage === 'reviewing' ? 'Staff are reviewing your application' : app.review_stage === 'visit-requested' ? 'Staff have requested a visit; confirm the arrangements with the shop' : 'Staff review pending'}</li><li>Physical inspection and ID comparison — not confirmed by this application</li><li>Manager approval, agreement and payment — pending</li></ol>
+    ${outstanding.length ? `<details><summary>View ${outstanding.length} outstanding checks and uploads</summary><ul class="plain">${outstanding.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></details>` : ''}
+    <p>Application reference: <code>${esc(app.id)}</code>. Keep this reference. Browser access expires after seven days; <a href="/application/login">request a fresh email link</a> if needed. Your email is verified for access; your phone and identity still need staff verification.</p></div>
+    <form class="card" action="${action}" method="post">${hidden}<h2>Detailed item checks</h2><p>Answer what you know. “No” or “not sure” flags something for staff to check; it never establishes approval.</p><p>${esc(rules.playbook.website.resetSafety)}</p>
+    ${questions}<label class="input-label" for="visit">How would you like to proceed?</label><select class="input" name="visit" id="visit"><option value="shop">Visit the store</option><option value="home"${app.visit === 'home' ? ' selected' : ''}>Request home assessment / collection</option></select><p>${esc(rules.playbook.website.homeAssistance)}</p><button class="btn btn-primary" name="intent" value="save">Save answers</button></form>
+    <div class="card"><h2>Upload documents and item pictures</h2><p>Required: ${esc(rules.playbook.requirements.find(r=>/copy of id/i.test(r)) ?? 'ID document')}. Staff compare this with the original ID and the customer during inspection. Uploads are encrypted and restricted to your application and authorised staff. Uploading a document does not verify it.</p><ul class="plain">${uploads.map(f=>`<li>${esc(kinds.get(f.kind) ?? f.kind)} — received</li>`).join('')}</ul>
+    ${store.media ? `<form action="${action}/upload" method="post" enctype="multipart/form-data">${hidden}<label for="kind">Document or photo type</label><select class="input" id="kind" name="kind">${[...kinds].map(([k,v])=>`<option value="${esc(k)}">${esc(v)}</option>`).join('')}</select><label for="file">Choose JPEG, PNG, WebP or PDF (maximum 5 MB)</label><input class="input" id="file" name="file" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" required><button class="btn btn-secondary">Upload securely</button></form>` : '<p>Secure upload storage is unavailable. Please contact staff; do not send documents through an unsecured form.</p>'}</div>
+    <form class="card" action="${action}" method="post">${hidden}<p>Submit saved answers and uploads for review, even if something is outstanding. Missing evidence remains required; this does not waive a document or create a loan, agreement or payment.</p><button class="btn btn-primary" name="intent" value="submit">Submit for staff review</button></form><form method="post" action="${action}/logout">${hidden}<button class="btn btn-secondary">Sign out of this application</button></form>`, rules.playbook.whatsapp);
+}
+
+export async function applicationRequest(req: IncomingMessage, res: ServerResponse, url: URL, store: Store, rules: Rules, publicBaseUrl: string, mailer?: VerificationMailer): Promise<boolean> {
+  if(url.pathname==='/application/login') {
+    if(req.method==='GET') {
+      const csrf=websiteNonce();res.setHeader('set-cookie',websiteCookie('__Host-eppic-verify',csrf));
+      send(res,200,page('Return to your application',`<h1>Return to your application</h1><p>Enter your application reference and email. If they match, we will email a private access link. Entering these details does not reveal any records.</p><form class="card" method="post"><input type="hidden" name="csrf" value="${csrf}"><label for="reference">Application reference</label><input class="input" id="reference" name="reference" required maxlength="36"><label for="email">Email</label><input class="input" id="email" name="email" type="email" required maxlength="254"><button class="btn btn-primary">Email my access link</button></form>`,rules.playbook.whatsapp),true);return true;
+    }
+    if(req.method!=='POST' || req.headers['content-type']?.split(';')[0]!=='application/x-www-form-urlencoded') {send(res,405,'Method not allowed');return true;}
+    const form=new URLSearchParams((await body(req,4096)).toString('utf8'));
+    if(!validWebsiteCsrf(req,form.get('csrf') ?? '',undefined,'__Host-eppic-verify')) {send(res,403,'Invalid form');return true;}
+    if(!mailer) {send(res,503,'Application email delivery is not configured yet. Please contact the shop.');return true;}
+    const app=store.db.prepare('SELECT id,email,verification_requested_at FROM web_applications WHERE id=? AND lower(email)=lower(?)').get(form.get('reference') ?? '',form.get('email') ?? '') as {id:string;email:string;verification_requested_at:number|null}|undefined;
+    if(app && Date.now()-(app.verification_requested_at ?? 0)>60000 && reserveEmail(store,app.email)) {
+      const token=websiteNonce();
+      store.db.prepare('UPDATE web_applications SET verification_hash=?,verification_expires_at=?,verification_requested_at=? WHERE id=?').run(digest(token),Date.now()+30*60000,Date.now(),app.id);
+      try {await mailer({to:app.email,url:`${new URL(publicBaseUrl).origin}/application/access/${token}`,requestId:`access-${randomUUID()}`});}
+      catch {store.audit({actor:'website',action:'web.application.email.failed',entity:'web_application',entityId:app.id,details:{}});}
+    }
+    send(res,200,page('Check your email',`<h1>Check your email</h1><p>If that reference and email match an application, an access link will arrive. Check your spam folder. Please wait a minute before requesting another link.</p>`,rules.playbook.whatsapp),true);return true;
+  }
+  const access = /^\/application\/access\/([a-f0-9]{64})$/.exec(url.pathname);
+  if (access) {
+    const token=access[1]!;
+    if(req.method==='GET') {
+      const csrf=websiteNonce();res.setHeader('set-cookie',websiteCookie('__Host-eppic-verify',csrf));
+      send(res,200,page('Verify your application email',`<h1>Open your private application</h1><p>Continue only if you requested an Eppic application using this email address. This does not approve an item or loan.</p><form method="post"><input type="hidden" name="csrf" value="${csrf}"><input type="hidden" name="token" value="${token}"><button class="btn btn-primary">Verify email and continue</button></form><p><a href="/application/login">Request a fresh access link</a></p>`,rules.playbook.whatsapp),true);return true;
+    }
+    if(req.method!=='POST' || req.headers['content-type']?.split(';')[0]!=='application/x-www-form-urlencoded') {send(res,405,'Method not allowed');return true;}
+    const form=new URLSearchParams((await body(req,4096)).toString('utf8'));
+    if(!validWebsiteCsrf(req,form.get('csrf') ?? '',undefined,'__Host-eppic-verify')) {send(res,403,'Invalid form');return true;}
+    if(form.get('token')!==token) {send(res,403,'Invalid verification');return true;}
+    const app=store.db.prepare('SELECT id FROM web_applications WHERE verification_hash=? AND verification_expires_at>?').get(digest(token),Date.now()) as {id:string}|undefined;
+    if(!app) {send(res,410,'This verification link has expired or was already used.');return true;}
+    const secret=websiteNonce();
+    const changed=store.db.prepare('UPDATE web_applications SET email_verified_at=?,verification_hash=NULL,verification_expires_at=NULL,session_hash=?,expires_at=? WHERE id=? AND verification_hash=? AND verification_expires_at>?').run(new Date().toISOString(),digest(secret),Date.now()+7*86400000,app.id,digest(token),Date.now());
+    if(changed.changes!==1) {send(res,410,'This verification link has expired or was already used.');return true;}
+    store.audit({actor:'website',action:'web.application.email.verified',entity:'web_application',entityId:app.id,details:{}});
+    res.writeHead(303,{location:`/application/${app.id}`,'set-cookie':websiteCookie(cookieName(app.id),secret),'cache-control':'no-store','referrer-policy':'no-referrer'});res.end();return true;
+  }
+  const staff = /^\/staff\/([A-Za-z0-9_-]{20,64})\/applications(?:\/([a-f0-9-]{36})(?:\/file\/([a-f0-9-]{36}))?)?$/.exec(url.pathname);
+  if (staff) {
+    const user = store.staffByToken(staff[1]!);
+    if (!['GET','POST'].includes(req.method ?? '') || !can(user, 'customers.lookup')) { send(res,404,'Not found'); return true; }
+    if (req.method==='POST') {
+      if(!staff[2] || staff[3] || req.headers['content-type']?.split(';')[0]!=='application/x-www-form-urlencoded') {send(res,400,'Invalid review form');return true;}
+      const form=new URLSearchParams((await body(req,4096)).toString('utf8'));
+      if(form.get('csrf')!==staff[1] || (req.headers.origin && req.headers.origin!=='null' && req.headers.origin!==new URL(publicBaseUrl).origin)) {send(res,403,'Invalid form');return true;}
+      const stage=form.get('stage');
+      if(!['pending','reviewing','visit-requested'].includes(stage ?? '')) {send(res,400,'Invalid review stage; this page cannot approve deals');return true;}
+      const changed=store.db.prepare("UPDATE web_applications SET review_stage=?,updated_at=? WHERE id=? AND status='submitted' AND email_verified_at IS NOT NULL").run(stage!,new Date().toISOString(),staff[2]);
+      if(changed.changes!==1) {send(res,409,'Only submitted, email-verified applications can enter staff review');return true;}
+      store.audit({actor:user!.id,action:'web.application.review.updated',entity:'web_application',entityId:staff[2],details:{stage}});
+      res.writeHead(303,{location:url.pathname,'cache-control':'no-store','referrer-policy':'no-referrer'});res.end();return true;
+    }
+    if (!staff[2]) {
+      const apps = store.db.prepare('SELECT id,name,status,created_at FROM web_applications ORDER BY created_at DESC LIMIT 200').all() as unknown as {id:string;name:string;status:string;created_at:string}[];
+      send(res,200,page('Website applications',`<h1>Website applications</h1><p>Contact details and uploaded evidence are unverified. No application here has been approved or posted to the loan ledger.</p><ul class="plain">${apps.map(a=>`<li><a href="/staff/${staff[1]}/applications/${a.id}">${esc(a.name)} — ${esc(a.status)} — ${esc(a.created_at)}</a></li>`).join('')}</ul>`,rules.playbook.whatsapp),true); return true;
+    }
+    const app = store.db.prepare('SELECT * FROM web_applications WHERE id=?').get(staff[2]) as unknown as Application | undefined;
+    if (!app) { send(res,404,'Not found'); return true; }
+    const uploads = files(store,app.id);
+    if (staff[3]) {
+      const file = uploads.find(f=>f.id===staff[3]);
+      if (!file || !store.media) {send(res,404,'Not found');return true;}
+      const content = store.media.get(file.media_path);
+      store.audit({actor:user!.id,action:'web.application.file.read',entity:'web_application',entityId:app.id,details:{fileId:file.id}});
+      res.writeHead(200,{'content-type':'application/octet-stream','content-disposition':'attachment; filename="evidence.bin"','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','content-security-policy':"default-src 'none'; sandbox"});res.end(content);return true;
+    }
+    const plan = applicationPlan(store,rules,app);
+    send(res,200,page('Review website application',`<h1>Review ${esc(app.name)}</h1><p>${esc(app.phone)} · ${esc(app.email)} (${app.email_verified_at ? 'email verified; identity and phone unverified' : 'email not verified'})</p><p>${esc(app.option)} · ${esc(app.visit)} · ${esc(app.status)}</p><h2>Submitted answers</h2><dl>${plan.questions.filter(q=>q.kind!=='photo').map(q=>`<dt>${esc(q.ask)}</dt><dd>${esc((JSON.parse(app.answers) as Record<string,string>)[q.id] ?? 'Not answered')}</dd>`).join('')}</dl><h2>Evidence</h2><ul>${uploads.map(f=>`<li><a href="${url.pathname}/file/${f.id}">${esc(f.kind)} (${f.bytes} bytes)</a></li>`).join('')}</ul><h2>Physical inspection</h2><p>Compare the original ID with the certified copy and customer. Uploaded evidence and self-reported answers are not verification. Do not approve or disburse from this screen.</p><ul>${plan.inPersonChecks.map(c=>`<li>${esc(c.text)}</li>`).join('')}</ul><p>${esc(rules.playbook.website.resetSafety)} Follow the existing inspection and owner approval workflow.</p><h2>Review progress</h2><p>This does not approve an offer, acceptance, inspection or agreement.</p><form method="post"><input type="hidden" name="csrf" value="${staff[1]}"><label for="stage">Staff review stage</label><select class="input" name="stage" id="stage">${[['pending','Pending review'],['reviewing','Review started'],['visit-requested','Request customer visit']].map(([v,l])=>`<option value="${v}"${app.review_stage===v?' selected':''}>${l}</option>`).join('')}</select><button class="btn btn-secondary">Save review stage</button></form><h2>Outstanding</h2><ul>${missing(store,rules,app,uploads).map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`,rules.playbook.whatsapp),true);return true;
+  }
+  const match = /^\/application\/([a-f0-9-]{36})(\/upload|\/logout)?$/.exec(url.pathname);
+  if (!match) return false;
+  const app = store.db.prepare('SELECT * FROM web_applications WHERE id=?').get(match[1]!) as unknown as Application | undefined;
+  const secret = cookie(req,cookieName(match[1]!));
+  if (!app || !/^[a-f0-9]{64}$/.test(secret) || digest(secret)!==app.session_hash || Date.now()>app.expires_at) {send(res,404,'Not found');return true;}
+  if (!app.email_verified_at) {send(res,req.method==='GET'?200:403,page('Check your email',`<h1>Check your email</h1><p>Open the verification email to continue your private application. Check your spam folder too. Documents and application details stay locked until verification. The link expires after 30 minutes.</p>`,rules.playbook.whatsapp),true);return true;}
+  if (req.method==='GET' && !match[2]) {send(res,200,customerPage(store,rules,app,secret),true);return true;}
+  if (req.method!=='POST') {send(res,405,'Method not allowed');return true;}
+  // Referrer-Policy: no-referrer can produce Origin: null on browser forms.
+  // Session + CSRF checks remain mandatory, including when Origin is null.
+  if (req.headers.origin && req.headers.origin!=='null' && req.headers.origin!==new URL(publicBaseUrl).origin) {send(res,403,'Invalid origin');return true;}
+  try {
+    if (match[2]==='/logout') {
+      const form=new URLSearchParams((await body(req,4096)).toString('utf8'));
+      if(!validWebsiteCsrf(req,form.get('csrf') ?? '',secret)) {send(res,403,'Invalid form token');return true;}
+      store.db.prepare('UPDATE web_applications SET expires_at=0 WHERE id=?').run(app.id);
+      res.setHeader('set-cookie',websiteCookie(cookieName(app.id),'').replace('Max-Age=604800','Max-Age=0'));
+      send(res,200,page('Signed out',`<h1>Signed out</h1><p>Your application is no longer accessible from this browser session. <a href="/application/login">Request a fresh access link</a> to return.</p>`,rules.playbook.whatsapp),true);return true;
+    }
+    if (match[2]==='/upload') {
+      if (!store.media) {send(res,503,'Secure upload storage unavailable');return true;}
+      const type = req.headers['content-type'] ?? '';
+      if (!type.startsWith('multipart/form-data;')) {send(res,415,'Expected multipart form');return true;}
+      const raw = await body(req,5_000_000 + 65536);
+      const form = await new Request('https://localhost',{method:'POST',headers:{'content-type':type},body:new Blob([new Uint8Array(raw)])}).formData();
+      if (!validWebsiteCsrf(req,String(form.get('csrf') ?? ''),secret)) {send(res,403,'Invalid form token');return true;}
+      const kind=String(form.get('kind') ?? ''), file=form.get('file');
+      const allowed = new Set(['id','item','ownership','police-declaration',...applicationPlan(store,rules,app).questions.flatMap(q=>q.photoKind ? [q.photoKind] : [])]);
+      if (!allowed.has(kind) || !file || typeof file==='string' || file.size===0 || file.size>5_000_000) {send(res,400,'Choose a valid file of up to 5 MB');return true;}
+      const previous=files(store,app.id);
+      if(previous.length>=20 || previous.reduce((n,f)=>n+f.bytes,0)+file.size>50_000_000) {send(res,413,'Application upload limit reached; contact staff');return true;}
+      const content=Buffer.from(await file.arrayBuffer()), format=evidenceFormat(content);
+      if(!format || format.mimeType!==file.type || (kind==='item' && format.type!=='image')) {send(res,415,'Unsupported file contents');return true;}
+      const blob=store.media.put(content,format.extension), id=randomUUID();
+      store.db.prepare('INSERT INTO web_application_uploads(id,application_id,kind,media_path,mime_type,bytes,sha256,created_at) VALUES(?,?,?,?,?,?,?,?)').run(id,app.id,kind,blob.path,format.mimeType,blob.bytes,blob.sha256,new Date().toISOString());
+      store.db.prepare("UPDATE web_applications SET status='draft',updated_at=? WHERE id=?").run(new Date().toISOString(),app.id);
+      store.audit({actor:'website',action:'web.application.file.uploaded',entity:'web_application',entityId:app.id,details:{fileId:id,kind}});
+    } else {
+      if (req.headers['content-type']?.split(';')[0]!=='application/x-www-form-urlencoded') {send(res,415,'Expected form');return true;}
+      const form=new URLSearchParams((await body(req,100_000)).toString('utf8'));
+      if(!validWebsiteCsrf(req,form.get('csrf') ?? '',secret)) {send(res,403,'Invalid form token');return true;}
+      if(form.get('intent')==='submit') {
+        store.db.prepare("UPDATE web_applications SET status='submitted',updated_at=? WHERE id=?").run(new Date().toISOString(),app.id);
+        store.audit({actor:'website',action:'web.application.submitted',entity:'web_application',entityId:app.id,details:{}});
+      } else if(form.get('intent')==='save') {
+        const answers:Record<string,string>={};
+        for(const q of applicationPlan(store,rules,app).questions.filter(q=>q.kind!=='photo')) {
+          const value=(form.get(q.id) ?? '').trim();
+          if(value.length>2000 || (q.kind==='confirm' && !['','yes','no','not sure'].includes(value))) {send(res,400,'Invalid answer');return true;}
+          answers[q.id]=value;
+        }
+        const visit=form.get('visit');if(!['shop','home'].includes(visit ?? '')) {send(res,400,'Invalid visit choice');return true;}
+        store.db.prepare("UPDATE web_applications SET answers=?,visit=?,status='draft',updated_at=? WHERE id=?").run(JSON.stringify(answers),visit!,new Date().toISOString(),app.id);
+      } else {send(res,400,'Invalid action');return true;}
+    }
+    res.writeHead(303,{location:`/application/${app.id}`,'cache-control':'no-store','referrer-policy':'no-referrer'});res.end();
+  } catch(error) {
+    if(error instanceof Error && error.message==='body-limit') send(res,413,'File or form too large');
+    else throw error;
+  }
+  return true;
+}

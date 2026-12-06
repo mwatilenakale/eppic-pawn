@@ -51,6 +51,7 @@ export interface QuestionPlan {
 
 /** Checks that cannot honestly be confirmed over chat. */
 const IN_PERSON_ONLY = [
+  /verified by staff/i,
   /watch(ing)? for/i,
   /in front of staff/i,
   /supervised|test drive/i,
@@ -332,7 +333,9 @@ export function buildQuestionPlan(
   for (const requirement of rules.playbook.requirements) {
     if (NOT_COLLECTED_REMOTELY.test(requirement)) continue;
 
-    const request = DOCUMENT_REQUESTS.find((entry) => entry.pattern.test(requirement)) ?? askFor(requirement);
+    const request = /copy of id/i.test(requirement)
+      ? { photoKind: 'id', ask: `Please send a photo of your ID document: ${requirement.toLowerCase()}.` }
+      : DOCUMENT_REQUESTS.find((entry) => entry.pattern.test(requirement)) ?? askFor(requirement);
     if (questions.some((question) => question.photoKind === request.photoKind)) continue;
 
     questions.push({

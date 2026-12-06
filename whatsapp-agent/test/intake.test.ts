@@ -960,7 +960,8 @@ describe('a customer who does not know', () => {
     const reply = send('not sure').replies.join('\n');
 
     assert.match(reply, /here is how to check/i);
-    assert.match(reply, /Settings, your name at the top/, 'the hint from playbook section 6');
+    assert.match(reply, /online activation/, 'the approved safe hint from playbook section 6');
+    assert.match(reply, /informed consent/);
     assert.match(reply, /Activation Lock/, 'and the question again, so they can answer it');
     assert.match(reply, /check it for you when you bring the item in/i, 'and a way out');
   });

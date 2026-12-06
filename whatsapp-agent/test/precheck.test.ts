@@ -44,7 +44,7 @@ describe('a clean pre-check', () => {
     });
 
     assert.equal(outcome.status, 'ready');
-    assert.match(outcome.headline, /Nothing here stops an application/);
+    assert.match(outcome.headline, /manual estimate.*still apply/);
     assert.deepEqual(outcome.notes, []);
     assert.doesNotMatch(JSON.stringify(outcome), /N\$\s?\d/, 'the website never puts a number in front of anyone');
   });

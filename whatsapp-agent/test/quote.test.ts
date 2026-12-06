@@ -82,7 +82,10 @@ describe('the estimate the customer sees', () => {
     assert.equal(status, 200);
     // lowest 10,440 -> x0.75 = 7,830 assessed -> /2 = 3,915 loan -> +25% = 4,893.75
     assert.match(html, new RegExp(escapeRegExp(formatAmount(1_044_000))), 'market value');
-    assert.match(html, new RegExp(escapeRegExp(formatAmount(783_000))), 'assessed value');
+    assert.doesNotMatch(html, new RegExp(escapeRegExp(formatAmount(783_000))), 'assessed value stays internal');
+    assert.doesNotMatch(html, /Assessed value/);
+    assert.ok(html.indexOf('Estimated current market value') < html.indexOf('Estimated pawn loan'));
+    assert.equal((html.match(/N\$/g) ?? []).length, 3, 'exactly three customer-facing figures');
     assert.match(html, new RegExp(escapeRegExp(formatAmount(391_500))), 'pawn loan');
     assert.match(html, new RegExp(escapeRegExp(formatAmount(489_375))), 'buy outright');
   });
@@ -93,7 +96,7 @@ describe('the estimate the customer sees', () => {
     const loan = html.indexOf(formatAmount(391_500));
     const buy = html.indexOf(formatAmount(489_375));
     assert.ok(loan > 0 && buy > 0);
-    assert.match(html, /We buy it outright/);
+    assert.match(html, /Estimated outright purchase offer/);
     assert.match(html, /the item is ours/, 'the trade-off is spelled out, not just the number');
   });
 
@@ -110,7 +113,7 @@ describe('the estimate the customer sees', () => {
     const { html } = await apply({ category: 'phones', variant: 'iphone' });
 
     assert.doesNotMatch(html, /N\$\s?\d/, 'nothing to price on, so nothing is priced');
-    assert.match(html, /The manager will work out your figure/);
+    assert.match(html, /add an item description/i);
   });
 });
 
@@ -124,8 +127,8 @@ describe('when Lukas has already corrected this kind of item', () => {
       adjustedBy: lukas,
     });
     const { html } = await apply({ category: 'laptops', description: 'Lenovo T14' });
-    assert.match(html, /Market value<\/span>\s*<strong[^>]*>N\$8,000\.00/);
-    assert.match(html, /Assessed value<\/span>\s*<strong[^>]*>N\$6,000\.00/);
+    assert.match(html, /Estimated current market value<\/span>[\s\S]*?N\$8,000\.00/);
+    assert.doesNotMatch(html, /Assessed value|N\$6,000\.00/);
   });
 
   test('his number is used instead of a fresh estimate', async () => {

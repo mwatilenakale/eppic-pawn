@@ -115,6 +115,8 @@ export function isMustHave(question: Question): boolean {
 }
 
 export interface PrecheckSubmission {
+  /** Quick valuation does not imply completed screening. */
+  phase?: 'estimate' | 'screening';
   category: string;
   variant?: string | null;
   description?: string;
@@ -145,7 +147,7 @@ export function evaluatePrecheck(rules: Rules, submission: PrecheckSubmission): 
   }
 
   const plan = buildQuestionPlan(rules, category.slug, submission.variant ?? null);
-  const questions = precheckQuestions(rules, category.slug, submission.variant ?? null);
+  const questions = submission.phase === 'estimate' ? [] : precheckQuestions(rules, category.slug, submission.variant ?? null);
 
   const answers: PrecheckAnswer[] = questions.map((question) => {
     const raw = submission.answers[question.id] ?? '';
@@ -195,7 +197,7 @@ export function evaluatePrecheck(rules: Rules, submission: PrecheckSubmission): 
       status === 'ready'
         ? submission.quote
           ? 'Here is your estimate'
-          : `Nothing here stops an application — send it to ${owner} on WhatsApp.`
+          : 'Your item needs a manual estimate — you can still apply.'
         : `There is something to sort out first, but you can still ask ${owner}.`,
     notes,
     answers,

@@ -54,8 +54,8 @@ technical choice does.
 ### 2.1 Customer & Item Intake (WhatsApp + Website)
 
 One valuation and intake engine, two front doors -- a WhatsApp agent for
-full intake, a website for a quick pre-check before someone commits to
-the WhatsApp flow. Both read the category-specific screening questions
+full intake, and a website for a preliminary value check followed by a complete
+private application without requiring WhatsApp. Both read the category-specific screening questions
 straight from the playbook, so the questions asked always match what's
 actually in Section 5-6 of that document, not a separately maintained
 copy of the same list.
@@ -84,7 +84,9 @@ system won't let an item pass without:
 
 - **iPhone:** IMEI/serial recorded and cross-checked against device and
   box; Find My iPhone off, Apple ID signed out, Activation Lock removed,
-  device reset in front of staff, no MDM/school-management profile;
+  device reset in front of staff only with informed consent and a confirmed
+  backup; online activation completed without a previous owner's credentials
+  (a Hello screen alone proves neither ownership nor lock removal); no MDM/school-management profile;
   full hardware test (display, Face ID/Touch ID, cameras, speakers,
   charging, Wi-Fi, Bluetooth, battery health); checked against known
   fraud patterns -- fake Android-as-iPhone, cloned box, mismatched
@@ -128,7 +130,8 @@ decision comes to you by WhatsApp either way, exactly as scoped before.
 
 Unchanged from before -- auto-fills from the confirmed item and value,
 using the document checklist that's already category-specific in the
-playbook, signed digitally before handover.
+playbook, released and signed digitally only after recorded receipt, staff
+inspection and the owner's release decision. Signing does not precede handover.
 
 ### 2.6 Customer Identity & De-duplication
 

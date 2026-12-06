@@ -1,0 +1,183 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Store, generateMediaKey } from '../src/store/index.ts';
+import { buildServer } from '../src/server.ts';
+import { MemoryTransport } from '../src/whatsapp/transport.ts';
+import { buildQuestionPlan } from '../src/intake/questions.ts';
+import { loadRules } from '../src/playbook/index.ts';
+import { PriceMemory } from '../src/valuator/memory.ts';
+
+const directory=mkdtempSync(join(tmpdir(),'eppic-application-'));
+const store=new Store(':memory:',{mediaDirectory:directory,mediaKey:Buffer.from(generateMediaKey(),'hex')});
+const transport=new MemoryTransport();
+const emailedLinks=new Map<string,string>();
+const built=buildServer({port:0,whatsapp:{token:'t',phoneNumberId:'p',appSecret:'s',verifyToken:'v'},ownerPhone:'+264811110000',ownerName:'Lukas',publicBaseUrl:'https://example.test',dbPath:':memory:',mediaDirectory:directory,mediaKey:Buffer.from(generateMediaKey(),'hex'),anthropicApiKey:null,openaiApiKey:null,valuatorProvider:null},{store,transport,valuator:null,verificationMailer:async m=>{emailedLinks.set(m.to,m.url);}});
+let base:string;
+before(async()=>{await new Promise<void>(r=>built.server.listen(0,r));base=`http://127.0.0.1:${(built.server.address() as {port:number}).port}`;});
+after(async()=>{await built.shutdown();store.close();rmSync(directory,{recursive:true,force:true});});
+const nonce=(html:string)=>/name="csrf" value="([a-f0-9]+)"/.exec(html)![1]!;
+const post=(path:string,fields:Record<string,string>,cookie='',origin='https://example.test')=>fetch(base+path,{method:'POST',redirect:'manual',headers:{cookie,origin,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams(fields)});
+async function application() {
+  const id=store.recordPrecheck({categorySlug:'phones',variant:'iphone',description:'iPhone 15 128GB',answers:[],status:'ready',loanCents:180000,buyNowCents:225000});
+  store.db.prepare('UPDATE prechecks SET quote_market_cents=? WHERE id=?').run(400000,id);
+  const start=await post('/continue',{precheck:id,option:'pawn'});
+  const csrf=nonce(await start.text()), initialCookie=start.headers.get('set-cookie')!.split(';')[0]!;
+  const email=`test+${id}@example.test`;
+  const response=await post('/continue',{precheck:id,option:'pawn',step:'details',csrf,name:'Test Customer',phone:'081 123 4567',email},initialCookie);
+  assert.equal(response.status,303);
+  assert.match(response.headers.get('set-cookie')!,/HttpOnly; Secure; SameSite=Strict/);
+  const path=response.headers.get('location')!, pendingCookie=response.headers.get('set-cookie')!.split(';')[0]!;
+  const locked=await fetch(base+path,{headers:{cookie:pendingCookie}});
+  assert.match(await locked.text(),/Check your email/);
+  assert.equal((await post(path,{intent:'save',csrf:'0'.repeat(64)},pendingCookie)).status,403);
+  const access=new URL(emailedLinks.get(email)!);
+  const confirmation=await fetch(base+access.pathname), confirmationCsrf=nonce(await confirmation.text());
+  const confirmationCookie=confirmation.headers.get('set-cookie')!.split(';')[0]!;
+  const verified=await post(access.pathname,{token:access.pathname.split('/').pop()!,csrf:confirmationCsrf},confirmationCookie);
+  assert.equal(verified.status,303);
+  const cookie=verified.headers.get('set-cookie')!.split(';')[0]!;
+  assert.equal((await post(access.pathname,{token:access.pathname.split('/').pop()!,csrf:confirmationCsrf},confirmationCookie)).status,410,'email link is single use');
+  const page=await fetch(base+path,{headers:{cookie}}), html=await page.text();
+  assert.equal(page.headers.get('cache-control'),'no-store');
+  return {id,path,cookie,csrf:nonce(html),html};
+}
+const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a1T8AAAAASUVORK5CYII=','base64');
+async function upload(app:Awaited<ReturnType<typeof application>>,kind:string,content=png,mime='image/png',csrf=app.csrf) {
+  const form=new FormData();form.set('csrf',csrf);form.set('kind',kind);form.set('file',new Blob([new Uint8Array(content)],{type:mime}),'evidence.png');
+  return fetch(base+app.path+'/upload',{method:'POST',redirect:'manual',headers:{cookie:app.cookie,origin:'https://example.test'},body:form});
+}
+test('private browser sessions cannot read or edit another application',async()=>{
+  const a=await application(), b=await application();
+  assert.equal((await fetch(base+a.path)).status,404);
+  assert.equal((await fetch(base+a.path,{headers:{cookie:b.cookie}})).status,404);
+  assert.equal((await post(a.path,{intent:'save',csrf:a.csrf},b.cookie)).status,404);
+  assert.equal((await post(a.path,{intent:'save',csrf:'0'.repeat(64)},a.cookie)).status,403);
+  assert.equal((await post(a.path,{intent:'save',csrf:a.csrf},a.cookie,'https://attacker.test')).status,403);
+  assert.equal((await post(a.path,{intent:'save',csrf:a.csrf,visit:'shop'},a.cookie,'null')).status,303,'privacy-preserving browser form is accepted with CSRF');
+  assert.equal((await post(a.path,{intent:'save',csrf:'0'.repeat(64),visit:'shop'},a.cookie,'null')).status,403,'null Origin never bypasses CSRF');
+  store.db.prepare('UPDATE web_applications SET expires_at=0 WHERE id=?').run(a.path.split('/').pop()!);
+  assert.equal((await fetch(base+a.path,{headers:{cookie:a.cookie}})).status,404);
+});
+test('contact details need the intake nonce and valid email, never a client amount',async()=>{
+  const app=await application();
+  const denied=await post('/continue',{precheck:app.id,option:'pawn',step:'details',name:'Forged',phone:'0811234567',email:'bad'});
+  assert.equal(denied.status,403);
+  const row=store.db.prepare('SELECT * FROM web_applications WHERE precheck_id=?').get(app.id)!;
+  assert.equal(row.amount_cents,180000);assert.equal(row.status,'draft');
+  assert.equal(store.db.prepare('SELECT COUNT(*) n FROM ledger_entries').get()!.n,0);
+});
+test('uploads are encrypted and exposed only to authorised staff',async()=>{
+  const app=await application();
+  assert.equal((await upload(app,'id')).status,303);
+  const file=store.db.prepare('SELECT * FROM web_application_uploads WHERE application_id=?').get(app.path.split('/').pop()!)!;
+  assert.ok(!readFileSync(String(file.media_path)).equals(png));
+  assert.equal((await fetch(base+app.path+'/file/'+file.id,{headers:{cookie:app.cookie}})).status,404);
+  assert.equal((await upload(app,'id',Buffer.from('<svg onload="alert(1)">'),'image/png')).status,415);
+  assert.equal((await upload(app,'id',png,'image/png','0'.repeat(64))).status,403);
+  assert.equal((await upload(app,'unknown')).status,400);
+  const user=store.ensureUser({name:'Inspector',phone:'+264819990000',role:'inspector'}), token=store.issueStaffToken(user.id,'test').token;
+  const queue=await fetch(`${base}/staff/${token}/applications`);assert.equal(queue.status,200);
+  const path=`/staff/${token}/applications/${app.path.split('/').pop()}/file/${file.id}`;
+  const download=await fetch(base+path);assert.equal(download.status,200);
+  assert.equal(download.headers.get('content-type'),'application/octet-stream');
+  assert.deepEqual(Buffer.from(await download.arrayBuffer()),png);
+  assert.equal((await fetch(base+path.replace(token,'x'.repeat(32)))).status,404);
+});
+test('gaps remain outstanding after submission; remote intake creates no loan or approval',async()=>{
+  const app=await application();
+  assert.equal((await post(app.path,{intent:'submit',csrf:app.csrf},app.cookie)).status,303);
+  const pending=await fetch(base+app.path,{headers:{cookie:app.cookie}});
+  assert.match(await pending.text(),/outstanding requirements remain outstanding/);
+  const plan=buildQuestionPlan(loadRules(),'phones','iphone');
+  const answers:Record<string,string>={csrf:app.csrf,intent:'save',visit:'home'};
+  for(const q of plan.questions) {
+    if(q.kind==='photo' && q.photoKind) assert.equal((await upload(app,q.photoKind)).status,303);
+    else answers[q.id]=q.kind==='confirm'?'not sure':'Fixture response';
+  }
+  assert.equal((await post(app.path,answers,app.cookie)).status,303);
+  assert.equal((await post(app.path,{intent:'submit',csrf:app.csrf},app.cookie)).status,303);
+  const row=store.db.prepare('SELECT * FROM web_applications WHERE precheck_id=?').get(app.id)!;
+  assert.equal(row.status,'submitted');assert.equal(row.visit,'home');
+  assert.equal(store.db.prepare('SELECT COUNT(*) n FROM ledger_entries').get()!.n,0);
+  assert.equal(transport.sent.length,0,'no outbound messages from website submissions');
+});
+test('high-value ownership rules cannot be satisfied by declaration alone',async()=>{
+  const app=await application();store.db.prepare('UPDATE prechecks SET quote_market_cents=? WHERE id=?').run(10000000,app.id);
+  await upload(app,'police-declaration');await upload(app,'id');await upload(app,'item');
+  const response=await post(app.path,{intent:'submit',csrf:app.csrf},app.cookie);
+  assert.equal(response.status,303);
+  const page=await fetch(base+app.path,{headers:{cookie:app.cookie}});
+  assert.match(await page.text(),/original receipt/);
+});
+
+test('staff can update review progress but cannot approve or release a deal',async()=>{
+  const app=await application();await post(app.path,{intent:'submit',csrf:app.csrf},app.cookie);
+  const user=store.ensureUser({name:'Review staff',phone:'+264819990001',role:'inspector'}), token=store.issueStaffToken(user.id,'review test').token;
+  const path=`/staff/${token}/applications/${app.path.split('/').pop()}`;
+  assert.equal((await post(path,{csrf:token,stage:'reviewing'})).status,303);
+  const progress=await fetch(base+app.path,{headers:{cookie:app.cookie}});
+  assert.match(await progress.text(),/Staff are reviewing/);
+  assert.equal((await post(path,{csrf:token,stage:'approved'})).status,400);
+  assert.equal((await post(path,{csrf:'forged',stage:'visit-requested'})).status,403);
+  assert.equal(store.db.prepare('SELECT COUNT(*) n FROM approvals').get()!.n,0);
+  assert.equal(store.db.prepare('SELECT COUNT(*) n FROM contracts').get()!.n,0);
+  assert.equal(store.db.prepare('SELECT COUNT(*) n FROM ledger_entries').get()!.n,0);
+});
+
+test('returning to an application requires a fresh emailed link, not a typed email',async()=>{
+  const app=await application(), appId=app.path.split('/').pop()!;
+  store.db.prepare('UPDATE web_applications SET verification_requested_at=0 WHERE id=?').run(appId);
+  const page=await fetch(base+'/application/login'), html=await page.text();
+  const cookie=page.headers.get('set-cookie')!.split(';')[0]!;
+  const response=await post('/application/login',{csrf:nonce(html),reference:appId,email:`test+${app.id}@example.test`},cookie);
+  assert.equal(response.status,200);
+  assert.doesNotMatch(await response.text(),/Test Customer|Detailed item checks/);
+  const link=new URL(emailedLinks.get(`test+${app.id}@example.test`)!);
+  assert.equal((await post(link.pathname,{token:link.pathname.split('/').pop()!})).status,403,'cannot force login without confirmation nonce');
+  const confirm=await fetch(base+link.pathname), csrf=nonce(await confirm.text()), verifyCookie=confirm.headers.get('set-cookie')!.split(';')[0]!;
+  store.db.prepare('UPDATE web_applications SET verification_expires_at=0 WHERE id=?').run(appId);
+  assert.equal((await post(link.pathname,{token:link.pathname.split('/').pop()!,csrf},verifyCookie)).status,410);
+});
+
+test('the accepted ID requirement comes from the approved playbook',async()=>{
+  const app=await application();assert.match(app.html,/Certified copy of ID/);
+  assert.doesNotMatch(app.html,/ordinary copy of ID/);
+  assert.match(app.html,/informed consent/);
+});
+
+test('signing out invalidates the browser session without deleting evidence',async()=>{
+  const app=await application();await upload(app,'id');
+  assert.equal((await post(app.path+'/logout',{csrf:app.csrf},app.cookie)).status,200);
+  assert.equal((await fetch(base+app.path,{headers:{cookie:app.cookie}})).status,404);
+  assert.equal(store.db.prepare('SELECT COUNT(*) n FROM web_application_uploads WHERE application_id=?').get(app.path.split('/').pop()!)!.n,1);
+});
+
+test('iPhone acceptance scenario shows only three figures, then supports Pawn and Sell without WhatsApp',async()=>{
+  const description='iPhone 15, 128GB, original box, no receipt, 95% battery health, no visible damage';
+  new PriceMemory(store,loadRules()).remember({key:{categorySlug:'phones',variant:'iphone',description},marketValueCents:1044000,assessedValueCents:783000,loanCents:391500,buyNowCents:489375,adjustedBy:store.owner()!.id,note:'Fixture only'});
+  const first=await fetch(base+'/apply?category=phones&variant=iphone'), initial=await first.text();
+  assert.doesNotMatch(initial,/type="radio"|type="file"|name="email"|name="phone"/);
+  const estimate=await post('/apply',{category:'phones',variant:'iphone',description}), figures=await estimate.text();
+  assert.equal(estimate.status,200);assert.equal((figures.match(/N\$/g) ?? []).length,3);
+  assert.doesNotMatch(figures,/Assessed value|N\$7,830/);
+  assert.match(figures,/Estimated current market value/);assert.match(figures,/Estimated pawn loan/);assert.match(figures,/Estimated outright purchase offer/);
+  const precheck=/name="precheck" value="([^"]+)"/.exec(figures)![1]!;
+  for(const option of ['pawn','sell']) {
+    const start=await post('/continue',{precheck,option}), csrf=nonce(await start.text()), cookie=start.headers.get('set-cookie')!.split(';')[0]!;
+    const email=`acceptance-${option}@example.test`;
+    const created=await post('/continue',{precheck,option,step:'details',csrf,name:'Acceptance Fixture',phone:'0810000000',email},cookie);
+    assert.equal(created.status,303);
+    const access=new URL(emailedLinks.get(email)!), confirmation=await fetch(base+access.pathname), confirmationCsrf=nonce(await confirmation.text());
+    const verified=await post(access.pathname,{token:access.pathname.split('/').pop()!,csrf:confirmationCsrf},confirmation.headers.get('set-cookie')!.split(';')[0]!);
+    const appCookie=verified.headers.get('set-cookie')!.split(';')[0]!, path=created.headers.get('location')!;
+    const page=await fetch(base+path,{headers:{cookie:appCookie}}), html=await page.text();
+    assert.match(html,/Certified copy of ID/);assert.match(html,/original receipt/);
+    assert.match(html,/police declaration/i,'fallback is explained, not automatically accepted above the threshold');
+    assert.equal((await post(path,{csrf:nonce(html),intent:'submit'},appCookie)).status,303,'can submit with gaps for review');
+  }
+  assert.equal(transport.sent.length,0);
+  assert.equal(store.db.prepare('SELECT COUNT(*) n FROM ledger_entries').get()!.n,0);
+});

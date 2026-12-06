@@ -96,6 +96,7 @@ export interface ChecklistItem {
 }
 
 export interface Playbook {
+  website: { homeAssistance: string; resetSafety: string };
   path: string;
   /** The number customers are told to message, from the document's header. */
   whatsapp: string;
@@ -222,6 +223,7 @@ export function loadPlaybook(path: string): Playbook {
 
   return {
     path,
+    website: readWebsitePolicy(path, need(12, 'website journey')),
     whatsapp: readBusinessNumber(path, markdown),
     ownerLabel: readOwnerLabel(path, markdown),
     categories,
@@ -237,6 +239,15 @@ export function loadPlaybook(path: string): Playbook {
     detailPhotos: readDetailPhotos(path, need(SECTIONS.screening, 'item screening checklists')),
     howToCheck: readHowToCheck(path, need(SECTIONS.screening, 'item screening checklists')),
   };
+}
+
+function readWebsitePolicy(path: string, body: string): Playbook['website'] {
+  const read = (label: string): string => {
+    const match = new RegExp(`^- ${label}: ([^\\n]+(?:\\n  [^\\n]+)*)`, 'm').exec(body);
+    if (!match) throw new PlaybookError(path, `website journey missing ${label}`);
+    return match[1]!.replace(/\n  /g, ' ').trim();
+  };
+  return { homeAssistance: read('Home assistance'), resetSafety: read('Reset safety') };
 }
 
 /**
