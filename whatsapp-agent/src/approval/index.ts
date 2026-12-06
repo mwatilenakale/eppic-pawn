@@ -18,6 +18,7 @@ import { loanTerms, schedule, suggestValuation, type MarketEstimate, type Valuat
 import { PriceMemory } from '../valuator/memory.ts';
 import { can } from '../staff/access.ts';
 import { applyAdjustment, describeFigures, parseFigureEdits, type FigureEdits, type Figures } from '../valuator/adjust.ts';
+import { businessDate } from '../business-date.ts';
 
 export interface ApprovalRequest {
   approval: Approval;
@@ -440,7 +441,9 @@ export function composeApprovalMessage(
   lines.push('');
   if (valuation) {
     const terms = loanTerms({ principalCents: valuation.suggestedLoanCents }, rules);
-    const dates = schedule(new Date().toISOString().slice(0, 10), terms, rules);
+    // The dates quoted to a customer must match the ones the contract will
+    // carry, so this uses the same business day the contract would.
+    const dates = schedule(businessDate(), terms, rules);
     lines.push('*Suggested loan (your formula, not an offer):*');
     for (const step of valuation.workings) lines.push(`  ${step}`);
     lines.push(`  → ${terms.ratePct}% over ${terms.termDays} days = ${formatAmount(terms.totalDueCents)} due ${dates.dueDate}`);

@@ -30,14 +30,17 @@ cleanly on an empty database. Nothing looks wrong.
 
 Step 3 is the only one that counts.
 
-### B2 — Confirm the instance does not sleep
+### B2 — Render availability — RESOLVED by the owner, 6 December 2026
 
-A sleeping instance **drops incoming WhatsApp messages** — Meta does not
-retry indefinitely. It also takes ~50 s to wake, which Meta's reviewer may
-record as a failure.
+The owner has upgraded Render from the free tier to paid hosting. **Free-tier
+sleeping is no longer a blocker** and is removed as one.
 
-Render → service → check the plan. If it is the free tier, this must change
-before real customers.
+Still worth one check, because the consequence is the same: confirm the
+service shows **no** automatic suspension or scale-to-zero on the current
+plan, and that at least one instance is always running. A paid plan with
+scale-to-zero enabled drops messages exactly as the free tier did.
+
+Not verifiable from here — no access to the Render account.
 
 ### B3 — Financial dates are UTC, not Windhoek
 

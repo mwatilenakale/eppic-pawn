@@ -15,6 +15,7 @@ import { ContractError, type Contract, type Store } from '../store/index.ts';
 import { inflateSync } from 'node:zlib';
 import { addDays } from '../valuation.ts';
 import { buildContract, type ContractDocument } from './document.ts';
+import { businessDate } from '../business-date.ts';
 
 export * from './document.ts';
 export { signingPage, signedPage, contractErrorPage } from './page.ts';
@@ -97,7 +98,10 @@ export class ContractService {
       .prepare('SELECT * FROM customers WHERE id = ?')
       .get(item.customer_id) as unknown as { id: string; phone: string; name: string | null; id_number: string | null };
 
-    const today = this.#options.clock().toISOString().slice(0, 10);
+    // The date printed on the agreement, and the date the term runs from.
+    // Existing signed contracts keep whatever they were issued with — their
+    // bodies are immutable by trigger and are not rewritten here.
+    const today = businessDate(this.#options.clock());
     const number = this.#store.nextContractNumber(Number(today.slice(0, 4)));
 
     const document = buildContract(

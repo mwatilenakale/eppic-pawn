@@ -68,7 +68,47 @@ conversation, not enough to dial.
 
 ---
 
+### Africa/Windhoek is the business timezone (approved 5 December 2026)
+
+Business dates — loan start, due date, grace, extensions, repayments, which
+day a notice is due, what a report means by "today" — are Windhoek calendar
+days, through `src/business-date.ts`.
+
+**Technical timestamps stay UTC**: the audit log, message times,
+`created_at`, AI spend rows. Those record *when* something happened rather
+than *which business day it belongs to*, they are compared across machines,
+and an instant in UTC is unambiguous. Mixing the two makes a log impossible
+to reconcile.
+
+Wiring it up exposed a second bug that had been there all along: the
+dashboard counted "today" by comparing `created_at`, a UTC timestamp, against
+`${date}T00:00:00` — a string with no zone. While the date happened to be a
+UTC date the two accidentally lined up. Once it became a Windhoek day, rows
+written between 22:00 UTC and midnight belonged to today's business day with
+yesterday's UTC date, and were excluded — so the dashboard read zero for work
+that had just happened. Found because a test failed at 23:xx UTC. It now
+compares against `startOfBusinessDay(date)`.
+
+Existing signed agreements are untouched; contract bodies are immutable by
+trigger and are not re-rendered.
+
 ## Open, and the owner's
+
+### D0 — Whether NAMFISA has brought pawnbrokers under the Microlending Act
+
+**The most consequential open question in the project**, and it is not
+technical. NAMFISA published a circular on 23 January 2026 titled
+*"Application Of The Microlending Act, 2018, to Registered Dealers And
+Pawnbrokers Under The Second Hand Goods Act 1998"*. Its text could not be
+retrieved — the download link on NAMFISA's page renders as `#`.
+
+If the Act applies, NAMFISA's published finance-charge caps are prime × 2 per
+annum for term lenders, or 30% of principal once-off for payday lenders. The
+shop charges 29% per 30 days. The playbook's section 1 records NAMFISA
+confirming *before* that circular that pawnbrokers were out of scope.
+
+See `docs/compliance-register.md` C1. **No rate has been changed and none
+will be on my reading of a regulator's webpage.**
 
 ### D4 — The WhatsApp estimate policy conflict
 

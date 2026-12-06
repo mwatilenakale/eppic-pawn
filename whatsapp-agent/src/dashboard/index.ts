@@ -21,6 +21,7 @@ import { Book, type BookSummary, type LoanLine } from '../book/index.ts';
 import { outstandingFor } from '../requirements.ts';
 import { referenceFor } from '../reference.ts';
 import { Collections } from '../book/collections.ts';
+import { startOfBusinessDay } from '../business-date.ts';
 
 /** An application somewhere between "hello" and money changing hands. */
 export interface DealLine {
@@ -163,7 +164,14 @@ export class DashboardQuery {
 
   #today(): Today {
     const date = this.#book.today();
-    const since = `${date}T00:00:00`;
+    // The UTC instant the Windhoek day began, not the date with a `T00:00:00`
+    // glued on. `created_at` is a UTC timestamp; `date` is now a Windhoek
+    // calendar day, and comparing one against the other was wrong in both
+    // directions. Between 22:00 UTC and midnight, rows written seconds ago
+    // have a UTC date of yesterday while the business day is today, so the
+    // naive comparison excluded them and the dashboard read zero for work
+    // that had just happened.
+    const since = startOfBusinessDay(date).toISOString();
     const count = (sql: string): number =>
       Number((this.#store.db.prepare(sql).get(since) as { n: number }).n);
 

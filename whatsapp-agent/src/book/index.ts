@@ -22,6 +22,7 @@ import { formatAmount } from '../money.ts';
 import { addDays } from '../valuation.ts';
 import { normalizePhone } from '../whatsapp/webhook.ts';
 import { referenceFor } from '../reference.ts';
+import { businessDate } from '../business-date.ts';
 
 /** How far ahead *DUE* looks. A week is what fits in a WhatsApp message. */
 const DUE_WINDOW_DAYS = 7;
@@ -67,7 +68,10 @@ export class Book {
   constructor(store: Store, options: { clock?: () => Date } = {}) {
     this.#store = store;
     const clock = options.clock ?? (() => new Date());
-    this.#today = () => clock().toISOString().slice(0, 10);
+    // Windhoek, not UTC. What the book calls "today" decides who is overdue,
+    // and for the first two hours of every Namibian day UTC still says
+    // yesterday.
+    this.#today = () => businessDate(clock());
   }
 
   /** The date every "days past grace" is measured from. */

@@ -6,6 +6,7 @@ import { formatAmount } from '../money.ts';
 import { referenceFor } from '../reference.ts';
 import { templateFor } from '../whatsapp/templates.ts';
 import { WindowAwareTransport, type WhatsAppTransport } from '../whatsapp/transport.ts';
+import { businessDate } from '../business-date.ts';
 
 export interface CollectionNotice {
   loanId: string;
@@ -40,7 +41,10 @@ export class Collections {
     // A changed chase policy needs a new implementation, not an invented cadence.
     if (this.#rules.playbook.collections.chaseAfterGrace) throw new Error('Repeated chasing is not implemented; review the playbook');
     if (!this.#rules.playbook.collections.finalNoticeOnLastGraceDay) throw new Error('A different final-notice date needs review; no substitute cadence is implemented');
-    const today = this.#clock().toISOString().slice(0, 10);
+    // Playbook section 8 gives the final notice exactly one day on which it
+    // is due, and a missed day is permanently missed. In UTC that day began
+    // and ended two hours out.
+    const today = businessDate(this.#clock());
     const dueOn = addDays(today, this.#rules.playbook.collections.reminderDaysBeforeDue);
     const loans = this.#store.db.prepare("SELECT * FROM loans WHERE status = 'active' ORDER BY due_date, id").all() as unknown as Loan[];
     return loans.filter((loan) => kind === 'reminder' ? loan.due_date === dueOn : missed ? loan.grace_ends_date < today : loan.grace_ends_date === today)
