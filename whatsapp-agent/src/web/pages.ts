@@ -17,7 +17,15 @@ import { BUSINESS } from '../contract/document.ts';
 import { formatAmount } from '../money.ts';
 import type { Rules } from '../playbook/index.ts';
 import type { Question } from '../intake/questions.ts';
-import { THEME, iconFor } from './theme.ts';
+import { THEME } from './theme.ts';
+import {
+  COLLECTION_VAN,
+  PAWN_MARK,
+  PHONE_SCAN,
+  SHOP_CARDS,
+  heroStage,
+  iconFor,
+} from './illustrations.ts';
 import { whatsappLink, type PrecheckOutcome, type PrecheckQuote } from './precheck.ts';
 import { exampleFor } from './ask-a-customer.ts';
 
@@ -44,7 +52,13 @@ function capitalise(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-function page(title: string, body: string, whatsapp: string, step?: number): string {
+/**
+ * `hero` is separate from `body` so the order comes out right: the brand, then
+ * the progress. Folded into the body it rendered *below* the 1-2-3-4 bar,
+ * which told a visitor how far through a form they were before showing them
+ * whose form it is.
+ */
+function page(title: string, body: string, whatsapp: string, step?: number, hero = ''): string {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -56,6 +70,8 @@ function page(title: string, body: string, whatsapp: string, step?: number): str
 <style>${THEME}</style>
 </head>
 <body><div class="container page-enter">
+${siteNav()}
+${hero}
 ${step ? stepBar(step) : ''}
 ${body}
 <footer>${escapeHtml(BUSINESS.name)} t/a ${escapeHtml(BUSINESS.tradingAs)} · ${escapeHtml(BUSINESS.place)}<br>
@@ -63,6 +79,21 @@ WhatsApp ${escapeHtml(whatsapp)}<br>
 <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/data-deletion">Delete my data</a></footer>
 </div></body>
 </html>`;
+}
+
+/**
+ * The three things the site does, on every page.
+ *
+ * Lukas asked for the shop to be prominent rather than buried, and a visitor
+ * who came to browse stock should not have to work out that the valuation
+ * form is somewhere else. Three links, no menu to open, no script.
+ */
+function siteNav(): string {
+  return `<nav class="site-nav" aria-label="Main">
+    <a href="/">Value an item</a>
+    <a href="/shop">Shop</a>
+    <a href="/collection">Collection</a>
+  </nav>`;
 }
 
 /** 1 Item → 2 Details → 3 Estimate → 4 Quote. */
@@ -82,7 +113,7 @@ export function landingPage(rules: Rules): string {
   const categories = rules.categories
     .map(
       (category) => `<li><a class="category-card" href="/apply?category=${encodeURIComponent(category.slug)}">
-        <span class="category-icon">${iconFor(category.slug)}</span>
+        ${iconFor(category.slug)}
         <span class="category-name">${escapeHtml(shortLabel(category.label))}</span>
       </a></li>`,
     )
@@ -93,7 +124,7 @@ export function landingPage(rules: Rules): string {
   return page(`${BUSINESS.tradingAs} — cash against your item, in Windhoek`, `
     <header>
       <span class="label">${escapeHtml(BUSINESS.tradingAs)} &middot; ${escapeHtml(BUSINESS.place)}</span>
-      <h1>What is your<br>stuff worth?</h1>
+      <h2 style="margin-bottom:var(--space-3)">What is your stuff worth?</h2>
       <p class="lead">A free value check from a pawn shop in
       ${escapeHtml(BUSINESS.place.split(',')[0]!)}. See what your item is worth second-hand, what we would
       lend you against it, and what we would pay to buy it outright. No name or number needed.</p>
@@ -120,14 +151,15 @@ export function landingPage(rules: Rules): string {
       <ul class="plain">${requirements}</ul>
     </div>
 
-    <a class="btn btn-primary" href="/apply">Get my estimate</a>`, rules.playbook.whatsapp, 1);
+    <a class="btn btn-primary" href="/apply">Get my estimate</a>`,
+    rules.playbook.whatsapp, 1, heroStage(PAWN_MARK, 'Unlock your value.', 'Pawn. Shop. Discover.'));
 }
 
 export function chooseCategoryPage(rules: Rules, error?: string): string {
   const categories = rules.categories
     .map(
       (category) => `<li><a class="category-card" href="/apply?category=${encodeURIComponent(category.slug)}">
-        <span class="category-icon">${iconFor(category.slug)}</span>
+        ${iconFor(category.slug)}
         <span class="category-name">${escapeHtml(shortLabel(category.label))}</span>
       </a></li>`,
     )
@@ -139,7 +171,7 @@ export function chooseCategoryPage(rules: Rules, error?: string): string {
     <div class="card"><ul class="category-grid stagger-children">${categories}</ul></div>
     <p class="muted">These five are what we take as standard. Got something else?
     ${askAboutIt(rules.playbook.whatsapp, rules.playbook.ownerLabel)}</p>`,
-    rules.playbook.whatsapp, 1);
+    rules.playbook.whatsapp, 1, heroStage(PHONE_SCAN, 'Discover your estimate.', 'Intelligent product assessment'));
 }
 
 /**
@@ -170,18 +202,19 @@ export function questionsPage(
     const choices = variants
       .map(
         (group) => `<li><a class="category-card" href="/apply?category=${encodeURIComponent(category.slug)}&amp;variant=${encodeURIComponent(group.variant!)}">
-          <span class="category-icon">${iconFor(category.slug)}</span>
+          ${iconFor(category.slug)}
           <span class="category-name">${escapeHtml(group.label)}</span>
         </a></li>`,
       )
       .join('');
 
     return page(`${category.label} — Eppic Pawn Shop`, `
-      <header><h1>${escapeHtml(shortLabel(category.label))}</h1></header>
+      <header><h2>${escapeHtml(shortLabel(category.label))}</h2></header>
       <div class="card">
         <h2>Which one is it?</h2>
         <ul class="category-grid stagger-children" style="margin-top:var(--space-4)">${choices}</ul>
-      </div>`, rules.playbook.whatsapp, 1);
+      </div>`,
+      rules.playbook.whatsapp, 1, heroStage(PHONE_SCAN, 'Discover your estimate.', 'Intelligent product assessment'));
   }
 
   const fields = questions
@@ -223,7 +256,7 @@ export function questionsPage(
 
   return page(`${category.label} — Eppic Pawn Shop`, `
     <header>
-      <h1>${escapeHtml(shortLabel(category.label))}</h1>
+      <h2>${escapeHtml(shortLabel(category.label))}</h2>
       <p class="lead">Answer honestly — this is a check for you, not a test. Everything is confirmed in person anyway.</p>
     </header>
 
@@ -244,7 +277,7 @@ export function questionsPage(
     </form>
 
     <p class="muted">We don't ask for your name or number here, and nothing you enter is an application.</p>`,
-    rules.playbook.whatsapp, 2);
+    rules.playbook.whatsapp, 2, heroStage(PHONE_SCAN, 'Discover your estimate.', 'Intelligent product assessment'));
 }
 
 export function outcomePage(
@@ -460,6 +493,115 @@ export function leadThanksPage(
     <p class="muted" style="text-align:center;margin-top:var(--space-3)">or message ${escapeHtml(whatsapp)}
     yourself &mdash; we have your number either way.</p>`,
     whatsapp, 4);
+}
+
+/**
+ * The shop.
+ *
+ * What may appear here is decided in `book/sale.ts`, not in this file, and the
+ * rule behind it is the playbook's: an item is stock only once the loan is
+ * forfeited, grace has passed, it is unpaid, Lukas has said sell it, *and*
+ * staff have photographed it. `sellableItems()` is the only query that returns
+ * anything to this page, and it filters on the authorisation, not on the item.
+ *
+ * So an item somebody is still paying off cannot be listed by a mistake made
+ * here: there is no code path in this function that could reach it. That is
+ * deliberate — a customer finding their own television for sale while their
+ * loan is current is the worst thing this website could do.
+ *
+ * The empty state is the normal one today and says so plainly rather than
+ * pretending to be a shop that is briefly out of stock.
+ */
+export function shopPage(
+  items: { description: string; priceCents: number | null; reference: string }[],
+  whatsapp: string,
+): string {
+  const listings = items
+    .map(
+      (item) => `<li class="card" style="margin:0">
+        <h3>${escapeHtml(item.description)}</h3>
+        ${
+          item.priceCents === null
+            ? '<p class="muted">Ask us for the price.</p>'
+            : `<p class="price-display price-medium price-accent">${escapeHtml(formatAmount(item.priceCents))}</p>`
+        }
+        <p class="muted">Reference ${escapeHtml(item.reference)}</p>
+      </li>`,
+    )
+    .join('');
+
+  return page('Shop — Eppic Pawn Shop', `
+    ${
+      items.length
+        ? `<ul class="shop-grid">${listings}</ul>
+           <p class="muted" style="text-align:center;margin-top:var(--space-6)">Seen something?
+           Message ${escapeHtml(whatsapp)} with its reference and we will hold it for you.</p>`
+        : `<div class="card">
+             <h2>Nothing in the window today</h2>
+             <p class="lead" style="margin-top:var(--space-3)">Stock here is items whose loans have run their
+             course, and we only put something up once it has been photographed properly. When there is
+             something worth showing, it will be on this page.</p>
+             <p class="muted" style="margin-top:var(--space-4)">Looking for something in particular? Message
+             ${escapeHtml(whatsapp)} and we will tell you if it comes in.</p>
+           </div>
+           <a class="btn btn-secondary" href="/">Value an item instead</a>`
+    }`,
+    whatsapp, undefined, heroStage(SHOP_CARDS, 'Find your next favourite.', 'Quality pre-owned items'));
+}
+
+/**
+ * The collection service.
+ *
+ * Every figure on this page is read from `docs/playbook.md` — the fee, the
+ * size ceiling and whether vehicles are excluded. None of them is written
+ * here, so changing what a call-out costs means editing the playbook and
+ * nothing else (root CLAUDE.md).
+ *
+ * It is careful about one thing in particular, because the playbook is:
+ * collecting an item is not approving a loan. Somebody who has paid the fee
+ * has bought a journey, not a decision, and the page says that in those
+ * words before they book anything.
+ */
+export function collectionPage(rules: Rules): string {
+  const service = rules.playbook.collectionService;
+  const owner = rules.playbook.ownerLabel;
+  const whatsapp = rules.playbook.whatsapp;
+  const text = `Hello, I would like to ask about collection. I have an item at home and cannot bring it in.`;
+
+  return page('Collection — Eppic Pawn Shop', `
+    <div class="card card-highlight">
+      <span class="label">Collection fee</span>
+      <div class="price-display price-large price-accent" style="margin:var(--space-2) 0">
+        ${escapeHtml(formatAmount(service.feeCents))}
+      </div>
+      <p class="muted">Agreed with you before anyone sets off — never asked for at your door.</p>
+    </div>
+
+    <div class="card">
+      <h2>What we can fetch</h2>
+      <ul class="plain">
+        <li>${escapeHtml(service.largestItem)}</li>
+        <li>Phones, laptops, consoles and smaller televisions are straightforward.</li>
+        ${service.vehiclesExcluded ? '<li class="warn">Vehicles cannot be collected — you bring those in yourself.</li>' : ''}
+      </ul>
+      <p class="muted" style="margin-top:var(--space-4)">We have no truck, so this is what fits in a car. If
+      you are not sure whether yours does, ask before you pay for anything.</p>
+    </div>
+
+    <div class="card">
+      <h2>Collecting is not approving</h2>
+      <p>Your item comes to the shop and is received, checked and valued exactly as it would be if you had
+      carried it in. ${escapeHtml(capitalise(owner))} still decides, and still tells you directly.</p>
+      <p class="muted" style="margin-top:var(--space-3)">Paying the fee buys the journey, not the loan. If the
+      answer turns out to be no, we bring it back.</p>
+    </div>
+
+    <a class="btn btn-primary" href="${escapeHtml(whatsappLink(whatsapp, text))}">Ask about collection</a>
+    <p class="muted" style="text-align:center;margin-top:var(--space-3)">or message ${escapeHtml(whatsapp)}</p>
+
+    <p class="muted" style="text-align:center;margin-top:var(--space-6)">Not sure what it is worth yet?
+    <a href="/">Get a free estimate first</a>.</p>`,
+    whatsapp, undefined, heroStage(COLLECTION_VAN, 'We come to you.', 'Convenient item collection'));
 }
 
 /**

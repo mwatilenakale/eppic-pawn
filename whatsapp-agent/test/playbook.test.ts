@@ -256,3 +256,56 @@ describe('the playbook survives being edited in a Markdown app', () => {
     assert.throws(() => rulesFrom(demoted), /section 4 \(interest rates/i);
   });
 });
+
+/**
+ * The collection service, section 9. Its fee is quoted on a public page, so
+ * it is read from the document like every other rule — never written in code
+ * (root CLAUDE.md).
+ */
+describe('the collection service', () => {
+  test('reads the fee and the ceiling from the playbook', () => {
+    const rules = loadRules();
+    const service = rules.playbook.collectionService;
+
+    assert.equal(typeof service.feeCents, 'number');
+    assert.ok(service.feeCents > 0, 'a free call-out is not what the document says');
+    assert.ok(Number.isInteger(service.feeCents), 'money is kept in whole cents');
+    assert.match(service.largestItem, /65/, 'the ceiling is a 65-inch television');
+    assert.equal(service.vehiclesExcluded, true);
+  });
+
+  test('follows the document when the fee is changed there', () => {
+    const paths = defaultRulesPaths();
+    const dir = mkdtempSync(join(tmpdir(), 'eppic-collection-'));
+    const playbook = join(dir, 'playbook.md');
+    const architecture = join(dir, 'architecture.md');
+    copyFileSync(paths.architecture, architecture);
+
+    const original = readFileSync(paths.playbook, 'utf8');
+    writeFileSync(playbook, original.replace('| Collection fee | **N$70** |', '| Collection fee | **N$95** |'));
+
+    const edited = loadRules({ playbook, architecture });
+    assert.equal(edited.playbook.collectionService.feeCents, 9_500);
+  });
+
+  test('a playbook with no collection subsection throws rather than guessing', () => {
+    const paths = defaultRulesPaths();
+    const dir = mkdtempSync(join(tmpdir(), 'eppic-no-collection-'));
+    const playbook = join(dir, 'playbook.md');
+    const architecture = join(dir, 'architecture.md');
+    copyFileSync(paths.architecture, architecture);
+
+    const lines = readFileSync(paths.playbook, 'utf8').split('\n');
+    const from = lines.findIndex((line) => /^### Collecting an item/.test(line));
+    const to = lines.findIndex((line, index) => index > from && /^#{2,3}\s/.test(line));
+    assert.ok(from >= 0 && to > from, 'the playbook should still have that subsection');
+    writeFileSync(playbook, [...lines.slice(0, from), ...lines.slice(to)].join('\n'));
+
+    assert.throws(
+      () => loadRules({ playbook, architecture }),
+      (error: unknown) =>
+        error instanceof PlaybookError && /Collecting an item/.test((error as Error).message),
+      'a missing fee must stop the site, not become a default',
+    );
+  });
+});

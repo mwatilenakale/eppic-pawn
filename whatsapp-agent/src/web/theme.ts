@@ -30,10 +30,33 @@ export const THEME = `
   --bg-tertiary: #1c1c1c;
   --bg-hover: #262626;
 
-  /* Accents */
-  --accent-gold: #f5a623;
+  /*
+   * Accents.
+   *
+   * The gold is #f5aa24, from "docs/design/eppic-approved-motion.html". It was
+   * #f5a623 here — three units of red and one of green apart, invisible side
+   * by side and still wrong: the approved file is the standard the site is
+   * measured against, so where the two disagree it wins. Anything deriving a
+   * shade derives it from this line.
+   */
+  --accent-gold: #f5aa24;
   --accent-gold-hover: #ffb84d;
-  --accent-gold-dim: #f5a62320;
+  --accent-gold-dim: #f5aa2420;
+  /** The breathing ring on the landing mark, at the reference's own alpha. */
+  --accent-gold-ring: #f5aa2455;
+  /** The van's shaded flank. */
+  --accent-gold-deep: #c78a28;
+
+  /* The hero stage's radial glow, from the same file. */
+  --stage-glow: #2b2114;
+  --stage-edge: #101010;
+
+  /* Illustration greys, from the same file. */
+  --illus-body: #222222;
+  --illus-edge: #555555;
+  --illus-screen: #302619;
+  --illus-tyre: #111111;
+  --illus-rim: #777777;
 
   /* Semantic */
   --success: #10b981;
@@ -49,12 +72,17 @@ export const THEME = `
 
   /* Borders */
   --border-subtle: #262626;
-  --border-active: #f5a623;
+  --border-active: #f5aa24;
+  /* The approved stage's border, a shade lighter than the subtle one. */
+  --border-stage: #282828;
 
   /* 4px base grid */
   --space-1: 4px;  --space-2: 8px;  --space-3: 12px; --space-4: 16px;
   --space-5: 20px; --space-6: 24px; --space-8: 32px; --space-10: 40px;
   --space-12: 48px; --space-16: 64px;
+
+  /* Corner radii. The approved stage is 12px; cards and buttons keep theirs. */
+  --radius-sm: 8px; --radius-md: 12px; --radius-lg: 14px; --radius-xl: 20px;
 }
 
 * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -93,6 +121,17 @@ h3 { font-size: 18px; font-weight: 600; line-height: 1.4; }
   color: var(--text-secondary);
 }
 @media (min-width: 768px) { .label, .input-label { font-size: 12px; } }
+
+/*
+ * Links. Without this they are the browser's default blue, which on a black
+ * page is both ugly and barely legible, and a visited one turns purple. Every
+ * link that has its own look — buttons, category cards, the nav — sets its
+ * colour with a class, so those are unaffected.
+ */
+a { color: var(--accent-gold); text-underline-offset: 3px; text-decoration-thickness: 1px; }
+a:hover { color: var(--accent-gold-hover); }
+footer a { color: var(--text-secondary); }
+footer a:hover { color: var(--accent-gold); }
 
 .lead { font-size: 16px; color: var(--text-secondary); text-wrap: balance; }
 .muted { color: var(--text-secondary); font-size: 13px; }
@@ -145,7 +184,7 @@ h3 { font-size: 18px; font-weight: 600; line-height: 1.4; }
   -webkit-tap-highlight-color: transparent;
 }
 .btn-primary { background: var(--accent-gold); color: var(--bg-primary); }
-.btn-primary:hover { background: var(--accent-gold-hover); transform: translateY(-1px); box-shadow: 0 4px 20px rgba(245, 166, 35, 0.3); }
+.btn-primary:hover { background: var(--accent-gold-hover); transform: translateY(-1px); box-shadow: 0 4px 20px rgba(245, 170, 36, 0.3); }
 .btn-primary:active { transform: translateY(0); }
 .btn-secondary { background: var(--bg-tertiary); color: var(--text-primary); border: 1px solid var(--border-subtle); }
 .btn-secondary:hover { background: var(--bg-hover); }
@@ -204,7 +243,12 @@ h3 { font-size: 18px; font-weight: 600; line-height: 1.4; }
 }
 .category-card:hover { border-color: var(--accent-gold); background: var(--accent-gold-dim); transform: translateY(-4px) scale(1.02); }
 .category-card.selected { border-color: var(--accent-gold); background: var(--accent-gold-dim); box-shadow: 0 0 30px var(--accent-gold-dim); }
-.category-icon { font-size: 40px; line-height: 1; margin-bottom: var(--space-3); transition: transform 0.3s ease; display: block; }
+/* Drawn, not typed: see illustrations.ts. */
+.category-icon {
+  display: block; margin: 0 auto var(--space-3);
+  color: var(--accent-gold);
+  transition: transform 0.3s ease;
+}
 .category-card:hover .category-icon { transform: scale(1.15); }
 .category-name { font-weight: 700; font-size: 14px; color: var(--text-primary); }
 
@@ -234,8 +278,15 @@ legend { font-weight: 600; padding: 0; margin-bottom: var(--space-3); font-size:
   content: ''; position: absolute; top: 0; left: 0; right: 0; height: 3px;
   background: linear-gradient(90deg, var(--danger), transparent);
 }
-.verification-icon { font-size: 32px; animation: pulse 2s ease infinite; display: block; margin-bottom: var(--space-3); }
-@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.6; } }
+/*
+ * "banner-pulse", not "pulse". The approved reference owns the name "pulse"
+ * for the brand ring, and two "@keyframes" of one name in one stylesheet is
+ * not a clash the browser reports — the later definition silently wins for
+ * both users of it. The error page's warning icon would have started growing
+ * and shrinking like the landing mark.
+ */
+.verification-icon { font-size: 32px; animation: banner-pulse 2s ease infinite; display: block; margin-bottom: var(--space-3); }
+@keyframes banner-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.6; } }
 
 /*
  * The preliminary-estimate disclaimer, 6 December 2026.
@@ -268,6 +319,68 @@ ul.plain li::before { content: ''; width: 6px; height: 6px; border-radius: 50%; 
 ul.plain li.ok::before { background: var(--success); }
 ul.plain li.warn::before { background: var(--danger); }
 
+/* --- the approved stage ------------------------------------------------- */
+
+.stage {
+  height: 230px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  overflow: hidden;
+  background: radial-gradient(ellipse at center, var(--stage-glow), var(--stage-edge) 65%);
+  border: 1px solid var(--border-stage);
+  border-radius: var(--radius-md);
+  position: relative;
+  margin-bottom: var(--space-6);
+  contain: layout paint;
+}
+.art {
+  width: 150px; height: 110px; position: relative;
+  display: flex; align-items: center; justify-content: center;
+}
+.stage-title { font-size: 21px; font-weight: 700; margin-top: var(--space-2); text-align: center; }
+.stage-sub { font-size: 12px; color: var(--text-secondary); margin-top: 5px; text-align: center; }
+@media (min-width: 768px) {
+  .stage { height: 280px; }
+  .stage-title { font-size: 32px; }
+  .stage-sub { font-size: 14px; }
+}
+
+/* Landing: the mark rises once and the ring keeps breathing. */
+.hero { animation: emerge 1.2s ease both; }
+.ring {
+  position: absolute; width: 100px; height: 100px;
+  border: 1px solid var(--accent-gold-ring); border-radius: 50%;
+  animation: pulse 3s infinite;
+}
+
+/*
+ * Assessment: a line sweeping the item, as a valuation is worked out.
+ *
+ * "top" is set as well as animated. Without it the line's resting place is
+ * "auto", and "auto" on an absolutely positioned flex child is wherever the
+ * flex row happened to leave it — which is what a visitor who has asked for
+ * reduced motion would be shown, the animation having been stopped. Set, the
+ * line comes to rest on the item, which is the picture.
+ */
+.scan {
+  position: absolute; top: 55px; left: 28px; right: 28px; height: 2px;
+  background: var(--accent-gold); box-shadow: 0 0 16px var(--accent-gold);
+  animation: scan 2.5s ease-in-out infinite;
+}
+
+/* Shop: the cards drift. Collection: the van arrives, waits, drives on. */
+.cardmove { animation: float 3s ease-in-out infinite; }
+.parcel { animation: arrive 2.8s ease-in-out infinite; }
+
+@keyframes emerge { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes pulse { 0%, 100% { transform: scale(0.85); opacity: 0.3; } 50% { transform: scale(1.25); opacity: 1; } }
+@keyframes scan { 0%, 100% { top: 15px; } 50% { top: 95px; } }
+@keyframes arrive {
+  0% { transform: translateX(-35px); opacity: 0.4; }
+  45%, 75% { transform: translateX(0); opacity: 1; }
+  100% { transform: translateX(20px); opacity: 0.3; }
+}
+@keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
+
 /* --- entrance ----------------------------------------------------------- */
 
 .page-enter { animation: slideUpFade 0.4s cubic-bezier(0.4, 0, 0.2, 1) forwards; }
@@ -280,6 +393,31 @@ ul.plain li.warn::before { background: var(--danger); }
 .stagger-children > *:nth-child(4) { animation-delay: 0.24s; }
 .stagger-children > *:nth-child(5) { animation-delay: 0.32s; }
 @keyframes staggerIn { to { opacity: 1; transform: translateY(0); } }
+
+/* --- navigation --------------------------------------------------------- */
+
+.site-nav {
+  display: flex; gap: var(--space-2); flex-wrap: wrap;
+  margin-bottom: var(--space-5);
+}
+.site-nav a {
+  font-size: 13px; font-weight: 600; text-decoration: none;
+  color: var(--text-secondary); background: var(--bg-secondary);
+  border: 1px solid var(--border-subtle); border-radius: 999px;
+  padding: 8px var(--space-4); min-height: 36px;
+  display: inline-flex; align-items: center;
+  transition: all 0.2s ease; -webkit-tap-highlight-color: transparent;
+}
+.site-nav a:hover { color: var(--accent-gold); border-color: var(--accent-gold); background: var(--accent-gold-dim); }
+
+/* --- shop --------------------------------------------------------------- */
+
+.shop-grid {
+  display: grid; grid-template-columns: 1fr; gap: var(--space-3);
+  list-style: none; padding: 0;
+}
+@media (min-width: 640px) { .shop-grid { grid-template-columns: repeat(2, 1fr); } }
+.shop-grid h3 { margin-bottom: var(--space-2); }
 
 /* --- header / footer ---------------------------------------------------- */
 
@@ -348,15 +486,8 @@ export const DASHBOARD_CSS = `
 .empty { color: var(--text-muted); font-size: 14px; padding: var(--space-4); border: 1px dashed var(--border-subtle); border-radius: 10px; }
 `;
 
-/** Emoji per playbook category. Inline, so no icon font is loaded. */
-export const CATEGORY_ICONS: Record<string, string> = {
-  cars: '🚗',
-  phones: '📱',
-  laptops: '💻',
-  tvs: '📺',
-  consoles: '🎮',
-};
-
-export function iconFor(slug: string): string {
-  return CATEGORY_ICONS[slug] ?? '📦';
-}
+/**
+ * Category marks live in `./illustrations.ts` with the other four drawings,
+ * so every picture on the site is in one file and in one hand.
+ */
+export { iconFor } from './illustrations.ts';

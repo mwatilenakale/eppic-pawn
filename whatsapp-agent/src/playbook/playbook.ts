@@ -15,6 +15,7 @@ import {
   bullets,
   days,
   labelledBlocks,
+  namedSubsection,
   percent,
   percents,
   plain,
@@ -157,6 +158,22 @@ export interface Playbook {
      */
     chaseAfterGrace: boolean;
   };
+  /**
+   * Fetching an item from the customer instead of them bringing it in
+   * (section 9, "Collecting an item from a customer").
+   *
+   * Lukas, 6 December 2026: the shop has no truck, so this is whatever fits
+   * in a car. The fee and the ceiling are his figures and are read from the
+   * document, never restated here — the website quotes this and nothing else.
+   */
+  collectionService: {
+    /** What the journey costs the customer, agreed before anyone sets off. */
+    feeCents: number;
+    /** The biggest thing that can be fetched, in the document's own words. */
+    largestItem: string;
+    /** Vehicles are not collected. Stated in the document, read, not assumed. */
+    vehiclesExcluded: boolean;
+  };
   /** Documents the customer brings in (section 5). */
   requirements: string[];
   /**
@@ -232,6 +249,7 @@ export function loadPlaybook(path: string): Playbook {
     rates: readRates(path, need(SECTIONS.rates, 'interest rates & terms')),
     ...readGraceAndPartials(path, need(SECTIONS.rates, 'interest rates & terms')),
     collections: readCollections(path, need(SECTIONS.collections, 'default & collections')),
+    collectionService: readCollectionService(path, markdown),
     ...readRequirements(path, need(SECTIONS.requirements, 'requirements')),
     screening,
     detailPhotos: readDetailPhotos(path, need(SECTIONS.screening, 'item screening checklists')),
@@ -481,6 +499,44 @@ function readAdjustmentMemoryDays(path: string, block: string): number {
  * amounts are held in cents. A budget compared with floating point would
  * drift, and the one number that must never quietly creep is a spending cap.
  */
+/**
+ * The collection service: a fee and a size ceiling, both Lukas's.
+ *
+ * Found by the subsection's title rather than by walking section 9, because
+ * section 9 holds two tables already and a third would be matched by accident.
+ * Missing values throw, like every other rule here — a website that quotes a
+ * made-up call-out fee is worse than a website with no collection page.
+ */
+function readCollectionService(path: string, markdown: string): Playbook['collectionService'] {
+  const block = namedSubsection(markdown, /collecting an item/i);
+  if (!block) {
+    throw new PlaybookError(
+      path,
+      'there is no "Collecting an item from a customer" subsection, so the collection fee cannot be read',
+    );
+  }
+
+  const rows = tableRows(block).map((cells) => cells.map(plain));
+  const cell = (pattern: RegExp): string | null =>
+    rows.find((cells) => pattern.test(cells[0] ?? ''))?.[1]?.trim() ?? null;
+
+  const feeCents = amountCents(cell(/collection fee/i) ?? '');
+  if (feeCents === null) {
+    throw new PlaybookError(path, 'the collection subsection does not state the collection fee');
+  }
+
+  const largestItem = cell(/largest item|size limit|biggest/i);
+  if (!largestItem) {
+    throw new PlaybookError(path, 'the collection subsection does not state the largest collectable item');
+  }
+
+  return {
+    feeCents,
+    largestItem,
+    vehiclesExcluded: /vehicles? (cannot|can not|are not|may not)/i.test(block),
+  };
+}
+
 function readAiBudget(path: string, block: string): AiBudget {
   const rows = tableRows(block).map((cells) => cells.map(plain));
   const find = (pattern: RegExp): string | null =>

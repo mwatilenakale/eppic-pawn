@@ -33,6 +33,25 @@ export function subsection(markdown: string, headingNumber: string): string | nu
   return (end === -1 ? rest : rest.slice(0, end)).join('\n').trim();
 }
 
+/**
+ * A `### <title>` subsection found by its words rather than a number.
+ *
+ * Several of the document's subsections are titled, not numbered — "Collecting
+ * an item from a customer", "Selling a forfeited item" — and more than one of
+ * them can sit under the same `##`. Reading the whole numbered section and
+ * hunting for a table row in it would find the wrong table as soon as a second
+ * one is added above.
+ */
+export function namedSubsection(markdown: string, title: RegExp): string | null {
+  const lines = markdown.split('\n');
+  const start = lines.findIndex((line) => /^###\s+/.test(line) && title.test(line));
+  if (start === -1) return null;
+
+  const rest = lines.slice(start + 1);
+  const end = rest.findIndex((line) => /^#{2,3}\s/.test(line));
+  return (end === -1 ? rest : rest.slice(0, end)).join('\n').trim();
+}
+
 /** Top-level `- ` bullets of a block, with nested bullets folded into the parent. */
 export function bullets(block: string): string[] {
   const out: string[] = [];

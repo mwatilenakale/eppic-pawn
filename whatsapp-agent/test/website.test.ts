@@ -73,7 +73,11 @@ describe('the landing page', () => {
       assert.match(html, new RegExp(category.label.replace(/\s*\(.*\)$/, '')));
       assert.match(html, new RegExp(`/apply\\?category=${category.slug}`));
     }
-    assert.doesNotMatch(html, /furniture|bed|fridge/i);
+    // Whole words. Unanchored, this matched "transcribed" in a stylesheet
+    // comment and failed a page that offers no furniture whatsoever — the
+    // point is that the shop does not advertise categories it will not take,
+    // not that six letters never occur in that order.
+    assert.doesNotMatch(html, /\b(furniture|beds?|fridges?)\b/i);
   });
 
   test('says what to bring, and quotes nothing before an item is described', async () => {
@@ -483,5 +487,150 @@ describe('the shop\'s own domain', () => {
       assert.equal(response.status, 200);
       assert.equal((await response.text()).trim(), 'ok');
     }
+  });
+});
+
+/**
+ * The approved motion design, 6 December 2026.
+ *
+ * `docs/design/eppic-approved-motion.html` is an implementation standard, not
+ * inspiration, so these assert the things a redesign could quietly lose: the
+ * exact gold, the five keyframes at their own timings, original drawings
+ * rather than emoji, and a still picture for anyone who has asked their
+ * system for less motion.
+ */
+describe('the approved motion design', () => {
+  const pages = ['/', '/apply?category=phones', '/shop', '/collection'];
+
+  test('every public page carries the approved palette', async () => {
+    for (const path of pages) {
+      const { status, html } = await get(path);
+      assert.equal(status, 200, `${path} did not answer`);
+      assert.match(html, /--accent-gold: #f5aa24/, `${path} lost the approved gold`);
+      assert.match(html, /--stage-glow: #2b2114/, `${path} lost the radial glow`);
+    }
+  });
+
+  test('the five keyframes are present at the reference timings', async () => {
+    const { html } = await get('/');
+    for (const [selector, animation] of [
+      ['.hero', 'emerge 1.2s ease both'],
+      ['.ring', 'pulse 3s infinite'],
+      ['.scan', 'scan 2.5s ease-in-out infinite'],
+      ['.cardmove', 'float 3s ease-in-out infinite'],
+      ['.parcel', 'arrive 2.8s ease-in-out infinite'],
+    ] as const) {
+      assert.ok(html.includes(`animation: ${animation}`), `${selector} is not animated as approved`);
+    }
+    for (const name of ['emerge', 'pulse', 'scan', 'arrive', 'float']) {
+      assert.match(html, new RegExp(`@keyframes ${name} `), `@keyframes ${name} is missing`);
+    }
+  });
+
+  test('each page gets its own illustration, and the right one', async () => {
+    const marks: [string, RegExp][] = [
+      ['/', /class="ring"/],
+      ['/apply?category=phones', /class="scan"/],
+      ['/shop', /class="cardmove"/],
+      ['/collection', /class="parcel"/],
+    ];
+    for (const [path, mark] of marks) {
+      const { html } = await get(path);
+      assert.match(html, mark, `${path} is missing its approved illustration`);
+      assert.match(html, /<svg /, `${path} draws nothing`);
+    }
+  });
+
+  test('the illustrations are drawn, not borrowed', async () => {
+    for (const path of pages) {
+      const { html } = await get(path);
+      // No emoji anywhere: the category row used to be five pictures drawn by
+      // whoever made the visitor's phone, in their colours rather than ours.
+      assert.doesNotMatch(html, /\p{Extended_Pictographic}/u, `${path} still contains an emoji`);
+      // And nothing is fetched. No images, no fonts, no scripts, no iframes.
+      assert.doesNotMatch(html, /<img|<iframe|<script|@import|https?:\/\/fonts/i, `${path} loads something`);
+    }
+  });
+
+  test('illustrations take their colour from tokens, never a literal', async () => {
+    for (const path of pages) {
+      const { html } = await get(path);
+      const body = html.slice(html.indexOf('</style>'));
+      assert.doesNotMatch(body, /#[0-9a-f]{3,8}\b/i, `${path} writes a raw hex into the markup`);
+    }
+  });
+
+  test('a visitor who asked for less motion gets a still picture', async () => {
+    const { html } = await get('/');
+    const query = html.slice(html.indexOf('@media (prefers-reduced-motion: reduce)'));
+    assert.match(query, /animation-iteration-count: 1 !important/);
+    assert.match(query, /animation-duration: 0\.01ms !important/);
+    // The scan line has a resting place, so stopping it does not drop it
+    // wherever the flex row happened to leave it.
+    assert.match(html, /\.scan \{[^}]*top: 55px/s);
+  });
+
+  test('the stage is a heading, not a decoration a screen reader skips', async () => {
+    for (const [path, title] of [
+      ['/', 'Unlock your value.'],
+      ['/shop', 'Find your next favourite.'],
+      ['/collection', 'We come to you.'],
+    ] as const) {
+      const { html } = await get(path);
+      assert.ok(html.includes(`<h1 class="stage-title">${title}</h1>`), `${path} lost its approved headline`);
+    }
+  });
+});
+
+describe('the shop', () => {
+  test('shows nothing when nothing has been authorised for sale', async () => {
+    const { status, html } = await get('/shop');
+    assert.equal(status, 200);
+    assert.match(html, /Nothing in the window today/);
+  });
+
+  test('is reachable from every page, prominently', async () => {
+    for (const path of ['/', '/apply?category=phones', '/collection']) {
+      const { html } = await get(path);
+      assert.match(html, /<nav class="site-nav"/, `${path} has no navigation`);
+      assert.match(html, /href="\/shop">Shop</, `${path} does not link to the shop`);
+    }
+  });
+
+  test("never lists an item that is still somebody else's", async () => {
+    // The guard is in the query, not the page: `sellableItems()` reads only
+    // authorisations that are approved *and* photographed. An item under a
+    // live loan has no such row, so there is no path from this route to it.
+    // Asserted here because the consequence of getting it wrong — a customer
+    // finding their own television for sale while they are still paying for
+    // it — is the worst thing the website could do.
+    const { Sales } = await import('../src/book/sale.ts');
+    const sellable = new Sales(store, rules).sellableItems();
+    assert.deepEqual(sellable, [], 'an empty book should offer no stock');
+    const { html } = await get('/shop');
+    assert.doesNotMatch(html, /Reference [A-Z0-9]{4}/);
+  });
+});
+
+describe('the collection service', () => {
+  test('quotes the playbook fee and nothing else', async () => {
+    const { status, html } = await get('/collection');
+    assert.equal(status, 200);
+    const { feeCents, largestItem } = rules.playbook.collectionService;
+    const { formatAmount } = await import('../src/money.ts');
+    assert.ok(html.includes(formatAmount(feeCents)), 'the page does not show the playbook fee');
+    assert.ok(html.includes(largestItem.replace(/\*/g, '')), 'the page does not state the size ceiling');
+  });
+
+  test('says plainly that paying for a collection buys no decision', async () => {
+    const { html } = await get('/collection');
+    assert.match(html, /Collecting is not approving/);
+    assert.match(html, /buys the journey, not the loan/);
+    assert.match(html, /still decides/);
+  });
+
+  test('does not offer to collect a vehicle', async () => {
+    const { html } = await get('/collection');
+    assert.match(html, /Vehicles cannot be collected/);
   });
 });

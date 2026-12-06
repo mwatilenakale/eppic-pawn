@@ -17,7 +17,8 @@ import { createValuator } from './valuator/index.ts';
 import { ContractError } from './store/index.ts';
 import { BUSINESS, ContractService, contractErrorPage, signedPage, signingPage } from './contract/index.ts';
 import { CustomerDirectory } from './customers/directory.ts';
-import { chooseCategoryPage, landingPage, leadThanksPage, outcomePage, questionsPage, signUpPage } from './web/pages.ts';
+import { chooseCategoryPage, collectionPage, landingPage, leadThanksPage, outcomePage, questionsPage, shopPage, signUpPage } from './web/pages.ts';
+import { Sales } from './book/sale.ts';
 import { dataDeletionPage, privacyPage, termsPage } from './web/legal.ts';
 import { log, logError, logStartupConfiguration, redactPhone, describeSecret } from './log.ts';
 import { describeWebhookFields } from './webhook-fields.ts';
@@ -188,6 +189,25 @@ async function handleRequest(
   // --- the public website (architecture step 6) ---------------------------
   if (request.method === 'GET' && url.pathname === '/') {
     return respondHtml(response, 200, landingPage(rules));
+  }
+
+  // The shop. `sellableItems()` returns authorisations Lukas has approved and
+  // staff have photographed — never an item still under loan. See the comment
+  // on `shopPage`; the filtering is in the query, not in the page.
+  if (request.method === 'GET' && url.pathname === '/shop') {
+    const stock = new Sales(store, rules).sellableItems().map((sale) => ({
+      description: sale.description,
+      priceCents: sale.listed_price_cents,
+      // The same four characters staff and Lukas quote at each other about
+      // this item, so a customer asking about it names something findable.
+      reference: sale.id.slice(0, 4).toUpperCase(),
+    }));
+    return respondHtml(response, 200, shopPage(stock, rules.playbook.whatsapp));
+  }
+
+  // Collection: fee and size ceiling read from the playbook, not from here.
+  if (request.method === 'GET' && url.pathname === '/collection') {
+    return respondHtml(response, 200, collectionPage(rules));
   }
 
   // --- the public legal pages ---------------------------------------------

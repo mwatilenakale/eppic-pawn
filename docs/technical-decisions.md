@@ -92,6 +92,37 @@ compares against `startOfBusinessDay(date)`.
 Existing signed agreements are untouched; contract bodies are immutable by
 trigger and are not re-rendered.
 
+### The motion design is owner-approved and is an implementation standard (6 December 2026)
+
+`docs/design/eppic-approved-motion.html` — four scenes, their illustrations,
+palette, keyframes and timings — is approved by the owner as the standard the
+website is built to, not as inspiration. It is kept in the repository
+permanently and with its own history (branch `design/approved-motion`, commit
+`8eb7ef1`), and is never edited to match the site. The written standard is
+`docs/design/visual-design-standard.md`.
+
+Three things followed from treating it as authoritative rather than
+suggestive:
+
+- **The gold changed.** The theme had `#f5a623`; the reference has `#f5aa24`.
+  Three units of red and one of green apart, invisible side by side. Where
+  they disagreed the approved file won, and the test that pinned the old
+  value was updated — a test can record a decision, but it cannot outrank
+  the person who makes them.
+- **The emoji went.** 🚗 📱 💻 📺 🎮 were the category row, which meant the
+  shop's own pictures were drawn by whoever made the visitor's phone, in
+  their colours. They are five line drawings now, in the reference's hand,
+  and a test fails the build if an emoji reappears on a public page.
+- **Two pages had to exist to carry two of the four scenes.** `/shop` and
+  `/collection` were designed but unbuilt. Both are now real, minimal and
+  honest: the shop shows only what `sellableItems()` returns and says
+  plainly when that is nothing, and the collection page reads its fee and
+  size ceiling from the playbook at runtime.
+
+The look is approved; it changes no rule. Every figure is still an estimate,
+the owner still approves each one, and nothing is listed for sale that has
+not passed all four lawful-basis questions and been photographed.
+
 ## Open, and the owner's
 
 ### D0 — Whether NAMFISA has brought pawnbrokers under the Microlending Act

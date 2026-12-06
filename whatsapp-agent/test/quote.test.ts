@@ -181,7 +181,10 @@ describe('the design system is actually applied', () => {
 
     const body = html.slice(html.indexOf('</style>'));
     assert.doesNotMatch(body, /#[0-9a-f]{6}/i, 'no raw hex below the token block');
-    assert.match(html, /--accent-gold: #f5a623/, 'the token itself is defined once');
+    // #f5aa24, from docs/design/eppic-approved-motion.html — the approved
+    // implementation standard, 6 December 2026. This pinned #f5a623, which is
+    // where the theme started; when the two disagreed, the approved file won.
+    assert.match(html, /--accent-gold: #f5aa24/, 'the token itself is defined once');
   });
 
   test('prices use tabular figures so columns line up', async () => {
