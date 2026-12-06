@@ -793,6 +793,95 @@ export const MIGRATIONS: string[] = [
   CREATE INDEX ai_spend_at ON ai_spend(at);
   CREATE INDEX ai_spend_allowed ON ai_spend(allowed, at);
   `,
+  // 21 — authorising a sale, and the photographs that must precede a listing.
+  //
+  // Lukas, 6 December 2026, describing the sequence he wants:
+  //
+  //   "before taking pictures, you must first ask, is this item ready to be
+  //    sold? Has been forfeited, grace period has passed, it's not paid for,
+  //    should we sell this one? So once I approve sale, then it must drop
+  //    tasks to ensure that proper pictures of the item is taken."
+  //
+  // So the order is lawful basis, then his decision, then photographs, then a
+  // listing — and never a listing first. An item still under loan, still
+  // within grace, or paid off belongs to the customer, and the three
+  // confirmations exist so it cannot become stock by accident.
+  //
+  // Each basis is stored as its own column rather than one "approved" flag,
+  // because they are different claims and the register a dealer has to be
+  // able to show should record which of them was asserted and when.
+  //
+  // `photo_task_*` is the job his staff get. `listed_at` cannot be set until
+  // the photographs are in, which is enforced by trigger below rather than
+  // only in code.
+  `
+  CREATE TABLE sale_authorizations (
+    id                TEXT PRIMARY KEY,
+    item_id           TEXT NOT NULL REFERENCES items(id),
+    loan_id           TEXT REFERENCES loans(id),
+
+    -- The lawful basis, each confirmed explicitly by the owner.
+    forfeited         INTEGER NOT NULL DEFAULT 0 CHECK (forfeited IN (0,1)),
+    grace_passed      INTEGER NOT NULL DEFAULT 0 CHECK (grace_passed IN (0,1)),
+    unpaid            INTEGER NOT NULL DEFAULT 0 CHECK (unpaid IN (0,1)),
+
+    -- 'pending' until he answers, then 'authorized' or 'declined'.
+    status            TEXT NOT NULL DEFAULT 'pending'
+                        CHECK (status IN ('pending','authorized','declined','withdrawn')),
+    -- Only the owner may authorise, and an authorised row must name him.
+    authorized_by     TEXT REFERENCES users(id),
+    authorized_at     TEXT,
+    note              TEXT NOT NULL DEFAULT '',
+
+    -- The photograph job that follows authorisation.
+    photo_task_at     TEXT,
+    photos_done_at    TEXT,
+    photos_done_by    TEXT REFERENCES users(id),
+
+    -- When it actually went on sale. Refused before photographs exist.
+    listed_at         TEXT,
+    listed_price_cents INTEGER,
+
+    created_at        TEXT NOT NULL,
+    updated_at        TEXT NOT NULL,
+
+    CHECK (status <> 'authorized' OR (authorized_by IS NOT NULL AND authorized_at IS NOT NULL)),
+    -- All three bases must be asserted for an authorisation to stand.
+    CHECK (status <> 'authorized' OR (forfeited = 1 AND grace_passed = 1 AND unpaid = 1))
+  );
+  CREATE INDEX sale_auth_item ON sale_authorizations(item_id);
+  CREATE INDEX sale_auth_queue ON sale_authorizations(status, created_at);
+  CREATE UNIQUE INDEX sale_auth_one_live ON sale_authorizations(item_id)
+    WHERE status IN ('pending','authorized');
+
+  -- Only the owner authorises a sale. The capability check in code is the
+  -- first line; this holds even if a future tool or a bug gets past it.
+  CREATE TRIGGER sale_auth_is_owners BEFORE UPDATE OF status ON sale_authorizations
+  WHEN new.status = 'authorized' AND (
+    new.authorized_by IS NULL
+    OR NOT EXISTS (SELECT 1 FROM users WHERE id = new.authorized_by AND role = 'owner')
+  )
+  BEGIN
+    SELECT RAISE(ABORT, 'a sale can only be authorized by the owner');
+  END;
+  CREATE TRIGGER sale_auth_is_owners_insert BEFORE INSERT ON sale_authorizations
+  WHEN new.status = 'authorized' AND (
+    new.authorized_by IS NULL
+    OR NOT EXISTS (SELECT 1 FROM users WHERE id = new.authorized_by AND role = 'owner')
+  )
+  BEGIN
+    SELECT RAISE(ABORT, 'a sale can only be authorized by the owner');
+  END;
+
+  -- Nothing is listed without photographs, and nothing is listed unless the
+  -- owner authorised it. His sequence, enforced where it cannot be argued
+  -- with: lawful basis, his decision, photographs, listing.
+  CREATE TRIGGER sale_listing_needs_photos BEFORE UPDATE OF listed_at ON sale_authorizations
+  WHEN new.listed_at IS NOT NULL AND (new.photos_done_at IS NULL OR new.status <> 'authorized')
+  BEGIN
+    SELECT RAISE(ABORT, 'an item cannot be listed before it is authorized and photographed');
+  END;
+  `,
 ];
 
 

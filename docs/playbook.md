@@ -632,6 +632,55 @@ questions on the routine model — far more than the shop will ask — and
 US$25 a month is a cap that cannot quietly become a surprise. Change any
 of them in this table.
 
+### Collecting an item from a customer
+
+Lukas, 6 December 2026. The shop has **no truck**, so this is limited by what
+can actually be carried in a car.
+
+| | |
+|---|---|
+| Collection fee | **N$70** |
+| Largest item | **A 65-inch television.** Anything larger is not collectable |
+
+A 65" TV is the ceiling, not a typical job — it fits, and nothing bigger does.
+Phones, laptops, consoles and smaller televisions are straightforward.
+
+**The fee is agreed with the customer before anyone sets off.** A collection
+that arrives unexpected and then asks for money is a collection that gets
+refused at the door.
+
+**Collecting an item is not approving a loan.** The item comes to the shop,
+is received and inspected like anything carried in by hand, and the two gates
+run exactly as they always do. A customer who has paid N$70 has bought a
+journey, not a decision.
+
+Vehicles cannot be collected under this service.
+
+*The fee and the size limit are Lukas's figures. Change them here.*
+
+### Selling a forfeited item
+
+Nothing reaches the shop floor or the online shop without Lukas saying so,
+and he is asked the lawful-basis questions before he is asked the commercial
+one.
+
+Before an item can be offered for sale he confirms:
+
+1. The loan is **forfeited**.
+2. The **grace period has passed**.
+3. The loan is **not paid**.
+4. He wants this particular item sold.
+
+Only once all four are confirmed does the item become sellable — and then the
+next step is **not** a listing. It is a job for staff to photograph the item
+properly. An item is listed when it has photographs, not before.
+
+**An item still under loan, still within grace, or paid off is not stock.** It
+belongs to the customer, and the first three questions exist so that cannot
+happen by accident.
+
+*Lukas, 6 December 2026.*
+
 ## 10. Marketing
 
 - Has access to someone who already does social media marketing and
