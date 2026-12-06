@@ -237,6 +237,29 @@ legend { font-weight: 600; padding: 0; margin-bottom: var(--space-3); font-size:
 .verification-icon { font-size: 32px; animation: pulse 2s ease infinite; display: block; margin-bottom: var(--space-3); }
 @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.6; } }
 
+/*
+ * The preliminary-estimate disclaimer, 6 December 2026.
+ *
+ * The base .verification-banner is a red gradient with a danger border and a
+ * pulsing warning icon. That is right for an error — a category the shop does
+ * not take, a phone number that will not parse — and wrong for standing
+ * information about how a valuation works. A customer about to hand over
+ * their property was being shown an alarm.
+ *
+ * So the base class keeps its red for actual errors and this modifier makes
+ * the disclaimer calm: the brand's own gold at low emphasis, no animation,
+ * no icon, normal body text.
+ */
+.verification-neutral {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-subtle);
+  border-left: 3px solid var(--accent-gold-dim);
+  border-radius: var(--radius-md);
+  padding: var(--space-4) var(--space-5);
+}
+.verification-neutral::before { content: none; }
+.verification-neutral p { margin: 0; color: var(--text-secondary); font-size: 0.9375rem; line-height: 1.6; }
+
 /* --- lists -------------------------------------------------------------- */
 
 ul.plain { list-style: none; }

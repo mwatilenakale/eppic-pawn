@@ -86,7 +86,12 @@ async function website(description = DETAILS): Promise<string> {
 function assertEstimates(text: string): void {
   for (const amount of ['N$10,000.00', 'N$3,750.00', 'N$4,687.50']) assert.ok(text.includes(amount), amount);
   assert.match(text, /estimate/i);
-  assert.match(text, /not an offer/i);
+  // Wording changed 6 December 2026 from "This is an estimate, not an
+  // offer" plus "an automated guess" in a red alert, to the owner's own
+  // sentence. What must survive is the substance, not the phrase: the
+  // figure is preliminary and three named things can still change it.
+  assert.match(text, /preliminary|not an offer/i);
+  assert.match(text, /subject to .*inspection|confirms the final/i);
 }
 
 /**

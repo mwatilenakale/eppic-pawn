@@ -302,10 +302,22 @@ describe('a corrected form keeps what the customer already said', () => {
     assert.equal([...corrected.html.matchAll(/value="not sure" checked/g)].length, 0);
   });
 
-  test('a first visit still defaults to "not sure"', async () => {
+  // Changed deliberately on 6 December 2026. "not sure" used to be
+  // pre-checked, so every question a customer skipped arrived as an explicit
+  // "not sure" — the shop being told they looked and could not tell, when
+  // they had not read it. Those now arrive as `unanswered`, which is checked
+  // in person identically; the difference is what the shop is told it was
+  // told.
+  test('a first visit pre-selects nothing at all', async () => {
     const page = await get('/apply?category=phones&variant=iphone');
-    assert.ok([...page.html.matchAll(/value="not sure" checked/g)].length >= 5);
-    assert.equal([...page.html.matchAll(/value="yes" checked/g)].length, 0);
+    // The attribute, not the word: "checked" also appears in prose on this
+    // page ("we check these ourselves when you come in"), which the first
+    // version of this assertion counted.
+    assert.equal(
+      [...page.html.matchAll(/<input[^>]*\schecked/g)].length, 0,
+      "nothing is answered on the customer's behalf",
+    );
+    assert.ok([...page.html.matchAll(/value="not sure"/g)].length >= 2, 'but "not sure" is still offered');
   });
 
   test('the page does not claim to have researched a market price', async () => {

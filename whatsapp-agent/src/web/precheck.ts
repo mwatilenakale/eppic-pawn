@@ -44,7 +44,14 @@ export type PrecheckStatus = 'ready' | 'needs-attention' | 'not-accepted';
 export interface PrecheckAnswer {
   questionId: string;
   question: string;
-  answer: 'yes' | 'no' | 'unsure';
+  /**
+   * `unanswered` is not `unsure`. A customer who selected nothing has told
+   * the shop nothing; one who chose "not sure" has told it they looked and
+   * could not tell. Collapsing the two recorded words the customer never
+   * said, and filled the "you weren't sure about these" list with questions
+   * they had never seen.
+   */
+  answer: 'yes' | 'no' | 'unsure' | 'unanswered';
   /** True when the playbook treats this as a condition of accepting the item. */
   mustHave: boolean;
 }
@@ -150,10 +157,15 @@ export function evaluatePrecheck(rules: Rules, submission: PrecheckSubmission): 
   const answers: PrecheckAnswer[] = questions.map((question) => {
     const raw = submission.answers[question.id] ?? '';
     const confirmation = readConfirmation(raw);
+    // Nothing submitted for this field at all.
+    const answered = raw.trim() !== '';
     return {
       questionId: question.id,
       question: shorten(question.ask),
-      answer: confirmation === 'yes' ? 'yes' : confirmation === 'no' ? 'no' : 'unsure',
+      answer: !answered ? 'unanswered'
+        : confirmation === 'yes' ? 'yes'
+        : confirmation === 'no' ? 'no'
+        : 'unsure',
       mustHave: isMustHave(question),
     };
   });
@@ -168,7 +180,9 @@ export function evaluatePrecheck(rules: Rules, submission: PrecheckSubmission): 
   // the shop is going to check that itself anyway when the item is in front
   // of it. So only an actual "no" is an obstacle.
   const blocking = answers.filter((answer) => answer.mustHave && answer.answer === 'no');
-  const unanswered = answers.filter((answer) => answer.answer === 'unsure');
+  // Both get checked in person, so they travel together here. The
+  // distinction is kept in the stored record and in the wording shown.
+  const unanswered = answers.filter((answer) => answer.answer === 'unsure' || answer.answer === 'unanswered');
 
   const notes: string[] = [];
   for (const answer of blocking) {

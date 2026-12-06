@@ -147,7 +147,9 @@ describe('a pre-check with a problem', () => {
     // but silence must still not become confirmation, and every question has
     // to show up as something the shop will check.
     const outcome = evaluatePrecheck(rules, { category: 'phone', variant: 'iphone', answers: {} });
-    assert.ok(outcome.answers.every((answer) => answer.answer === 'unsure'));
+    // `unanswered`, not `unsure`: nothing was submitted, so the customer
+    // said nothing rather than saying they could not tell.
+    assert.ok(outcome.answers.every((answer) => answer.answer === 'unanswered'));
     assert.ok(!outcome.answers.some((answer) => answer.answer === 'yes'), 'silence is not confirmation');
     assert.equal(outcome.weWillCheck.length, outcome.answers.length, 'all of it is carried, none of it assumed');
   });

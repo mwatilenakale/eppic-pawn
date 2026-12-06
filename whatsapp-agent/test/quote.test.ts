@@ -100,9 +100,17 @@ describe('the estimate the customer sees', () => {
   test('it is never called an offer, and always carries the warning', async () => {
     const { html } = await apply({ category: 'phones', variant: 'iphone', description: PHONE_DESCRIPTION });
 
-    assert.match(html, /This is an estimate, not an offer/);
-    assert.match(html, /role="alert"/, 'the banner is announced to screen readers');
-    assert.match(html, /The manager confirms the final\s+amount/);
+    // The disclaimer is now the owner's own sentence, and deliberately
+    // neutral: the old one was a red alert calling the figure "an automated
+    // guess", which warns a customer off a business they are about to trust
+    // with their property. The obligation is clarity, not alarm.
+    assert.match(html, /preliminary estimate is based on the information you provided/i);
+    assert.match(html, /subject to ownership verification, physical inspection/i);
+    assert.match(html, /and approval/i);
+    // role="status", not "alert": standing information does not interrupt a
+    // screen reader the way a warning should.
+    assert.match(html, /role="status"/, 'the disclaimer is announced, not alarmed');
+    assert.doesNotMatch(html, /automated guess/i, 'and it no longer disparages its own figures');
     assert.doesNotMatch(html, /\bwe will lend you\b|\byou will get\b|guaranteed/i, 'nothing reads as a promise');
   });
 

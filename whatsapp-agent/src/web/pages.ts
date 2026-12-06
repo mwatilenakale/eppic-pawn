@@ -19,6 +19,7 @@ import type { Rules } from '../playbook/index.ts';
 import type { Question } from '../intake/questions.ts';
 import { THEME, iconFor } from './theme.ts';
 import { whatsappLink, type PrecheckOutcome, type PrecheckQuote } from './precheck.ts';
+import { exampleFor } from './ask-a-customer.ts';
 
 // "Estimate", not "Research": there is no retrieval step behind it. See the
 // comment on the submit button below (Codex's website audit, finding D).
@@ -191,16 +192,27 @@ export function questionsPage(
         <div class="choices">
           ${['yes', 'no', 'not sure']
             .map(
-              // Whatever they already chose stays chosen. This used to check
-              // "not sure" unconditionally, so a customer corrected on their
-              // description — "please add its storage size" — got the form
-              // back with all eight answers reset. Re-submitting then recorded
-              // "not sure" against questions they had answered yes, which is
-              // the shop being told something untrue about the item, not just
-              // an annoyance. Falls back to "not sure" only when there is no
-              // previous answer, which is the first visit.
+              // Whatever they already chose stays chosen, and **nothing is
+              // chosen for them**.
+              //
+              // This used to pre-check "not sure" on a first visit, which made
+              // every question the customer skipped arrive as an explicit
+              // "not sure" — the shop being told the customer looked and could
+              // not tell, when they had not read the question. Lukas, 6
+              // December 2026: do not treat unanswered questions as explicitly
+              // answered "not sure".
+              //
+              // Nothing is `required`, so the form still submits with
+              // questions left blank. Those come back as `unanswered`, which
+              // is checked in person exactly as "not sure" is — the difference
+              // is only in what the shop is told it was told.
+              //
+              // Keeping the previous answer still matters: a customer sent
+              // back to correct their description — "please add its storage
+              // size" — used to get all eight answers reset, and re-submitting
+              // recorded "not sure" against questions they had answered yes.
               (choice) => `<label><input type="radio" name="${escapeHtml(question.id)}" value="${choice}"${
-                choice === (options.answers?.[question.id] ?? 'not sure') ? ' checked' : ''
+                options.answers?.[question.id] === choice ? ' checked' : ''
               }><span>${choice}</span></label>`,
             )
             .join('')}
@@ -223,8 +235,8 @@ export function questionsPage(
       <div class="input-group">
         <label class="input-label" for="description">What is it, exactly?</label>
         <input class="input" type="text" id="description" name="description" maxlength="160"
-               placeholder="e.g. iPhone 15, 128GB, box, 95% battery, no damage" autocomplete="off" value="${escapeHtml(options.description ?? '')}">
-        <p class="muted" style="margin-top:var(--space-2)">The more exact, the closer the estimate.</p>
+               placeholder="${escapeHtml(exampleFor(category.slug).placeholder)}" autocomplete="off" value="${escapeHtml(options.description ?? '')}">
+        <p class="muted" style="margin-top:var(--space-2)">${escapeHtml(exampleFor(category.slug).hint)}</p>
       </div>
 
       ${fields}
@@ -511,15 +523,29 @@ function noQuoteCard(ownerLabel: string): string {
 }
 
 /** Section 5H of the design. `role="alert"` per its accessibility section. */
-function verificationBanner(ownerLabel: string): string {
-  return `<div class="verification-banner" role="alert">
-    <span class="verification-icon" aria-hidden="true">&#9888;</span>
-    <h2>This is an estimate, not an offer</h2>
-    <p class="lead" style="margin-top:var(--space-2)">
-      Every figure here is worked out from an automated guess at what the item is worth second-hand. It is
-      not a checked selling price, and nobody has seen your item yet. ${escapeHtml(capitalise(ownerLabel))} confirms the final
-      amount once the item and the photos have been seen — it can go up or down.
-    </p>
+/**
+ * The disclaimer, in the owner's own words, 6 December 2026.
+ *
+ * It was a large red alert headed "This is an estimate, not an offer" that
+ * went on to call the figure "an automated guess". Accurate, and the wrong
+ * register: a customer reading it is being warned off a business they are
+ * about to trust with their property. The obligation is to be clear that the
+ * figure is preliminary and why, not to alarm.
+ *
+ * `role="status"` rather than `role="alert"` for the same reason — an alert
+ * interrupts a screen reader, and this is standing information, not a
+ * warning about something that just went wrong.
+ *
+ * What it must keep doing: say the figure is preliminary, say what it is based
+ * on, and name the three things that can still change it. All three are real
+ * gates in the system — ownership verification at intake, physical inspection
+ * at the second gate, and the owner's approval at both.
+ */
+function verificationBanner(_ownerLabel: string): string {
+  return `<div class="verification-banner verification-neutral" role="status">
+    <p>Your preliminary estimate is based on the information you provided and the valuation data
+    available to us. The final amount is subject to ownership verification, physical inspection
+    and approval.</p>
   </div>`;
 }
 
