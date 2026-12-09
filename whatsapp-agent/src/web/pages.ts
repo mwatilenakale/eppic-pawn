@@ -439,6 +439,55 @@ export function signUpPage(
 }
 
 /**
+ * The handoff, for when private applications are not available.
+ *
+ * Codex made the application flow fail closed without an email sender, which
+ * is right — nobody should be invited to upload an identity document to an
+ * address that cannot be verified. But *closed* was a 503: the customer saw
+ * three figures, gave their name and number, and hit an error page. The shop
+ * loses the lead and the person is left thinking the business is broken.
+ *
+ * The shop already has a way of doing this, and it is the way it has always
+ * worked: carry on in WhatsApp. No documents are uploaded here, no private
+ * page is opened, and no email is stored, because none of that can be
+ * verified yet. What happens instead is what happened before the website
+ * existed — the enquiry reaches the shop, and the manager answers it.
+ *
+ * Their email is deliberately not recorded on this path. It was collected
+ * for a verification that is not going to happen, so keeping it would be
+ * holding an address for no stated purpose.
+ */
+export function whatsappHandoffPage(
+  name: string,
+  option: 'pawn' | 'sell',
+  amountCents: number,
+  link: string,
+  whatsapp: string,
+  ownerLabel: string,
+): string {
+  const first = name.trim().split(/\s+/)[0] || name.trim();
+  return page('Thank you — Eppic Pawn Shop', `
+    <header>
+      <h2>Thanks, ${escapeHtml(first)}</h2>
+      <p class="lead">We have your ${option === 'pawn' ? 'loan' : 'sale'} enquiry at about
+      ${escapeHtml(formatAmount(amountCents))}, and ${escapeHtml(ownerLabel)} will see it.</p>
+    </header>
+
+    <div class="card">
+      <h2>One more tap</h2>
+      <p>Send us the message below and we can start straight away. We will ask for a few photos and the
+      details of the item, then ${escapeHtml(ownerLabel)} confirms your figure.</p>
+      <p class="muted" style="margin-top:var(--space-3)">That amount is still an estimate. Nobody has seen
+      your item yet, and the firm figure comes after it has been checked at the shop.</p>
+    </div>
+
+    <a class="btn btn-primary" href="${escapeHtml(link)}">Open WhatsApp</a>
+    <p class="muted" style="text-align:center;margin-top:var(--space-3)">or message ${escapeHtml(whatsapp)}
+    yourself &mdash; we have your number either way.</p>`,
+    whatsapp, 4);
+}
+
+/**
  * The shop.
  *
  * What may appear here is decided in `book/sale.ts`, not in this file, and the

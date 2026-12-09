@@ -62,7 +62,16 @@ const STAMP_TABLE = `
  * this is a note the process leaves itself about its own disk, and it must
  * work even on a database whose migrations have not run yet.
  */
-export function checkStorage(db: DatabaseSync, databasePath: string, now = new Date()): StorageHealth {
+export function checkStorage(
+  db: DatabaseSync,
+  databasePath: string,
+  options: { count?: boolean; now?: Date } = {},
+): StorageHealth {
+  // `count: false` reads the stamp without advancing it. The diagnostics
+  // page calls this on every load, and a boot counter that climbs each time
+  // somebody looks at it measures curiosity rather than restarts — which
+  // would quietly destroy the one signal the whole file exists to give.
+  const { count: advance = true, now = new Date() } = options;
   db.exec(STAMP_TABLE);
 
   const existing = db.prepare('SELECT first_seen, boots FROM storage_stamp WHERE id = 1').get() as
@@ -71,12 +80,14 @@ export function checkStorage(db: DatabaseSync, databasePath: string, now = new D
 
   const brandNew = !existing;
   const firstSeenAt = existing?.first_seen ?? now.toISOString();
-  const boots = (existing?.boots ?? 0) + 1;
+  const boots = advance ? (existing?.boots ?? 0) + 1 : (existing?.boots ?? 0);
 
-  db.prepare(
-    `INSERT INTO storage_stamp (id, first_seen, boots) VALUES (1, ?, ?)
-     ON CONFLICT(id) DO UPDATE SET boots = excluded.boots`,
-  ).run(firstSeenAt, boots);
+  if (advance) {
+    db.prepare(
+      `INSERT INTO storage_stamp (id, first_seen, boots) VALUES (1, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET boots = excluded.boots`,
+    ).run(firstSeenAt, boots);
+  }
 
   const rows = {
     customers: count(db, 'customers'),

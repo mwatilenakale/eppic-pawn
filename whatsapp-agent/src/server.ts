@@ -17,19 +17,19 @@ import { createValuator } from './valuator/index.ts';
 import { ContractError } from './store/index.ts';
 import { BUSINESS, ContractService, contractErrorPage, signedPage, signingPage } from './contract/index.ts';
 import { CustomerDirectory } from './customers/directory.ts';
-import { chooseCategoryPage, collectionPage, landingPage, outcomePage, questionsPage, shopPage, signUpPage, visitPage } from './web/pages.ts';
+import { chooseCategoryPage, collectionPage, landingPage, outcomePage, questionsPage, shopPage, signUpPage, visitPage, whatsappHandoffPage } from './web/pages.ts';
 import { Sales } from './book/sale.ts';
 import { formatAmount } from './money.ts';
 import { sameOrigin } from './web/origin.ts';
 import { dataDeletionPage, privacyPage, termsPage } from './web/legal.ts';
 import { log, logError, logStartupConfiguration, redactPhone, describeSecret } from './log.ts';
 import { describeWebhookFields } from './webhook-fields.ts';
-import { diagnosticsPage, diagnosticsRequest, runChecks } from './web/diagnostics.ts';
+import { diagnosticsKey, diagnosticsPage, diagnosticsRequest, runChecks } from './web/diagnostics.ts';
 import { checkStorage, looksLikeMountedDisk } from './storage-health.ts';
 import { dashboardPage } from './web/dashboard.ts';
 import { DashboardQuery } from './dashboard/index.ts';
 import { can } from './staff/access.ts';
-import { evaluatePrecheck, type PrecheckQuote } from './web/precheck.ts';
+import { evaluatePrecheck, type PrecheckQuote, whatsappLink } from './web/precheck.ts';
 import { PriceMemory } from './valuator/memory.ts';
 import { QuoteService, missingPhoneDetails } from './valuator/quotes.ts';
 import { applicationRequest, beginWebsiteApplication, websiteNonce, websiteCookie, validWebsiteCsrf } from './web/applications.ts';
@@ -412,6 +412,21 @@ async function handleRequest(
       return respondHtml(response, 200, signUpPage(itemLabel, precheckId, option, amountCents, rules.playbook.whatsapp, problem).replace('name="step" value="details">', `name="step" value="details"><input type="hidden" name="csrf" value="${form.get('csrf')}">`));
     }
 
+    // Without an email sender the private application cannot exist, and a
+    // 503 at this point throws away a customer who has already chosen a
+    // figure and given their number. Hand off to WhatsApp instead, which is
+    // how the shop worked before the website and is still where every
+    // decision is made. No documents, no private page, and the email is not
+    // stored: it was collected for a verification that will not happen.
+    if (!mailer) {
+      store.claimPrecheck(precheckId, { option, amountCents, name, phone });
+      const text = `Hello, I am ${name.trim()}. I would like to ${option === 'pawn' ? 'pawn' : 'sell'} my ${itemLabel} — the website estimated about ${formatAmount(amountCents)}.`;
+      log('application.whatsapp_handoff', { option, reason: 'no email sender configured' });
+      return respondHtml(response, 200, whatsappHandoffPage(
+        name, option, amountCents, whatsappLink(rules.playbook.whatsapp, text),
+        rules.playbook.whatsapp, rules.playbook.ownerLabel));
+    }
+
     await beginWebsiteApplication(store, response, { precheckId, option, amountCents, name, phone, email }, config.publicBaseUrl, mailer);
     return;
   }
@@ -637,6 +652,26 @@ if (import.meta.filename === process.argv[1]) {
     } catch (error) {
       logError('storage.check_failed', error);
     }
+
+    // Run the whole diagnosis at boot and print it, rather than waiting to
+    // be asked. "The agent stopped replying" took days to trace because the
+    // one question that answers it — is the access token still valid? —
+    // could only be asked from a shell nobody was at. Now the service asks
+    // it of itself every time it starts, and the answer is in the log above
+    // whatever happens next.
+    void (async () => {
+      try {
+        const checks = await runChecks(active, liveStore, getRules());
+        for (const check of checks) {
+          log('check', { name: check.name, state: check.state, detail: check.detail });
+          if (check.fix) console.log(`  → ${check.fix}`);
+        }
+        const key = diagnosticsKey();
+        if (key) console.log(`\n  Diagnostics: ${active.publicBaseUrl}/diagnostics/${key}\n`);
+      } catch (error) {
+        logError('startup.checks_failed', error);
+      }
+    })();
   });
 }
 

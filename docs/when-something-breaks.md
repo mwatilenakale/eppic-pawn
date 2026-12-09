@@ -11,14 +11,23 @@ anyone guessing.
 https://www.eppicpawnshop.com/diagnostics/<your key>
 ```
 
-It does not exist until you turn it on. In Render → Environment, add:
+**Nothing to set up.** The key is derived from a secret the deployment
+already has, so the page is there the moment the service starts and the URL
+never changes. The service prints the full link in its own startup log:
 
-| Variable | Value |
-|---|---|
-| `EPPIC_DIAGNOSTICS_KEY` | any random string of 16+ letters and digits that you choose |
+```
+Diagnostics: https://www.eppicpawnshop.com/diagnostics/<key>
+```
 
-Without that variable the path is a 404, exactly like a URL that was never a
-route. With it, the page checks — live, each time it loads — whether the
+Render → the service → Logs, at the top of the most recent start. Save the
+link. Anyone without it gets a 404, exactly like a URL that was never a
+route, and the key cannot be turned back into the secret it came from.
+
+**You may not even need the page.** Every check also runs at startup and is
+printed in that same log, each with what to do about it — so the answer to
+"why has the agent gone quiet" is usually visible without opening anything.
+
+The page checks — live, each time it loads — whether the
 WhatsApp token still works, whether the database is being kept, whether the
 valuation model is reachable and within budget, and whether application email
 is configured. It shows no secrets and no customer details.
@@ -101,10 +110,17 @@ Read **Valuation model** on the diagnostics page.
 
 ## "A customer cannot continue after choosing pawn or sell"
 
-They get a 503 saying email verification is not configured. Set
-`RESEND_API_KEY` and `APPLICATION_EMAIL_FROM` in Render, with the sender
-verified on a domain the business owns. Estimates work without it; private
-applications do not.
+They should never be stuck. Without an email sender configured, the site
+takes their name and number, records the enquiry, and hands them to WhatsApp
+— which is how the shop worked before the website existed. Their email is
+not stored, because the verification it was for is not going to happen.
+
+What is unavailable until `RESEND_API_KEY` and `APPLICATION_EMAIL_FROM` are
+set is the *private application*: the page where a customer uploads documents
+and follows their own progress. The enquiry still reaches the shop either way.
+
+If a customer reports an actual error here, check **Application email** on
+the diagnostics page.
 
 ---
 

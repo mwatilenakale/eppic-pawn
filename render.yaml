@@ -1,0 +1,82 @@
+# Render Blueprint for the Eppic Pawn Shop agent.
+#
+# The one thing this file exists for is the disk. Everything written by the
+# service — the SQLite database and the encrypted ID photos — goes to
+# /var/lib/eppic, and a container's own filesystem does not survive a restart.
+# Without a disk mounted there, every deploy starts with an empty database:
+# estimates vanish between one page and the next, staff links stop working,
+# and nothing says why. That is not hypothetical; it is what was happening.
+#
+# IMPORTANT, and the reason this file alone may not be enough: a Blueprint
+# configures services that Render creates *from* a Blueprint. The existing
+# `eppic-pawn` service was created by hand in the dashboard, so Render will
+# not retro-fit this to it. For that service the disk has to be added once in
+# the dashboard — service → Disks → Add disk, mount path /var/lib/eppic.
+# After that this file keeps the setting recorded in the repository instead of
+# living only in somebody's browser.
+#
+# Secrets are deliberately absent. Every one of them is marked `sync: false`,
+# which tells Render to ask rather than read a value from here. Nothing in
+# this file is a secret and nothing in it should ever become one.
+
+services:
+  - type: web
+    name: eppic-pawn
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: starter
+    region: frankfurt
+    branch: main
+    healthCheckPath: /health
+
+    # The whole point of the file.
+    disk:
+      name: eppic-data
+      mountPath: /var/lib/eppic
+      sizeGB: 1
+
+    envVars:
+      # Paths. These match the Dockerfile and must stay inside the mount above.
+      - key: EPPIC_DB_PATH
+        value: /var/lib/eppic/eppic.db
+      - key: EPPIC_MEDIA_DIR
+        value: /var/lib/eppic/media
+
+      # The address customers actually use. Emailed application links are
+      # built from this, so it must be the real domain and not the
+      # onrender.com one.
+      - key: PUBLIC_BASE_URL
+        value: https://www.eppicpawnshop.com
+
+      - key: MESSAGING_PROVIDER
+        value: meta
+
+      # Secrets. `sync: false` means Render prompts for these and never
+      # reads them from the repository.
+      #
+      # EPPIC_MEDIA_KEY decrypts the identity photos already stored. If it is
+      # ever changed or regenerated, those become unreadable permanently.
+      - key: EPPIC_MEDIA_KEY
+        sync: false
+      - key: WHATSAPP_TOKEN
+        sync: false
+      - key: WHATSAPP_PHONE_NUMBER_ID
+        sync: false
+      - key: WHATSAPP_APP_SECRET
+        sync: false
+      - key: WHATSAPP_VERIFY_TOKEN
+        sync: false
+      - key: OWNER_PHONE
+        sync: false
+      - key: OWNER_NAME
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+
+      # Optional. Without these the private application flow is unavailable
+      # and the website hands the customer to WhatsApp instead, which is how
+      # the shop worked before the website existed.
+      - key: RESEND_API_KEY
+        sync: false
+      - key: APPLICATION_EMAIL_FROM
+        sync: false

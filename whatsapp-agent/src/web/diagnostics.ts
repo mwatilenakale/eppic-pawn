@@ -24,7 +24,7 @@
  * it cannot be checked any other way.
  */
 
-import { timingSafeEqual } from 'node:crypto';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { Config } from '../config.ts';
 import type { Store } from '../store/index.ts';
 import type { Rules } from '../playbook/index.ts';
@@ -57,9 +57,30 @@ function sameKey(given: string, expected: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
+/**
+ * The key, which the operator does not have to invent.
+ *
+ * This asked for an EPPIC_DIAGNOSTICS_KEY to be set by hand, and that was a
+ * poor trade: the page exists to shorten an outage, and it was gated behind
+ * a task the person only does *during* one. So it now derives a key from a
+ * secret the deployment already has, which means the page is there the
+ * moment the service boots and the URL never changes.
+ *
+ * The derivation is one-way, so the URL cannot be turned back into the app
+ * secret, and the key changes if that secret is ever rotated. An explicit
+ * EPPIC_DIAGNOSTICS_KEY still wins where somebody wants to choose it.
+ *
+ * The URL is printed in the startup log and nowhere else. It is not linked
+ * from any page, is not in the sitemap, and the page itself is noindex.
+ */
 export function diagnosticsKey(env: NodeJS.ProcessEnv = process.env): string | null {
-  const key = env['EPPIC_DIAGNOSTICS_KEY']?.trim();
-  return key && key.length >= 16 ? key : null;
+  const explicit = env['EPPIC_DIAGNOSTICS_KEY']?.trim();
+  if (explicit && explicit.length >= 16) return explicit;
+
+  // Derived from whichever secret this deployment has. Nothing to configure.
+  const seed = env['WHATSAPP_APP_SECRET'] || env['EPPIC_MEDIA_KEY'] || env['WHATSAPP_TOKEN'];
+  if (!seed) return null;
+  return createHmac('sha256', seed).update('eppic-diagnostics-v1').digest('hex').slice(0, 32);
 }
 
 /** `/diagnostics/<key>`, or null when the path is not that. */
@@ -79,7 +100,7 @@ export async function runChecks(
   const checks: Check[] = [];
 
   // --- is anything being kept? -------------------------------------------
-  const storage = checkStorage(store.db, config.dbPath);
+  const storage = checkStorage(store.db, config.dbPath, { count: false });
   const mounted = looksLikeMountedDisk(config.dbPath);
   checks.push({
     name: 'Storage',
@@ -120,13 +141,13 @@ export async function runChecks(
   // --- can it email an application link? ---------------------------------
   checks.push({
     name: 'Application email',
-    state: config.verificationEmail ? 'ok' : 'bad',
+    state: config.verificationEmail ? 'ok' : 'unknown',
     detail: config.verificationEmail
       ? `sending as ${config.verificationEmail.from}`
-      : 'not configured — a customer who chooses pawn or sell gets a 503 after entering their details',
+      : 'not configured — customers are handed to WhatsApp instead of a private application. Nothing is broken; uploads and the private page are simply unavailable.',
     fix: config.verificationEmail
       ? undefined
-      : 'Set RESEND_API_KEY and APPLICATION_EMAIL_FROM in Render, with the sender verified on a domain the business owns.',
+      : 'To turn on private applications with document uploads, set RESEND_API_KEY and APPLICATION_EMAIL_FROM in Render, with the sender verified on a domain the business owns.',
   });
 
   return checks;

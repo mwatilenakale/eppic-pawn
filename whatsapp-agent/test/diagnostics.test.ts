@@ -92,6 +92,19 @@ describe('the storage stamp', () => {
   });
 });
 
+  test('looking at the diagnostics page does not count as a restart', () => {
+    // The boot counter is the whole signal. If loading the page advanced it,
+    // checking whether the disk is persistent would make it look persistent.
+    const path = join(mkdtempSync(join(tmpdir(), 'eppic-noadvance-')), 'eppic.db');
+    const db = new DatabaseSync(path);
+    checkStorage(db, path);
+    for (let look = 0; look < 5; look += 1) {
+      assert.equal(checkStorage(db, path, { count: false }).boots, 1, 'reading must not advance the counter');
+    }
+    assert.equal(checkStorage(db, path).boots, 2, 'a real boot still counts');
+    db.close();
+  });
+
 describe('the diagnostics route', () => {
   test('does not exist unless a key is configured', () => {
     assert.equal(diagnosticsKey({}), null);
@@ -190,14 +203,70 @@ describe('what the diagnostics page may show', () => {
   test('missing email configuration is named, with what it costs', async () => {
     const checks = await runChecks(config, store, rules, metaOk);
     const email = checks.find((c) => c.name === 'Application email')!;
-    assert.equal(email.state, 'bad');
-    assert.match(email.detail, /503/);
+    // Not a fault: without it the customer is handed to WhatsApp, which is
+    // how the shop worked before the website existed.
+    assert.equal(email.state, 'unknown');
+    assert.match(email.detail, /handed to WhatsApp/);
     assert.match(email.fix!, /RESEND_API_KEY/);
   });
 
   test('the page says how many things are wrong, in the heading', async () => {
-    const html = diagnosticsPage(await runChecks(config, store, rules, metaOk), new Date());
-    assert.match(html, /<h1>\d+ things? need attention<\/h1>/);
-    assert.match(html, /noindex/, 'diagnostics must not be indexed');
+    // With everything healthy the heading says so; with faults it counts
+    // them. Both are correct — what must never happen is a page that says
+    // nothing either way.
+    const healthy = diagnosticsPage(await runChecks(config, store, rules, metaOk), new Date());
+    assert.match(healthy, /<h1>(Everything checks out|\d+ things? need attention)<\/h1>/);
+    assert.match(healthy, /noindex/, 'diagnostics must not be indexed');
+
+    const broken: typeof globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ error: { message: 'Session has expired' } }), { status: 401 })) as typeof globalThis.fetch;
+    assert.match(
+      diagnosticsPage(await runChecks(config, store, rules, broken), new Date()),
+      /<h1>\d+ things? need attention<\/h1>/,
+      'a dead token must be counted on the heading',
+    );
+  });
+});
+
+describe('the diagnostics key needs no setup', () => {
+  test('is derived from a secret the deployment already has', () => {
+    const key = diagnosticsKey({ WHATSAPP_APP_SECRET: 'a'.repeat(32) });
+    assert.ok(key, 'a deployment with an app secret should have a diagnostics URL');
+    assert.match(key!, /^[a-f0-9]{32}$/);
+  });
+
+  test('the same deployment always gets the same URL', () => {
+    const env = { WHATSAPP_APP_SECRET: 'a'.repeat(32) };
+    assert.equal(diagnosticsKey(env), diagnosticsKey(env));
+  });
+
+  test('a different deployment gets a different one', () => {
+    assert.notEqual(
+      diagnosticsKey({ WHATSAPP_APP_SECRET: 'a'.repeat(32) }),
+      diagnosticsKey({ WHATSAPP_APP_SECRET: 'b'.repeat(32) }),
+    );
+  });
+
+  test('the URL cannot be turned back into the secret', () => {
+    const secret = 'a'.repeat(32);
+    const key = diagnosticsKey({ WHATSAPP_APP_SECRET: secret })!;
+    assert.ok(!key.includes(secret));
+    assert.ok(!secret.includes(key));
+  });
+
+  test('an explicit key still wins', () => {
+    const chosen = 'z'.repeat(40);
+    assert.equal(diagnosticsKey({ EPPIC_DIAGNOSTICS_KEY: chosen, WHATSAPP_APP_SECRET: 'a'.repeat(32) }), chosen);
+  });
+
+  test('a deployment with no secrets at all has no diagnostics page', () => {
+    assert.equal(diagnosticsKey({}), null);
+  });
+
+  test('the derived key opens the route and nothing else does', () => {
+    const env = { WHATSAPP_APP_SECRET: 'a'.repeat(32) };
+    const key = diagnosticsKey(env)!;
+    assert.equal(diagnosticsRequest(`/diagnostics/${key}`, env), true);
+    assert.equal(diagnosticsRequest(`/diagnostics/${'0'.repeat(32)}`, env), false);
   });
 });
