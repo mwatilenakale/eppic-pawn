@@ -1,0 +1,176 @@
+/**
+ * The diagnostics page and the storage stamp.
+ *
+ * Both exist because of a real failure: the site stopped remembering an
+ * estimate, the agent went quiet, and from the outside neither said why.
+ * These assert the two things that must stay true of the answer — that it
+ * tells the truth about whether data survives a restart, and that it never
+ * leaks a secret or a customer while doing so.
+ */
+
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { Store, generateMediaKey } from '../src/store/index.ts';
+import { loadRules } from '../src/playbook/index.ts';
+import { checkStorage } from '../src/storage-health.ts';
+import { diagnosticsKey, diagnosticsRequest, runChecks, diagnosticsPage } from '../src/web/diagnostics.ts';
+
+const rules = loadRules();
+const directory = mkdtempSync(join(tmpdir(), 'eppic-diag-'));
+
+const TOKEN = 'T'.repeat(40);
+const SECRET = 'S'.repeat(32);
+
+const config = {
+  port: 0,
+  whatsapp: { token: TOKEN, phoneNumberId: '123456', appSecret: SECRET, verifyToken: 'V'.repeat(24) },
+  ownerPhone: '+264811110000',
+  ownerName: 'Owner',
+  publicBaseUrl: 'https://example.test',
+  dbPath: join(directory, 'eppic.db'),
+  mediaDirectory: directory,
+  mediaKey: Buffer.from(generateMediaKey(), 'hex'),
+  anthropicApiKey: null,
+  openaiApiKey: 'sk-test-' + 'x'.repeat(24),
+  valuatorProvider: null,
+};
+
+describe('the storage stamp', () => {
+  test('a brand new empty database is reported as a first boot, not a fault', () => {
+    const db = new DatabaseSync(':memory:');
+    const health = checkStorage(db, '/var/lib/eppic/eppic.db');
+    assert.equal(health.brandNew, true);
+    assert.equal(health.boots, 1);
+    assert.equal(health.verdict, 'first-boot');
+    assert.match(health.explanation, /not persistent/);
+    db.close();
+  });
+
+  test('the boot counter is what proves a disk is persistent', () => {
+    const path = join(mkdtempSync(join(tmpdir(), 'eppic-boots-')), 'eppic.db');
+    for (const expected of [1, 2, 3]) {
+      const db = new DatabaseSync(path);
+      const health = checkStorage(db, path);
+      assert.equal(health.boots, expected, `boot ${expected} was counted as ${health.boots}`);
+      db.close();
+    }
+    // The fourth open sees the three before it: that is the whole signal.
+    const db = new DatabaseSync(path);
+    const health = checkStorage(db, path);
+    assert.equal(health.brandNew, false);
+    assert.equal(health.verdict, 'persistent');
+    assert.match(health.explanation, /survived 3 earlier restarts/);
+    db.close();
+  });
+
+  test('an ephemeral disk looks exactly like a first boot, every time', () => {
+    // What production was doing: a new file on each start. The stamp cannot
+    // see the past, so each boot reports 1 — and a service that has been
+    // deployed a dozen times still saying 1 is the tell.
+    for (let restart = 0; restart < 3; restart += 1) {
+      const db = new DatabaseSync(join(mkdtempSync(join(tmpdir(), 'eppic-wipe-')), 'eppic.db'));
+      assert.equal(checkStorage(db, 'x').boots, 1, 'a wiped disk can never count past one');
+      db.close();
+    }
+  });
+
+  test('records without a stamp are not called a wipe', () => {
+    // The first deploy that carries this code meets a database full of real
+    // records and no stamp. Reporting that as data loss would be a false
+    // alarm on the one day it is guaranteed to happen.
+    const store = new Store(':memory:', { mediaDirectory: directory, mediaKey: config.mediaKey });
+    store.recordPrecheck({ categorySlug: 'phones', variant: null, description: 'iPhone', answers: [], status: 'ready' });
+    const health = checkStorage(store.db, 'x');
+    assert.equal(health.brandNew, true);
+    assert.equal(health.verdict, 'persistent');
+    assert.match(health.explanation, /survived at least one restart/);
+    store.close();
+  });
+});
+
+describe('the diagnostics route', () => {
+  test('does not exist unless a key is configured', () => {
+    assert.equal(diagnosticsKey({}), null);
+    assert.equal(diagnosticsRequest('/diagnostics/anything', {}), false);
+  });
+
+  test('refuses a key that is too short to be worth having', () => {
+    assert.equal(diagnosticsKey({ EPPIC_DIAGNOSTICS_KEY: 'short' }), null);
+  });
+
+  test('matches only the exact key', () => {
+    const env = { EPPIC_DIAGNOSTICS_KEY: 'k'.repeat(32) };
+    assert.equal(diagnosticsRequest(`/diagnostics/${'k'.repeat(32)}`, env), true);
+    assert.equal(diagnosticsRequest(`/diagnostics/${'k'.repeat(31)}x`, env), false);
+    assert.equal(diagnosticsRequest(`/diagnostics/${'k'.repeat(31)}`, env), false);
+    assert.equal(diagnosticsRequest('/diagnostics/', env), false);
+    assert.equal(diagnosticsRequest('/diagnostics', env), false);
+  });
+});
+
+describe('what the diagnostics page may show', () => {
+  const store = new Store(':memory:', { mediaDirectory: directory, mediaKey: config.mediaKey });
+
+  // Meta is never really called in a test. These answers stand in for a
+  // healthy app so the page can be rendered and inspected.
+  const metaOk: typeof globalThis.fetch = (async (url: string | URL) => {
+    const href = String(url);
+    if (href.includes('debug_token')) {
+      return new Response(JSON.stringify({ data: { is_valid: true, expires_at: 0 } }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ display_phone_number: '+264 81 000 0000', verified_name: 'Eppic', quality_rating: 'GREEN' }), { status: 200 });
+  }) as typeof globalThis.fetch;
+
+  test('never prints a token, an app secret or a verify token', async () => {
+    const checks = await runChecks(config, store, rules, metaOk);
+    const html = diagnosticsPage(checks, new Date());
+    for (const [what, secret] of [['token', TOKEN], ['app secret', SECRET], ['verify token', 'V'.repeat(24)], ['model key', config.openaiApiKey!]] as const) {
+      assert.ok(!html.includes(secret), `the ${what} appears on the page`);
+    }
+    // It does say whether each is set, which is the useful half.
+    assert.match(html, /app secret/i);
+  });
+
+  test('an expired token is reported as the reason the agent went quiet', async () => {
+    const expired: typeof globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ error: { message: 'Error validating access token: Session has expired', code: 190 } }), { status: 401 })
+    ) as typeof globalThis.fetch;
+
+    const checks = await runChecks(config, store, rules, expired);
+    const token = checks.find((c) => c.name === 'WhatsApp access token')!;
+    assert.equal(token.state, 'bad');
+    assert.match(token.detail, /Session has expired/);
+    assert.match(token.fix!, /System User token/);
+    assert.match(token.fix!, /24 hours/);
+  });
+
+  test('a token about to expire is flagged before it goes quiet', async () => {
+    const soon: typeof globalThis.fetch = (async (url: string | URL) =>
+      String(url).includes('debug_token')
+        ? new Response(JSON.stringify({ data: { is_valid: true, expires_at: Math.floor((Date.now() + 2 * 86_400_000) / 1000) } }), { status: 200 })
+        : new Response(JSON.stringify({ display_phone_number: 'x', verified_name: 'y' }), { status: 200 })
+    ) as typeof globalThis.fetch;
+
+    const token = (await runChecks(config, store, rules, soon)).find((c) => c.name === 'WhatsApp access token')!;
+    assert.equal(token.state, 'bad', 'two days left should not read as healthy');
+    assert.match(token.detail, /expires/);
+  });
+
+  test('missing email configuration is named, with what it costs', async () => {
+    const checks = await runChecks(config, store, rules, metaOk);
+    const email = checks.find((c) => c.name === 'Application email')!;
+    assert.equal(email.state, 'bad');
+    assert.match(email.detail, /503/);
+    assert.match(email.fix!, /RESEND_API_KEY/);
+  });
+
+  test('the page says how many things are wrong, in the heading', async () => {
+    const html = diagnosticsPage(await runChecks(config, store, rules, metaOk), new Date());
+    assert.match(html, /<h1>\d+ things? need attention<\/h1>/);
+    assert.match(html, /noindex/, 'diagnostics must not be indexed');
+  });
+});

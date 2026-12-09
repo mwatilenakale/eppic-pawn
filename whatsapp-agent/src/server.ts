@@ -19,9 +19,12 @@ import { BUSINESS, ContractService, contractErrorPage, signedPage, signingPage }
 import { CustomerDirectory } from './customers/directory.ts';
 import { chooseCategoryPage, collectionPage, landingPage, outcomePage, questionsPage, shopPage, signUpPage, visitPage } from './web/pages.ts';
 import { Sales } from './book/sale.ts';
+import { formatAmount } from './money.ts';
 import { dataDeletionPage, privacyPage, termsPage } from './web/legal.ts';
 import { log, logError, logStartupConfiguration, redactPhone, describeSecret } from './log.ts';
 import { describeWebhookFields } from './webhook-fields.ts';
+import { diagnosticsPage, diagnosticsRequest, runChecks } from './web/diagnostics.ts';
+import { checkStorage, looksLikeMountedDisk } from './storage-health.ts';
 import { dashboardPage } from './web/dashboard.ts';
 import { DashboardQuery } from './dashboard/index.ts';
 import { can } from './staff/access.ts';
@@ -32,6 +35,8 @@ import { applicationRequest, beginWebsiteApplication, websiteNonce, websiteCooki
 import { verificationMailer, type VerificationMailer } from './web/email.ts';
 import { inspectionRequest } from './inspection/http.ts';
 import { TwilioTransport, verifiedTwilioForm, dispatchTwilio } from './whatsapp/twilio.ts';
+
+const STARTED_AT = new Date();
 
 export interface BuiltServer {
   server: Server;
@@ -149,6 +154,14 @@ async function handleRequest(
     // send that fails is logged by the router's own error path.
     void router.inspectionSubmitted(jobId);
   })) return;
+
+  // One link that says what is wrong, for an operator holding a phone rather
+  // than a shell. Answers 404 unless EPPIC_DIAGNOSTICS_KEY is set and the
+  // path carries it, so it does not exist unless it was turned on.
+  if (request.method === 'GET' && diagnosticsRequest(url.pathname)) {
+    const checks = await runChecks(config, store, rules);
+    return respondHtml(response, 200, diagnosticsPage(checks, STARTED_AT));
+  }
 
   if (request.method === 'GET' && url.pathname === '/health') {
     return respond(response, 200, 'ok');
@@ -348,7 +361,15 @@ async function handleRequest(
     const precheck = store.precheck(precheckId);
     // An unknown id is a stale tab or a hand-made request, not an error worth
     // explaining. Back to the start, where a real estimate can be made.
-    if (!precheck) return respondHtml(response, 404, chooseCategoryPage(rules, 'That estimate has expired. Here are the five we price.'));
+    if (!precheck) {
+      // Logged, because one of these is a customer returning to a stale tab
+      // and a stream of them is the database being emptied underneath the
+      // site. Told apart only by how often it happens, so it has to be
+      // counted somewhere. No id is logged: it identifies one visitor's
+      // session.
+      log('precheck.missing', { reason: 'no stored estimate for the id submitted' });
+      return respondHtml(response, 404, chooseCategoryPage(rules, 'That estimate has expired. Here are the five we price.'));
+    }
 
     const category = rules.category(precheck.category_slug);
     const itemLabel = precheck.description.trim() || (category?.label ?? 'item').replace(/\s*\(.*\)$/, '');
@@ -361,7 +382,12 @@ async function handleRequest(
     // Enforce the existing floor for priced items. An unpriced application
     // remains a manual-review enquiry, never a zero-rand offer.
     if (precheck.quote_loan_cents !== null && (precheck.quote_loan_cents <= 0 || precheck.quote_loan_cents < rules.playbook.loanSizing.minimumLoanCents)) {
-      return respondHtml(response, 404, chooseCategoryPage(rules, 'That estimate has expired. Here are the five we price.'));
+      // Not "expired" — the estimate is fine, the item is simply under the
+      // playbook's floor. Telling somebody their estimate expired when the
+      // real answer is "too small for us" sends them round the loop again to
+      // be refused in the same place.
+      return respondHtml(response, 404, chooseCategoryPage(rules,
+        `We do not take on loans under ${formatAmount(rules.playbook.loanSizing.minimumLoanCents)} — a small loan is the same work as a big one. If you have something worth more, we would gladly look at it.`));
     }
 
     if (form.get('step') !== 'details') {
@@ -575,7 +601,7 @@ function respond(response: ServerResponse, status: number, body: string): void {
 /** `npm start` */
 if (import.meta.filename === process.argv[1]) {
   const config = loadConfig();
-  const { server, config: active, shutdown } = buildServer(config);
+  const { server, config: active, shutdown, store: liveStore } = buildServer(config);
   let stopping = false;
   const stop = (): void => {
     if (stopping) return;
@@ -593,6 +619,23 @@ if (import.meta.filename === process.argv[1]) {
     // customer's.
     console.log(`Owner: ${active.ownerName} ${redactPhone(active.ownerPhone)}`);
     logStartupConfiguration(active);
+
+    // Whether anything written last time is still here. One line, every
+    // boot, because an empty database and a brand new one are identical
+    // from the inside and the difference is the whole business.
+    try {
+      const storage = checkStorage(liveStore.db, active.dbPath);
+      log('storage.check', {
+        path: active.dbPath,
+        firstSeen: storage.firstSeenAt,
+        boots: storage.boots,
+        separateDisk: looksLikeMountedDisk(active.dbPath),
+        ...storage.rows,
+      });
+      if (storage.verdict === 'first-boot') console.log(`  ${storage.explanation}`);
+    } catch (error) {
+      logError('storage.check_failed', error);
+    }
   });
 }
 

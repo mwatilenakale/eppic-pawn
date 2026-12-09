@@ -21,12 +21,33 @@ That is the failure this structure prevents.
 
 | Branch | What it is |
 |---|---|
-| `main` | **Production.** What the hosting deploys. Every commit on it has passed the full suite. |
+| `main` | **Production.** Every commit on it has passed the full suite. |
 | `claude/<topic>` | Claude's working branches. |
 | `codex/<topic>` | Codex's working branches. |
 | `backup/main-<date>` | A snapshot of `main` taken before a significant merge. Never deleted, never built on. |
 
 Nobody commits directly to `main`.
+
+### Which branch Render actually deploys — read this before assuming
+
+> **Render service `eppic-pawn` (`srv-dc9nd73rjlhs73fjuvbg`) deploys from
+> `claude/pawnshop-system-iterative-nq35b0`, not from `main`.**
+
+This file said "`main` is what the hosting deploys" for three days while it
+was not true, and that cost three days. On 5 December the service was pointed
+at the working branch because `main` had no Dockerfile at the time; Codex
+recorded it in `docs/claude-message-2026-12-05.md` and nobody read it. A merge
+to `main` on 6 December therefore changed nothing a customer could see, and
+the obvious conclusion — "the deploy is broken" — was wrong. The deploy was
+fine. It was deploying something else.
+
+`main` has a Dockerfile now, so the original reason is gone. Until the service
+is pointed back at `main` in Render, **a release means fast-forwarding both**,
+and anything that is only on `main` is not live.
+
+Check, do not assume. The deployed build identifies itself:
+`/diagnostics/<key>` names it, and the landing page's `--accent-gold` token
+changes with the design.
 
 ---
 

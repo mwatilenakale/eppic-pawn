@@ -1,0 +1,262 @@
+/**
+ * One page that says what is actually wrong.
+ *
+ * Three days were spent guessing at why the site stopped remembering an
+ * estimate and why the agent stopped replying, because the only evidence was
+ * in a log nobody was reading from a phone. Everything `npm run doctor`
+ * checks is checked here too, reachable from a browser, so the next time
+ * something breaks the answer is a link rather than a shell session.
+ *
+ * What it must never do:
+ *
+ * - **Show a secret.** Tokens, the app secret, the media key and the verify
+ *   token are reported as present or absent and by length, never by value.
+ *   `describeSecret` does that and is used for all of them.
+ * - **Show customer data.** Counts only. No names, no numbers, no messages.
+ * - **Exist by default.** The route answers 404 unless EPPIC_DIAGNOSTICS_KEY
+ *   is set, and 404 again unless the path carries it. An operator who has
+ *   not deliberately turned this on cannot have it turned on for them, and
+ *   somebody guessing gets the same answer as for any URL that was never a
+ *   route.
+ *
+ * It makes live calls to Meta to check the access token, because a token that
+ * expired overnight is the single most common reason the agent goes quiet and
+ * it cannot be checked any other way.
+ */
+
+import { timingSafeEqual } from 'node:crypto';
+import type { Config } from '../config.ts';
+import type { Store } from '../store/index.ts';
+import type { Rules } from '../playbook/index.ts';
+import { describeSecret } from '../log.ts';
+import { checkStorage, looksLikeMountedDisk } from '../storage-health.ts';
+import { Budget } from '../ai/budget.ts';
+import { escapeHtml } from '../html.ts';
+import { THEME } from './theme.ts';
+
+const GRAPH = 'https://graph.facebook.com/v21.0';
+
+export interface Check {
+  name: string;
+  state: 'ok' | 'bad' | 'unknown';
+  detail: string;
+  /** What to do about it, when it is not ok. */
+  fix?: string;
+}
+
+/**
+ * Constant-time comparison, same as the webhook's verify token.
+ *
+ * A diagnostics key is not a password, but comparing it with `===` leaks its
+ * length and prefix to anyone willing to time the responses, and there is no
+ * reason to accept that when the fix is three lines.
+ */
+function sameKey(given: string, expected: string): boolean {
+  const a = Buffer.from(given);
+  const b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+export function diagnosticsKey(env: NodeJS.ProcessEnv = process.env): string | null {
+  const key = env['EPPIC_DIAGNOSTICS_KEY']?.trim();
+  return key && key.length >= 16 ? key : null;
+}
+
+/** `/diagnostics/<key>`, or null when the path is not that. */
+export function diagnosticsRequest(pathname: string, env: NodeJS.ProcessEnv = process.env): boolean {
+  const key = diagnosticsKey(env);
+  if (!key) return false;
+  const match = /^\/diagnostics\/([A-Za-z0-9_-]{16,128})\/?$/.exec(pathname);
+  return Boolean(match && sameKey(match[1]!, key));
+}
+
+export async function runChecks(
+  config: Config,
+  store: Store,
+  rules: Rules,
+  fetchImpl: typeof globalThis.fetch = fetch,
+): Promise<Check[]> {
+  const checks: Check[] = [];
+
+  // --- is anything being kept? -------------------------------------------
+  const storage = checkStorage(store.db, config.dbPath);
+  const mounted = looksLikeMountedDisk(config.dbPath);
+  checks.push({
+    name: 'Storage',
+    state: storage.verdict === 'first-boot' ? 'unknown' : 'ok',
+    detail:
+      `${config.dbPath} · first seen ${storage.firstSeenAt} · ${storage.boots} boot${storage.boots === 1 ? '' : 's'} · ` +
+      `${storage.rows.customers} customers, ${storage.rows.loans} loans, ${storage.rows.prechecks} estimates, ${storage.rows.staff} staff · ` +
+      `separate disk: ${mounted === null ? 'cannot tell' : mounted ? 'yes' : 'NO — same filesystem as the container'}`,
+    fix:
+      storage.verdict === 'first-boot' || mounted === false
+        ? 'If the boot count is back to 1 after a restart, nothing is being kept. In Render: the service → Disks → add a disk mounted at the folder above, then redeploy. Do not change EPPIC_MEDIA_KEY; it decrypts what is already stored.'
+        : undefined,
+  });
+
+  // --- can the agent actually send a WhatsApp message? -------------------
+  if ((config.messagingProvider ?? 'meta') === 'meta') {
+    checks.push(await checkMetaToken(config, fetchImpl));
+    checks.push(await checkPhoneNumber(config, fetchImpl));
+  } else {
+    checks.push({ name: 'WhatsApp', state: 'unknown', detail: `provider is ${config.messagingProvider}`, });
+  }
+
+  checks.push({
+    name: 'Webhook secrets',
+    state: config.whatsapp.appSecret && config.whatsapp.verifyToken ? 'ok' : 'bad',
+    detail:
+      `callback ${config.publicBaseUrl}/webhook · app secret ${describeSecret(config.whatsapp.appSecret)} · ` +
+      `verify token ${describeSecret(config.whatsapp.verifyToken)}`,
+    fix: config.whatsapp.appSecret && config.whatsapp.verifyToken
+      ? undefined
+      : 'Set WHATSAPP_APP_SECRET and WHATSAPP_VERIFY_TOKEN in Render. A wrong app secret makes every delivery a 401 and the agent silent.',
+  });
+
+  // --- can it still price an item? ---------------------------------------
+  checks.push(aiCheck(config, store, rules));
+
+  // --- can it email an application link? ---------------------------------
+  checks.push({
+    name: 'Application email',
+    state: config.verificationEmail ? 'ok' : 'bad',
+    detail: config.verificationEmail
+      ? `sending as ${config.verificationEmail.from}`
+      : 'not configured — a customer who chooses pawn or sell gets a 503 after entering their details',
+    fix: config.verificationEmail
+      ? undefined
+      : 'Set RESEND_API_KEY and APPLICATION_EMAIL_FROM in Render, with the sender verified on a domain the business owns.',
+  });
+
+  return checks;
+}
+
+async function checkMetaToken(config: Config, fetchImpl: typeof globalThis.fetch): Promise<Check> {
+  if (!config.whatsapp.token) {
+    return { name: 'WhatsApp access token', state: 'bad', detail: 'not set',
+      fix: 'Set WHATSAPP_TOKEN in Render to a System User token.' };
+  }
+  try {
+    const response = await fetchImpl(`${GRAPH}/debug_token?input_token=${encodeURIComponent(config.whatsapp.token)}`, {
+      headers: { authorization: `Bearer ${config.whatsapp.token}` },
+      signal: AbortSignal.timeout(12_000),
+    });
+    const body = (await response.json().catch(() => null)) as
+      | { data?: { is_valid?: boolean; expires_at?: number; scopes?: string[] }; error?: { message?: string; code?: number } }
+      | null;
+
+    if (!response.ok || body?.error) {
+      return { name: 'WhatsApp access token', state: 'bad',
+        detail: `Meta refused it: ${body?.error?.message ?? `HTTP ${response.status}`}`,
+        fix: 'The token is wrong or expired. Generate a System User token in Meta Business Settings and update WHATSAPP_TOKEN. The temporary token on the API Setup page dies after 24 hours — that is the usual cause of the agent going quiet overnight.' };
+    }
+
+    const data = body?.data ?? {};
+    if (data.is_valid === false) {
+      return { name: 'WhatsApp access token', state: 'bad', detail: 'Meta reports this token is no longer valid',
+        fix: 'Generate a System User token in Meta Business Settings and update WHATSAPP_TOKEN in Render.' };
+    }
+
+    // expires_at of 0 means it does not expire.
+    const expiry = data.expires_at ? new Date(data.expires_at * 1000) : null;
+    const daysLeft = expiry ? Math.round((expiry.getTime() - Date.now()) / 86_400_000) : null;
+    const expiring = daysLeft !== null && daysLeft <= 7;
+    return {
+      name: 'WhatsApp access token',
+      state: expiring ? 'bad' : 'ok',
+      detail: `valid · ${describeSecret(config.whatsapp.token)} · ` +
+        (expiry ? `expires ${expiry.toISOString().slice(0, 10)} (${daysLeft} days)` : 'does not expire'),
+      fix: expiring ? 'This token expires within a week. Replace it with a System User token that does not expire, or the agent will go silent without warning.' : undefined,
+    };
+  } catch (error) {
+    return { name: 'WhatsApp access token', state: 'unknown',
+      detail: `could not reach Meta: ${(error as Error).message}`,
+      fix: 'If this persists, outbound network access from the host may be blocked.' };
+  }
+}
+
+async function checkPhoneNumber(config: Config, fetchImpl: typeof globalThis.fetch): Promise<Check> {
+  if (!config.whatsapp.phoneNumberId || !config.whatsapp.token) {
+    return { name: 'WhatsApp number', state: 'bad', detail: 'phone number ID not set',
+      fix: 'Set WHATSAPP_PHONE_NUMBER_ID to the ID from the API Setup page — the long number, not the phone number itself.' };
+  }
+  try {
+    const response = await fetchImpl(
+      `${GRAPH}/${encodeURIComponent(config.whatsapp.phoneNumberId)}?fields=display_phone_number,verified_name,quality_rating`,
+      { headers: { authorization: `Bearer ${config.whatsapp.token}` }, signal: AbortSignal.timeout(12_000) },
+    );
+    const body = (await response.json().catch(() => null)) as
+      | { display_phone_number?: string; verified_name?: string; quality_rating?: string; error?: { message?: string } }
+      | null;
+    if (!response.ok || body?.error) {
+      return { name: 'WhatsApp number', state: 'bad',
+        detail: `Meta refused the phone number ID: ${body?.error?.message ?? `HTTP ${response.status}`}`,
+        fix: 'The phone number ID does not belong to this app, or the token cannot see it. Check both on the API Setup page.' };
+    }
+    return { name: 'WhatsApp number', state: 'ok',
+      detail: `${body?.verified_name ?? 'unnamed'} · ${body?.display_phone_number ?? 'unknown'} · quality ${body?.quality_rating ?? 'unknown'}` };
+  } catch (error) {
+    return { name: 'WhatsApp number', state: 'unknown', detail: `could not reach Meta: ${(error as Error).message}` };
+  }
+}
+
+function aiCheck(config: Config, store: Store, rules: Rules): Check {
+  const key = config.openaiApiKey ?? config.anthropicApiKey;
+  if (!key) {
+    return { name: 'Valuation model', state: 'bad',
+      detail: 'no API key — the website shows no figures and asks the owner instead',
+      fix: 'Set OPENAI_API_KEY (or ANTHROPIC_API_KEY) in Render.' };
+  }
+  const verdict = new Budget(store, rules).check('valuation');
+  return {
+    name: 'Valuation model',
+    state: verdict.allowed ? 'ok' : 'bad',
+    detail: `${config.openaiApiKey ? 'openai' : 'anthropic'} · ${describeSecret(key)} · ${verdict.reason}`,
+    fix: verdict.allowed
+      ? undefined
+      : 'The spending guard is refusing calls, so no figures appear. The ceilings are in docs/playbook.md section 9 — raise them there, or wait for the window to pass.',
+  };
+}
+
+export function diagnosticsPage(checks: Check[], startedAt: Date): string {
+  const badges = { ok: '&check;', bad: '&times;', unknown: '?' } as const;
+  const rows = checks
+    .map(
+      (check) => `<div class="card ${check.state === 'bad' ? 'card-danger' : ''}">
+        <h2><span class="diag-badge diag-${check.state}">${badges[check.state]}</span> ${escapeHtml(check.name)}</h2>
+        <p class="muted" style="margin-top:var(--space-2);word-break:break-word">${escapeHtml(check.detail)}</p>
+        ${check.fix ? `<p style="margin-top:var(--space-3)"><strong>${escapeHtml(check.fix)}</strong></p>` : ''}
+      </div>`,
+    )
+    .join('');
+
+  const broken = checks.filter((c) => c.state === 'bad').length;
+
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Diagnostics — Eppic Pawn Shop</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="color-scheme" content="dark">
+<style>${THEME}
+.diag-badge { display:inline-flex; align-items:center; justify-content:center; width:26px; height:26px;
+  border-radius:50%; font-size:15px; font-weight:700; margin-right:var(--space-2); vertical-align:middle; }
+.diag-ok { background: var(--success); color:#fff; }
+.diag-bad { background: var(--danger); color:#fff; }
+.diag-unknown { background: var(--bg-tertiary); color: var(--text-secondary); border:1px solid var(--border-subtle); }
+</style>
+</head>
+<body><div class="container">
+  <header>
+    <span class="label">Eppic Pawn Shop</span>
+    <h1>${broken === 0 ? 'Everything checks out' : `${broken} thing${broken === 1 ? '' : 's'} need attention`}</h1>
+    <p class="lead">Checked just now. This page is live — it asks Meta about the token each time it loads.</p>
+  </header>
+  ${rows}
+  <p class="muted" style="text-align:center">Running since ${escapeHtml(startedAt.toISOString())}.
+  No customer details and no secrets are shown on this page.</p>
+</div></body>
+</html>`;
+}
