@@ -181,3 +181,73 @@ test('iPhone acceptance scenario shows only three figures, then supports Pawn an
   assert.equal(transport.sent.length,0);
   assert.equal(store.db.prepare('SELECT COUNT(*) n FROM ledger_entries').get()!.n,0);
 });
+
+/**
+ * What the private application page is allowed to say to a customer.
+ *
+ * It was rendering the playbook's checklist verbatim — "NO MDM/SCHOOL-
+ * MANAGEMENT PROFILE?", "NOT UNDER FINANCE — A HANDSET STILL ON AN ACCOUNT
+ * CAN BE SWITCHED OFF REMOTELY BY WHOEVER IS OWED THE MONEY?" — on the same
+ * screen a customer uploads their identity document on. The owner asked
+ * twice that internal screening notes not be put to customers.
+ */
+test('the application page asks customer questions, not the staff checklist', async () => {
+  const app = await application();
+  const page = await fetch(base + app.path, { headers: { cookie: app.cookie } });
+  const html = await page.text();
+
+  // Scoped to the question labels. Elsewhere on the page the owner-approved
+  // reset-safety guidance legitimately mentions Activation Lock — that is
+  // advice to the customer, not a checklist item put to them as a question.
+  const labels = [...html.matchAll(/<label class="input-label"[^>]*>([^<]*)</g)].map((m) => m[1]!);
+  assert.ok(labels.length > 0, 'the form should have labelled questions');
+
+  for (const internal of [
+    'MDM', 'school-management', 'Knox', 'Factory Reset Protection',
+    'device administrator', 'Activation Lock', 'iCloud/account',
+    'test call for speakers', 'Face ID check',
+    'switched off remotely by whoever is owed the money',
+    'evidence against them if false',
+    'Can you confirm',
+    'Reply *yes*',
+  ]) {
+    const leaked = labels.find((label) => label.includes(internal));
+    assert.ok(!leaked, `the staff wording "${internal}" is asked of the customer: "${leaked}"`);
+  }
+
+  // And it does ask the things that matter, in words a customer can answer.
+  assert.match(html, /fully paid off/i, 'the encumbrance question must still be asked');
+  assert.match(html, /accounts and passwords/i, 'the lock question must still be asked');
+});
+
+test('one customer answer satisfies every internal check behind it', async () => {
+  const app = await application();
+  const page = await fetch(base + app.path, { headers: { cookie: app.cookie } });
+  const html = await page.text();
+
+  // Answer the grouped questions the page actually shows.
+  const fields = [...html.matchAll(/<select class="input" id="([^"]+)"/g)].map((m) => m[1]!);
+  assert.ok(fields.length > 0 && fields.length <= 4, `expected a short form, got ${fields.length} questions`);
+
+  const body = new URLSearchParams({ csrf: app.csrf, intent: 'save', visit: 'shop' });
+  for (const field of fields) body.set(field, 'yes');
+  const saved = await fetch(base + app.path, {
+    method: 'POST', redirect: 'manual',
+    headers: { cookie: app.cookie, origin: 'https://example.test', 'content-type': 'application/x-www-form-urlencoded' },
+    body,
+  });
+  assert.equal(saved.status, 303);
+
+  // The stored answers are keyed by the internal check ids, so the staff
+  // worksheet and the outstanding list keep working unchanged.
+  const row = store.db.prepare('SELECT answers FROM web_applications WHERE id=?').get(app.path.split('/').pop()!) as { answers: string };
+  const answers = JSON.parse(row.answers) as Record<string, string>;
+  assert.ok(Object.keys(answers).length > fields.length,
+    'one answer should have been written against several internal checks');
+  assert.ok(Object.values(answers).every((v) => v === 'yes' || v === ''));
+
+  // And nothing the customer answered is still listed as outstanding.
+  const after = await (await fetch(base + app.path, { headers: { cookie: app.cookie } })).text();
+  assert.ok(!/fully paid off/.test(after.split('Outstanding')[1] ?? ''),
+    'an answered question must not remain outstanding');
+});

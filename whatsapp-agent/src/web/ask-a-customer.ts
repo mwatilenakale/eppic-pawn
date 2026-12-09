@@ -116,8 +116,14 @@ const TOPICS: { id: string; matches: RegExp; ask: string }[] = [
   },
   {
     id: 'accounts',
-    matches: /icloud|apple id|google account|activation lock|find my|signed out|account\/profile removed|factory reset|passwords?\/accounts?|account\/login|bios|knox|device administrator|samsung account|google\/samsung/i,
-    ask: 'Have all accounts and passwords been removed, so the item is not locked to anyone?',
+    // "Managed by your organisation", Knox Guard, a device administrator and
+    // Factory Reset Protection are all one thing to a customer: somebody
+    // else can still control or lock the device. Left out of this group,
+    // the Android checklist asked "No 'managed by your organisation'
+    // notice?" as its own question — a double negative answered yes or no,
+    // which is a question nobody can get right.
+    matches: /icloud|apple id|google account|activation lock|find my|signed out|account\/profile removed|factory reset|passwords?\/accounts?|account\/login|bios|knox|device administrator|managed by your organi[sz]ation|samsung account|google\/samsung/i,
+    ask: 'Have all accounts and passwords been removed, and is the item free of any lock or management by someone else?',
   },
   {
     id: 'stolen',

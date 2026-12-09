@@ -4,6 +4,7 @@
  */
 import { randomBytes, randomUUID, createHash, timingSafeEqual } from 'node:crypto';
 import { sameOrigin } from './origin.ts';
+import { questionsForCustomers } from './ask-a-customer.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Store } from '../store/index.ts';
 import type { Rules } from '../playbook/index.ts';
@@ -88,6 +89,67 @@ function applicationPlan(store: Store, rules: Rules, app: Application) {
   const precheck = store.precheck(app.precheck_id)!;
   return buildQuestionPlan(rules, precheck.category_slug, precheck.variant);
 }
+/**
+ * The questions a customer is actually shown.
+ *
+ * The private application was rendering the playbook's own checklist text
+ * straight onto the page a customer uploads their identity document on:
+ * "NO MDM/SCHOOL-MANAGEMENT PROFILE?", "NOT UNDER FINANCE — A HANDSET STILL
+ * ON AN ACCOUNT CAN BE SWITCHED OFF REMOTELY BY WHOEVER IS OWED THE MONEY?",
+ * sixteen of them. That is staff shorthand and internal reasoning about the
+ * customer's honesty, shown to the customer, which the owner asked twice not
+ * to do.
+ *
+ * `questionsForCustomers` already existed for this and was simply never
+ * wired in here. It collapses the checklist into the few questions worth
+ * asking — one per topic — and drops anything that cannot be put to a
+ * customer at all. Nothing is lost: everything dropped is still on the
+ * inspection worksheet, where somebody is holding the item.
+ *
+ * `covers` is what keeps the rest of the system working. One customer answer
+ * stands for several internal checks, so it is written back against each of
+ * their ids; `missing()`, the staff review screen and the worksheet go on
+ * reading the ids they always read.
+ */
+interface Asked { id: string; ask: string; kind: string; optional: boolean; covers: string[] }
+
+/**
+ * The light clean-up for questions that are already customer-readable.
+ *
+ * These are the photo requests and the description box, which read fine as
+ * they are. Two things still have to go, both artefacts of wording written
+ * for WhatsApp:
+ *
+ *   - the reply instructions, which make no sense beside a dropdown;
+ *   - the category in brackets at the end, which produced "Tell me exactly
+ *     what you have… (Phones (iPhone and Android))" on a page that already
+ *     says which category this application is for.
+ *
+ * And "tell me" becomes "tell us". On WhatsApp the agent is one voice; the
+ * website is the shop.
+ */
+function readable(ask: string): string {
+  return ask
+    .replace(/^Can you confirm:\s*/i, '')
+    .replace(/Reply \*yes\*[\s\S]*$/i, '')
+    .replace(/\s*\([^()]*(\([^()]*\))?[^()]*\)\s*$/, '')
+    .replace(/\btell me\b/gi, (m) => (m[0] === 'T' ? 'Tell us' : 'tell us'))
+    .trim();
+}
+
+function askedQuestions(plan: ReturnType<typeof buildQuestionPlan>, kinds: string[]): Asked[] {
+  const live = liveQuestions(plan, kinds).filter(q => q.kind !== 'photo');
+  const asked: Asked[] = live
+    .filter(q => q.kind !== 'confirm')
+    .map(q => ({ id: q.id, ask: readable(q.ask), kind: q.kind, optional: Boolean(q.optional), covers: [q.id] }));
+
+  const confirms = live.filter(q => q.kind === 'confirm');
+  for (const q of questionsForCustomers(confirms.map(c => ({ id: c.id, text: c.ask, mustHave: !c.optional })))) {
+    asked.push({ id: q.id, ask: q.ask, kind: 'confirm', optional: !q.mustHave, covers: q.covers });
+  }
+  return asked;
+}
+
 function missing(store: Store, rules: Rules, app: Application, uploads: Upload[]): string[] {
   const kinds = uploads.map(f => f.kind), answers = JSON.parse(app.answers) as Record<string, string>;
   const result: string[] = [];
@@ -98,11 +160,18 @@ function missing(store: Store, rules: Rules, app: Application, uploads: Upload[]
   if (!kinds.includes('ownership') && (proof.required || !kinds.includes('police-declaration'))) {
     result.push(proof.instruction || 'Proof of ownership, or the permitted police declaration fallback');
   }
-  for (const q of liveQuestions(applicationPlan(store, rules, app), kinds)) {
-    if (q.optional) continue;
-    if (q.kind === 'photo') {
-      if (q.photoKind && !kinds.includes(q.photoKind) && !['id','item','ownership','police-declaration'].includes(q.photoKind)) result.push(q.ask);
-    } else if (!answers[q.id]?.trim()) result.push(q.ask);
+  const plan = applicationPlan(store, rules, app);
+  for (const q of liveQuestions(plan, kinds)) {
+    if (q.optional || q.kind !== 'photo') continue;
+    if (q.photoKind && !kinds.includes(q.photoKind) && !['id','item','ownership','police-declaration'].includes(q.photoKind)) result.push(readable(q.ask));
+  }
+  // Only questions the customer was actually shown can be outstanding for
+  // them. A check that is deliberately not asked on the web is the
+  // inspection's job, and listing it here as something they have failed to
+  // provide is both wrong and unclearable.
+  for (const a of askedQuestions(plan, kinds)) {
+    if (a.optional) continue;
+    if (!a.covers.some(id => answers[id]?.trim())) result.push(a.ask);
   }
   return [...new Set(result)];
 }
@@ -113,11 +182,14 @@ function customerPage(store: Store, rules: Rules, app: Application, secret: stri
   const answers = JSON.parse(app.answers) as Record<string, string>;
   const csrf = digest(`csrf:${secret}`), action = `/application/${app.id}`;
   const hidden = `<input type="hidden" name="csrf" value="${csrf}">`;
-  const questions = liveQuestions(plan, uploads.map(f => f.kind)).filter(q => q.kind !== 'photo').map(q => {
-    const label = `<label class="input-label" for="${esc(q.id)}">${esc(q.ask.replace(/^Can you confirm:\s*/i, '').replace(/Reply \*yes\*[\s\S]*$/i, '').trim())}${q.optional ? ' (optional)' : ''}</label>`;
+  const questions = askedQuestions(plan, uploads.map(f => f.kind)).map(q => {
+    // One customer answer can stand for several internal checks, so the
+    // stored value is read from the first of them.
+    const stored = q.covers.map(id => answers[id]).find(v => v !== undefined);
+    const label = `<label class="input-label" for="${esc(q.id)}">${esc(q.ask)}${q.optional ? ' (optional)' : ''}</label>`;
     return `<div class="input-group">${label}${q.kind === 'confirm' ?
-      `<select class="input" id="${esc(q.id)}" name="${esc(q.id)}"><option value="">Choose</option>${['yes','no','not sure'].map(v => `<option${answers[q.id] === v ? ' selected' : ''}>${v}</option>`).join('')}</select>` :
-      `<textarea class="input" id="${esc(q.id)}" name="${esc(q.id)}" maxlength="2000">${esc(answers[q.id] ?? (q.id === 'item-description' ? store.precheck(app.precheck_id)!.description : ''))}</textarea>`}</div>`;
+      `<select class="input" id="${esc(q.id)}" name="${esc(q.id)}"><option value="">Choose</option>${['yes','no','not sure'].map(v => `<option${stored === v ? ' selected' : ''}>${v}</option>`).join('')}</select>` :
+      `<textarea class="input" id="${esc(q.id)}" name="${esc(q.id)}" maxlength="2000">${esc(stored ?? (q.id === 'item-description' ? store.precheck(app.precheck_id)!.description : ''))}</textarea>`}</div>`;
   }).join('');
   const kinds = new Map([['id',rules.playbook.requirements.find(r=>/copy of id/i.test(r)) ?? 'ID document'], ['item','Item photos'], ['ownership','Proof of ownership'], ['police-declaration','Police declaration (where permitted)']]);
   for (const q of plan.questions) if (q.photoKind && !kinds.has(q.photoKind)) kinds.set(q.photoKind, q.ask);
@@ -254,10 +326,13 @@ export async function applicationRequest(req: IncomingMessage, res: ServerRespon
         store.audit({actor:'website',action:'web.application.submitted',entity:'web_application',entityId:app.id,details:{}});
       } else if(form.get('intent')==='save') {
         const answers:Record<string,string>={};
-        for(const q of applicationPlan(store,rules,app).questions.filter(q=>q.kind!=='photo')) {
+        for(const q of askedQuestions(applicationPlan(store,rules,app), files(store,app.id).map(f=>f.kind))) {
           const value=(form.get(q.id) ?? '').trim();
           if(value.length>2000 || (q.kind==='confirm' && !['','yes','no','not sure'].includes(value))) {send(res,400,'Invalid answer');return true;}
-          answers[q.id]=value;
+          // Written against every internal check the one question stands
+          // for, so the worksheet and the staff screen keep reading the ids
+          // they have always read.
+          for(const id of q.covers) answers[id]=value;
         }
         const visit=form.get('visit');if(!['shop','home'].includes(visit ?? '')) {send(res,400,'Invalid visit choice');return true;}
         store.db.prepare("UPDATE web_applications SET answers=?,visit=?,status='draft',updated_at=? WHERE id=?").run(JSON.stringify(answers),visit!,new Date().toISOString(),app.id);
