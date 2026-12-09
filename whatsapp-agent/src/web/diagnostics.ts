@@ -98,6 +98,7 @@ export async function runChecks(
   if ((config.messagingProvider ?? 'meta') === 'meta') {
     checks.push(await checkMetaToken(config, fetchImpl));
     checks.push(await checkPhoneNumber(config, fetchImpl));
+    checks.push(await checkSubscription(config, fetchImpl));
   } else {
     checks.push({ name: 'WhatsApp', state: 'unknown', detail: `provider is ${config.messagingProvider}`, });
   }
@@ -197,6 +198,59 @@ async function checkPhoneNumber(config: Config, fetchImpl: typeof globalThis.fet
       detail: `${body?.verified_name ?? 'unnamed'} · ${body?.display_phone_number ?? 'unknown'} · quality ${body?.quality_rating ?? 'unknown'}` };
   } catch (error) {
     return { name: 'WhatsApp number', state: 'unknown', detail: `could not reach Meta: ${(error as Error).message}` };
+  }
+}
+
+/**
+ * Is the app subscribed to the WhatsApp Business Account?
+ *
+ * The step everybody misses, because setting the callback URL and
+ * subscribing the app are two different screens and only the first one looks
+ * like "configuring the webhook". With no subscription, Meta will happily
+ * show message payloads in its own test view and deliver nothing at all to
+ * this server — which is precisely "I texted twice and got no reply", with
+ * the logs showing no inbound traffic to explain it.
+ */
+async function checkSubscription(config: Config, fetchImpl: typeof globalThis.fetch): Promise<Check> {
+  if (!config.whatsapp.token || !config.whatsapp.phoneNumberId) {
+    return { name: 'Webhook subscription', state: 'unknown', detail: 'needs a token and a phone number ID first' };
+  }
+  try {
+    const wabaResponse = await fetchImpl(
+      `${GRAPH}/${encodeURIComponent(config.whatsapp.phoneNumberId)}?fields=whatsapp_business_account`,
+      { headers: { authorization: `Bearer ${config.whatsapp.token}` }, signal: AbortSignal.timeout(12_000) },
+    );
+    const wabaId = ((await wabaResponse.json().catch(() => null)) as
+      { whatsapp_business_account?: { id?: string } } | null)?.whatsapp_business_account?.id;
+
+    if (!wabaId) {
+      return { name: 'Webhook subscription', state: 'unknown',
+        detail: 'could not read which WhatsApp Business Account this number belongs to',
+        fix: 'Check by hand: Meta app → WhatsApp → Configuration.' };
+    }
+
+    const subscribed = await fetchImpl(`${GRAPH}/${encodeURIComponent(wabaId)}/subscribed_apps`, {
+      headers: { authorization: `Bearer ${config.whatsapp.token}` }, signal: AbortSignal.timeout(12_000),
+    });
+    const body = (await subscribed.json().catch(() => null)) as
+      { data?: { whatsapp_business_api_data?: { name?: string } }[]; error?: { message?: string } } | null;
+
+    if (!subscribed.ok || body?.error) {
+      return { name: 'Webhook subscription', state: 'unknown',
+        detail: `could not list subscribed apps: ${body?.error?.message ?? `HTTP ${subscribed.status}`}`,
+        fix: 'The token may lack whatsapp_business_management permission. That does not mean the subscription is missing — check it by hand.' };
+    }
+
+    const apps = body?.data ?? [];
+    if (apps.length === 0) {
+      return { name: 'Webhook subscription', state: 'bad',
+        detail: 'no app is subscribed to this WhatsApp Business Account, so Meta is delivering nothing here',
+        fix: 'Meta app → WhatsApp → Configuration → Webhooks: subscribe the app to the account, then subscribe to the "messages" field. Setting the callback URL is a separate step and is not enough on its own.' };
+    }
+    return { name: 'Webhook subscription', state: 'ok',
+      detail: `${apps.length} app${apps.length === 1 ? '' : 's'} subscribed: ${apps.map((a) => a.whatsapp_business_api_data?.name ?? 'unnamed').join(', ')}` };
+  } catch (error) {
+    return { name: 'Webhook subscription', state: 'unknown', detail: `could not reach Meta: ${(error as Error).message}` };
   }
 }
 

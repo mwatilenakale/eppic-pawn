@@ -122,8 +122,35 @@ describe('what the diagnostics page may show', () => {
     if (href.includes('debug_token')) {
       return new Response(JSON.stringify({ data: { is_valid: true, expires_at: 0 } }), { status: 200 });
     }
+    if (href.includes('subscribed_apps')) {
+      return new Response(JSON.stringify({ data: [{ whatsapp_business_api_data: { name: 'Eppic Pawn Shop' } }] }), { status: 200 });
+    }
+    if (href.includes('whatsapp_business_account')) {
+      return new Response(JSON.stringify({ whatsapp_business_account: { id: '998877' } }), { status: 200 });
+    }
     return new Response(JSON.stringify({ display_phone_number: '+264 81 000 0000', verified_name: 'Eppic', quality_rating: 'GREEN' }), { status: 200 });
   }) as typeof globalThis.fetch;
+
+  test('an unsubscribed app is named as the reason nothing arrives', async () => {
+    const unsubscribed: typeof globalThis.fetch = (async (url: string | URL) => {
+      const href = String(url);
+      if (href.includes('debug_token')) return new Response(JSON.stringify({ data: { is_valid: true, expires_at: 0 } }), { status: 200 });
+      if (href.includes('subscribed_apps')) return new Response(JSON.stringify({ data: [] }), { status: 200 });
+      if (href.includes('whatsapp_business_account')) return new Response(JSON.stringify({ whatsapp_business_account: { id: '998877' } }), { status: 200 });
+      return new Response(JSON.stringify({ display_phone_number: 'x', verified_name: 'y' }), { status: 200 });
+    }) as typeof globalThis.fetch;
+
+    const check = (await runChecks(config, store, rules, unsubscribed)).find((c) => c.name === 'Webhook subscription')!;
+    assert.equal(check.state, 'bad');
+    assert.match(check.detail, /delivering nothing/);
+    assert.match(check.fix!, /messages/);
+  });
+
+  test('a healthy subscription is reported as such', async () => {
+    const check = (await runChecks(config, store, rules, metaOk)).find((c) => c.name === 'Webhook subscription')!;
+    assert.equal(check.state, 'ok');
+    assert.match(check.detail, /Eppic Pawn Shop/);
+  });
 
   test('never prints a token, an app secret or a verify token', async () => {
     const checks = await runChecks(config, store, rules, metaOk);
