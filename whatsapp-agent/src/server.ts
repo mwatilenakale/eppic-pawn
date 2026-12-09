@@ -20,6 +20,7 @@ import { CustomerDirectory } from './customers/directory.ts';
 import { chooseCategoryPage, collectionPage, landingPage, outcomePage, questionsPage, shopPage, signUpPage, visitPage } from './web/pages.ts';
 import { Sales } from './book/sale.ts';
 import { formatAmount } from './money.ts';
+import { sameOrigin } from './web/origin.ts';
 import { dataDeletionPage, privacyPage, termsPage } from './web/legal.ts';
 import { log, logError, logStartupConfiguration, redactPhone, describeSecret } from './log.ts';
 import { describeWebhookFields } from './webhook-fields.ts';
@@ -352,7 +353,7 @@ async function handleRequest(
     if (request.headers['content-type']?.split(';')[0] !== 'application/x-www-form-urlencoded') return respond(response, 415, 'Expected form');
     // no-referrer can make a same-site browser form send Origin: null.
     // The details post always requires the unpredictable intake CSRF cookie.
-    if (request.headers.origin && request.headers.origin !== 'null' && request.headers.origin !== new URL(config.publicBaseUrl).origin) return respond(response, 403, 'Invalid origin');
+    if (!sameOrigin(request, config.publicBaseUrl)) return respond(response, 403, 'Invalid origin');
     const form = new URLSearchParams((await readBody(request)).toString('utf8'));
     const precheckId = form.get('precheck') ?? '';
     if (!['pawn','sell'].includes(form.get('option') ?? '')) return respond(response, 400, 'Invalid option');

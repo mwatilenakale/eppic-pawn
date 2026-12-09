@@ -3,6 +3,7 @@
  * are contact fields only. Documents reuse encrypted MediaStore storage.
  */
 import { randomBytes, randomUUID, createHash, timingSafeEqual } from 'node:crypto';
+import { sameOrigin } from './origin.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Store } from '../store/index.ts';
 import type { Rules } from '../playbook/index.ts';
@@ -182,7 +183,7 @@ export async function applicationRequest(req: IncomingMessage, res: ServerRespon
     if (req.method==='POST') {
       if(!staff[2] || staff[3] || req.headers['content-type']?.split(';')[0]!=='application/x-www-form-urlencoded') {send(res,400,'Invalid review form');return true;}
       const form=new URLSearchParams((await body(req,4096)).toString('utf8'));
-      if(form.get('csrf')!==staff[1] || (req.headers.origin && req.headers.origin!=='null' && req.headers.origin!==new URL(publicBaseUrl).origin)) {send(res,403,'Invalid form');return true;}
+      if(form.get('csrf')!==staff[1] || !sameOrigin(req, publicBaseUrl)) {send(res,403,'Invalid form');return true;}
       const stage=form.get('stage');
       if(!['pending','reviewing','visit-requested'].includes(stage ?? '')) {send(res,400,'Invalid review stage; this page cannot approve deals');return true;}
       const changed=store.db.prepare("UPDATE web_applications SET review_stage=?,updated_at=? WHERE id=? AND status='submitted' AND email_verified_at IS NOT NULL").run(stage!,new Date().toISOString(),staff[2]);
@@ -217,7 +218,7 @@ export async function applicationRequest(req: IncomingMessage, res: ServerRespon
   if (req.method!=='POST') {send(res,405,'Method not allowed');return true;}
   // Referrer-Policy: no-referrer can produce Origin: null on browser forms.
   // Session + CSRF checks remain mandatory, including when Origin is null.
-  if (req.headers.origin && req.headers.origin!=='null' && req.headers.origin!==new URL(publicBaseUrl).origin) {send(res,403,'Invalid origin');return true;}
+  if (!sameOrigin(req, publicBaseUrl)) {send(res,403,'Invalid origin');return true;}
   try {
     if (match[2]==='/logout') {
       const form=new URLSearchParams((await body(req,4096)).toString('utf8'));
