@@ -1,0 +1,82 @@
+/**
+ * Deploying this branch onto the live database: customers and conversations
+ * must survive, a full copy must exist before anything changes, and a failed
+ * copy must stop the upgrade rather than run it without a way back.
+ */
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { Store } from '../src/store/index.ts';
+import { MIGRATIONS } from '../src/store/schema.ts';
+
+/** A database as production has it: one migration behind, with real rows. */
+function productionLikeDatabase(): { path: string; customerId: string; conversationId: string } {
+  const folder = mkdtempSync(join(tmpdir(), 'eppic-migrate-'));
+  const path = join(folder, 'eppic.db');
+  const store = new Store(path);
+  const customer = store.upsertCustomer('+264811234567');
+  store.updateCustomerIdentity(customer.id, { name: 'Aina Shipanga' }, 'agent');
+  const conversation = store.openConversation(customer.id, { step: 'questions', greeted: true, itemId: null, categorySlug: 'phones', variant: 'android', answers: {}, requestedAmountCents: null });
+  store.recordInbound({ conversationId: conversation.id, body: 'Samsung Galaxy S24, 256GB' });
+  store.close();
+
+  // Back to the shape the live database has today: before migration 23.
+  const db = new DatabaseSync(path);
+  db.exec('DROP TABLE ai_turns');
+  db.exec(`PRAGMA user_version = ${MIGRATIONS.length - 1}`);
+  db.close();
+  return { path, customerId: customer.id, conversationId: conversation.id };
+}
+
+test('upgrading keeps every customer, conversation and message', () => {
+  const { path, customerId, conversationId } = productionLikeDatabase();
+  const store = new Store(path);
+
+  assert.equal(store.customerByPhone('+264811234567')!.name, 'Aina Shipanga');
+  assert.equal(store.customerByPhone('+264811234567')!.id, customerId);
+  assert.equal(store.activeConversation(customerId)!.id, conversationId);
+  assert.equal(JSON.parse(store.activeConversation(customerId)!.state).categorySlug, 'phones', 'a conversation in progress carries on');
+  assert.deepEqual(store.messages(conversationId).map((m) => m.body), ['Samsung Galaxy S24, 256GB']);
+  assert.equal((store.db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, MIGRATIONS.length);
+  store.db.prepare('SELECT COUNT(*) FROM ai_turns').get();
+  store.close();
+});
+
+test('a full copy is written before anything changes, and it opens on its own', () => {
+  const { path } = productionLikeDatabase();
+  new Store(path).close();
+
+  const folder = join(path, '..', 'backups');
+  const copies = readdirSync(folder).filter((name) => name.startsWith(`pre-migration-v${MIGRATIONS.length - 1}-to-v${MIGRATIONS.length}-`));
+  assert.equal(copies.length, 1);
+
+  const copy = new DatabaseSync(join(folder, copies[0]!));
+  assert.equal((copy.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, MIGRATIONS.length - 1, 'the copy is the database as it was');
+  assert.equal((copy.prepare("SELECT name FROM customers WHERE phone LIKE '%811234567'").get() as { name: string }).name, 'Aina Shipanga');
+  copy.close();
+});
+
+test('an up-to-date database is not copied again on every restart', () => {
+  const { path } = productionLikeDatabase();
+  new Store(path).close();
+  new Store(path).close();
+  new Store(path).close();
+  assert.equal(readdirSync(join(path, '..', 'backups')).length, 1);
+});
+
+test('a version of the code that predates the migration still opens the upgraded file', () => {
+  // A rollback in Render runs the previous code against this file. The
+  // migration loop starts at user_version, so older code simply has nothing
+  // to do — and the extra table is left alone.
+  const { path } = productionLikeDatabase();
+  new Store(path).close();
+  const db = new DatabaseSync(path);
+  const { user_version: version } = db.prepare('PRAGMA user_version').get() as { user_version: number };
+  const olderCodeWouldRun = MIGRATIONS.slice(0, -1).slice(version);
+  assert.equal(olderCodeWouldRun.length, 0);
+  db.close();
+});

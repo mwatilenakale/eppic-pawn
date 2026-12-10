@@ -124,7 +124,14 @@ describe('the customer end never moves', () => {
     await intakeWithoutTheDeclaration();
     await say(OWNER, 'APPROVE');
 
-    assert.match(transport.to(CUSTOMER).at(-1)!, /Bring your ID, proof of ownership and the police declaration/i);
+    // Still told to bring proof — never told it is not needed. At this value
+    // (N$9,000, over the N$5,000 line) the proof has to be the receipt or a
+    // settlement letter, and a police declaration is said plainly not to be
+    // enough on its own.
+    const told = transport.to(CUSTOMER).at(-1)!;
+    assert.match(told, /original ID/i);
+    assert.match(told, /original receipt — or a settlement letter/i);
+    assert.match(told, /police declaration is not enough/i);
   });
 
   test('an honest "I have not been to the police station" is not a theft report', async () => {
@@ -135,6 +142,61 @@ describe('the customer end never moves', () => {
     // as a possible thief.
     assert.doesNotMatch(transport.to(OWNER).join('\n'), /Someone needs you/);
     assert.match(transport.to(OWNER).at(-1)!, /New pawn application/);
+  });
+});
+
+/**
+ * Playbook section 5: the police declaration is the fallback for a customer
+ * who cannot prove ownership — never a second document on top of the proof.
+ */
+describe('what they are told to bring after approval', () => {
+  async function intake(options: { proof: 'receipt' | 'declaration' | 'none'; marketCents: number }): Promise<string> {
+    router = new AgentRouter({
+      store, rules, transport, ownerPhone: OWNER,
+      valuator: { async estimate() { return [{ source: 'Marketplace', amountCents: options.marketCents }]; } },
+    });
+    await say(CUSTOMER, 'hi');
+    await say(CUSTOMER, 'Aina Shipanga');
+    await say(CUSTOMER, 'iPhone 15, 128GB, box included, battery health 95%');
+    for (let turn = 0; turn < 45; turn += 1) {
+      const last = transport.to(CUSTOMER).at(-1) ?? '';
+      if (/sent your application/i.test(last)) break;
+      if (/proof of ownership/i.test(last) && options.proof !== 'receipt') await say(CUSTOMER, "I don't have a receipt for it");
+      else if (/police declaration/i.test(last) && options.proof === 'none') await say(CUSTOMER, 'I have not been to the police station yet');
+      else if (/photo/i.test(last)) await say(CUSTOMER, undefined, `mb${++counter}`);
+      else if (/how much are you hoping/i.test(last)) await say(CUSTOMER, 'not sure');
+      else if (/exactly what you have/i.test(last)) await say(CUSTOMER, 'iPhone 15, 128GB, box, battery 95%');
+      else await say(CUSTOMER, 'yes');
+    }
+    await say(OWNER, 'APPROVE');
+    return transport.to(CUSTOMER).at(-1)!;
+  }
+
+  test('a customer who sent proof of ownership is not sent to the police', async () => {
+    const told = await intake({ proof: 'receipt', marketCents: 400_000 });
+    assert.match(told, /original of the proof of ownership you sent/i);
+    assert.doesNotMatch(told, /police/i);
+  });
+
+  test('above the line, the receipt they sent is what they bring', async () => {
+    const told = await intake({ proof: 'receipt', marketCents: 900_000 });
+    assert.match(told, /original receipt \(or settlement letter\) you sent/i);
+    assert.doesNotMatch(told, /police/i);
+  });
+
+  test('a customer with no proof who sent a declaration brings the declaration', async () => {
+    const told = await intake({ proof: 'declaration', marketCents: 400_000 });
+    assert.match(told, /police declaration of ownership you sent/i);
+  });
+
+  test('a customer with neither is told the proof first, the declaration only as the fallback', async () => {
+    const told = await intake({ proof: 'none', marketCents: 400_000 });
+    assert.match(told, /Proof of ownership — the receipt, invoice or proof of payment\. Only if you have none of those, a police declaration/i);
+  });
+
+  test('the ID is always on the list', async () => {
+    const told = await intake({ proof: 'receipt', marketCents: 400_000 });
+    assert.match(told, /original ID, and the certified copy/i);
   });
 });
 

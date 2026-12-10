@@ -11,7 +11,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import { MIGRATIONS } from './schema.ts';
 import { MediaStore } from './media.ts';
 import { generateStaffToken, hashStaffToken } from '../staff/access.ts';
@@ -235,7 +235,7 @@ export class Store {
     this.db = new DatabaseSync(path);
     this.db.exec('PRAGMA foreign_keys = ON');
     this.db.exec('PRAGMA journal_mode = WAL');
-    migrate(this.db);
+    migrate(this.db, path);
 
     this.media = options.mediaDirectory ? new MediaStore(options.mediaDirectory, options.mediaKey) : null;
     const clock = options.clock ?? (() => new Date());
@@ -1792,8 +1792,9 @@ export class Store {
   }
 }
 
-function migrate(db: DatabaseSync): void {
+function migrate(db: DatabaseSync, path = ':memory:'): void {
   const { user_version: version } = db.prepare('PRAGMA user_version').get() as { user_version: number };
+  if (version > 0 && version < MIGRATIONS.length && path !== ':memory:') backupBeforeMigrating(db, path, version);
   for (let index = version; index < MIGRATIONS.length; index += 1) {
     db.exec('BEGIN');
     try {
@@ -1807,3 +1808,28 @@ function migrate(db: DatabaseSync): void {
   }
 }
 
+
+/**
+ * A full copy of the database, taken before an existing one is changed.
+ *
+ * Written with `VACUUM INTO` — one complete file including everything still
+ * in the WAL (see backup.ts for why copying eppic.db is not enough) — into a
+ * `backups/` folder beside the database, which on Render is the persistent
+ * disk. Restoring is putting that file back where eppic.db was.
+ *
+ * If the copy cannot be written, the upgrade does not happen: this throws,
+ * the new deploy fails its health check, and Render keeps the running version
+ * serving. A migration without a way back is not one worth running on a
+ * pawn shop's loan book.
+ *
+ * A brand-new database (version 0) has nothing to protect and is not copied.
+ */
+export function backupBeforeMigrating(db: DatabaseSync, path: string, fromVersion: number, now = new Date()): string {
+  const folder = join(dirname(path), 'backups');
+  mkdirSync(folder, { recursive: true });
+  const stamp = now.toISOString().replace(/[:.]/g, '-').replace(/-\d{3}Z$/, 'Z');
+  const target = join(folder, `pre-migration-v${fromVersion}-to-v${MIGRATIONS.length}-${stamp}.db`);
+  db.exec(`VACUUM INTO '${target.replace(/'/g, "''")}'`);
+  console.log(`[eppic] ${now.toISOString()} event=storage.backup_before_migration from=${fromVersion} to=${MIGRATIONS.length} file=${JSON.stringify(target)}`);
+  return target;
+}

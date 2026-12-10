@@ -10,7 +10,7 @@
 
 import { formatAmount, parseAmount } from '../money.ts';
 import { referenceFor } from '../reference.ts';
-import { describeRequirements, outstandingIds, proofOfPurchaseFor } from '../requirements.ts';
+import { describeRequirements, outstandingIds, proofOfPurchaseFor, proofOfPurchaseForItem } from '../requirements.ts';
 import type { Rules } from '../playbook/index.ts';
 import type { Approval, Store, User } from '../store/index.ts';
 import type { IntakeSubmission } from '../intake/agent.ts';
@@ -243,7 +243,9 @@ export class ApprovalWorkflow {
       customerMessage:
         `Good news — your application has been reviewed and we can offer ${formatAmount(amountCents)} on your ${item.description || 'item'}.\n\n` +
         `Terms: ${terms.ratePct}% over ${terms.termDays} days, so ${formatAmount(terms.totalDueCents)} to collect it, with a ${terms.graceDays}-day grace period.\n\n` +
-        'This is subject to the in-person check when you bring the item in. Bring your ID, proof of ownership and the police declaration. Reply here to arrange a time.',
+        'This is subject to the in-person check when you bring the item in. Please bring:\n' +
+        whatToBring(this.#store, this.#rules, approval.item_id).map((line) => `• ${line}`).join('\n') +
+        '\n\nReply here to arrange a time.',
     };
   }
 
@@ -503,4 +505,39 @@ export function composeApprovalMessage(
 /** Trims the "Reply *yes*..." tail off a question for the summary. */
 function shorten(text: string): string {
   return text.split('\n')[0]!.replace(/^Can you confirm:\s*/i, '').trim();
+}
+
+/**
+ * The documents to bring, worked out from what this customer has already sent.
+ *
+ * Playbook section 5: the police declaration is the *fallback* for somebody
+ * who cannot prove they own the item — "sending somebody holding the original
+ * receipt to a police station is friction for nothing." The approval message
+ * used to tell every customer to bring one, including customers whose receipt
+ * was already on file.
+ *
+ * And above the proof-of-purchase threshold the proof has to be the receipt
+ * or a settlement letter; a declaration does not satisfy it, so it is not
+ * offered as the way out there.
+ *
+ * Every applicable document is still listed (section 5, "Waiving a
+ * document"): this only stops asking for one that does not apply.
+ */
+export function whatToBring(store: Store, rules: Rules, itemId: string): string[] {
+  const kinds = new Set(store.photos(itemId).map((photo) => photo.kind));
+  const highValue = proofOfPurchaseForItem(store, rules, itemId).required;
+  const lines = ['Your original ID, and the certified copy of it'];
+
+  if (kinds.has('ownership')) {
+    lines.push(highValue
+      ? 'The original receipt (or settlement letter) you sent us a photo of'
+      : 'The original of the proof of ownership you sent us a photo of');
+  } else if (highValue) {
+    lines.push('The original receipt — or a settlement letter if it was bought on credit. At this value a police declaration is not enough on its own');
+  } else if (kinds.has('police-declaration')) {
+    lines.push('The police declaration of ownership you sent us a photo of');
+  } else {
+    lines.push('Proof of ownership — the receipt, invoice or proof of payment. Only if you have none of those, a police declaration of ownership instead');
+  }
+  return lines;
 }
