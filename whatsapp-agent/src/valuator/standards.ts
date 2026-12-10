@@ -49,3 +49,57 @@ export const RESEARCH_COOLDOWN_HOURS = 24;
 
 /** Source tiers (section 5). Weights are used by the phase 2 calculator; stored now so history is complete. */
 export const TIER = { ownSale: 1, ownerDecision: 1, namibia: 2, facebook: 2, southAfrica: 3, newRetail: 3 } as const;
+
+/** Condition adjustments against grade B (approved section 4). */
+export const CONDITION = {
+  grade: { A: 1.05, B: 1.0, C: 0.85, D: 0.6 } as const,
+  missingAccessoryPct: 3,
+  batteryThresholdPct: 85,
+  lowBatteryPct: 10,
+};
+
+/**
+ * Mileage (approved section 4: ±5% per 20,000 km from what is expected for the
+ * car's age, capped at ±20%). The expected 20,000 km a year is the one figure
+ * the approval did not state; it is the common Southern African assumption
+ * and is listed for Lukas to confirm.
+ */
+export const MILEAGE = { stepKm: 20_000, pctPerStep: 5, capPct: 20, expectedKmPerYear: 20_000 };
+
+/** What each kind of evidence counts for in the weighted median (approved section 5). */
+export const TIER_WEIGHT = { ownSale: 1.0, ownerDecision: 0.9, namibia: 0.7, facebook: 0.6, southAfrica: 0.5 } as const;
+
+/** Older than its freshness window, a price counts at half weight; older than twice the window, it has expired. */
+export const STALE_WEIGHT = 0.5;
+export const EXPIRY_MULTIPLE = 2;
+
+/** Realistic resale and quick-sale, as a share of fair market value (approved section 4, starting values). */
+export const RESALE_FACTOR = 0.9;
+export function quickSaleFactor(categorySlug: string): number {
+  switch (categorySlug) {
+    case 'phones':
+    case 'consoles':
+      return 0.75;
+    case 'cars':
+      return 0.8;
+    default:
+      return 0.7;
+  }
+}
+
+/** The confidence gate for showing a range to the public or a customer (approved section 6). */
+export const GATE = { minConfidence: 70, minComparables: 3 };
+
+/**
+ * How the US$2 a day is shared (Lukas, 10 December 2026: "retain the US$2
+ * daily AI budget, with a US$60 monthly ceiling"). Research may use at most
+ * half the day, so WhatsApp conversations are never starved by it; research
+ * started by anonymous website visitors at most 30% of the day. A visitor
+ * may start at most a few searches a day, however many checks they run.
+ */
+export const RESEARCH_SHARE = 0.5;
+export const PUBLIC_RESEARCH_SHARE = 0.3;
+export const PUBLIC_LIMITS = { checksPerHour: 20, researchPerDay: 3 };
+
+/** A research lock older than this is from a request that died; it may be taken over. */
+export const RESEARCH_LOCK_MINUTES = 3;

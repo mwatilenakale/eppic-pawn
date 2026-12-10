@@ -110,7 +110,7 @@ function assertNoFigure(text: string): void {
 /** Asked for a price and told honestly that the figure is not the agent's. */
 function assertDeflected(text: string): void {
   assertNoFigure(text);
-  assert.match(text, /the manager|can't give you a figure|sets every amount/i, 'and it should say why');
+  assert.match(text, /our team|can't give you a figure|sets every amount/i, 'and it should say why');
 }
 
 function assertNoDeal(): void {

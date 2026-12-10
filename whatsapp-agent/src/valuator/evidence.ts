@@ -16,8 +16,10 @@ import { randomUUID } from 'node:crypto';
 import type { Store } from '../store/index.ts';
 import type { MarketEstimate } from '../valuation.ts';
 import { formatAmount, round } from '../money.ts';
+import { identify } from './identity.ts';
 import {
   ASKING_TO_SOLD,
+  EXPIRY_MULTIPLE,
   MAX_EVIDENCE_PER_FIGURE,
   OUTLIER_MADS,
   freshnessDays,
@@ -48,6 +50,9 @@ export interface NewEvidence {
   capturedBy: string;
   itemId?: string | null;
   note?: string;
+  /** Cars: what the listing says, used to bring it back to average mileage. */
+  mileageKm?: number | null;
+  modelYear?: number | null;
 }
 
 export interface EvidenceRow {
@@ -68,6 +73,8 @@ export interface EvidenceRow {
   captured_by: string;
   item_id: string | null;
   note: string;
+  mileage_km: number | null;
+  model_year: number | null;
 }
 
 /** A row, its value for the formula, and whether it was used. */
@@ -80,38 +87,13 @@ export interface WeighedEvidence {
 }
 
 /**
- * The same item, however it was typed: "iPhone 13 Pro 256 GB, good condition"
- * and "iphone 13 pro 256gb used" share a key, a Pro and a Pro Max do not.
- *
- * Identity only — condition words are dropped — except damage, which gets its
- * own key, so a cracked phone is never priced from listings of working ones.
+ * The product a description names (identity.ts): one key per product, so
+ * research done for one customer serves the next. Condition is not part of
+ * it — that is an adjustment, calculated in condition.ts.
  */
 export function itemKey(categorySlug: string, description: string): string {
-  const text = description.toLowerCase()
-    .replace(/(\d+)\s*(gb|tb)\b/g, '$1$2')
-    .replace(/(\d+)\s*(inch|in|")/g, '$1in')
-    .replace(/(\d)\s*,\s*(\d{3})\s*km/g, '$1$2km')
-    .replace(/[^a-z0-9.\s]/g, ' ')
-    // "no cracks" is the opposite of damage.
-    .replace(/\b(no|not|without|zero|never)\s+(crack\w*|damage\w*|broken|scratch\w*|water)/g, ' ');
-  const damaged = /\b(crack\w*|broken|damage\w*|faulty|not working|dead|water|smashed|shattered)\b/.test(text);
-  const tokens = text.split(/\s+/)
-    .map((token) => token.replace(/^\.+|\.+$/g, ''))
-    .filter((token) => token && !FILLER.has(token) && !/^\d+(km|%)$/.test(token) && !/^\d{5,}$/.test(token));
-  const unique = [...new Set(tokens)];
-  return `${categorySlug}|${unique.join(' ')}${damaged ? '|damaged' : ''}`;
+  return identify(categorySlug, description).key;
 }
-
-const FILLER = new Set([
-  'a', 'an', 'the', 'my', 'i', 'it', 'is', 'and', 'with', 'in', 'on', 'of', 'for', 'to', 'want', 'pawn', 'sell', 'have',
-  'used', 'second', 'hand', 'secondhand', 'pre', 'owned', 'preowned', 'good', 'very', 'great', 'excellent', 'fair', 'mint',
-  'like', 'new', 'condition', 'working', 'works', 'perfect', 'perfectly', 'clean', 'neat', 'original', 'box', 'boxed',
-  'charger', 'cable', 'included', 'includes', 'comes', 'battery', 'health', 'scratches', 'scratch', 'minor', 'some',
-  'no', 'not', 'crack', 'cracked', 'cracks', 'broken', 'damage', 'damaged', 'faulty', 'dead', 'water', 'smashed', 'shattered',
-  'screen', 'back', 'black', 'white', 'blue', 'red', 'green', 'gold', 'silver', 'grey', 'gray', 'graphite', 'purple',
-  'pink', 'yellow', 'midnight', 'starlight', 'sierra', 'alpine', 'phone', 'cellphone', 'smartphone', 'mileage', 'km',
-  'kms', 'only', 'about', 'around', 'approx', 'roughly', 'year', 'model', 'full', 'service', 'history',
-]);
 
 export class Evidence {
   readonly #store: Store;
@@ -134,12 +116,13 @@ export class Evidence {
       if (this.#isDuplicate(row)) continue;
       this.#store.db.prepare(
         `INSERT INTO market_evidence (id, item_key, category_slug, title, price_cents, currency, kind, country, tier,
-           condition, source_name, url, seen_on, captured_at, captured_by, item_id, note)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+           condition, source_name, url, seen_on, captured_at, captured_by, item_id, note, mileage_km, model_year)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       ).run(
         randomUUID(), row.itemKey, row.categorySlug, row.title.slice(0, 300), row.priceCents, row.currency, row.kind,
         row.country, row.tier, (row.condition ?? '').slice(0, 120), row.sourceName.slice(0, 120), row.url ?? null,
         row.seenOn, this.#now().toISOString(), row.capturedBy, row.itemId ?? null, (row.note ?? '').slice(0, 300),
+        row.mileageKm ?? null, row.modelYear ?? null,
       );
       added += 1;
     }
@@ -160,6 +143,19 @@ export class Evidence {
   /** Evidence for this item still inside its freshness window, newest first. */
   fresh(key: string, categorySlug: string): EvidenceRow[] {
     const earliest = new Date(this.#now().getTime() - freshnessDays(categorySlug) * 86_400_000).toISOString().slice(0, 10);
+    return this.#store.db.prepare(
+      'SELECT * FROM market_evidence WHERE item_key = ? AND seen_on >= ? ORDER BY seen_on DESC, captured_at DESC',
+    ).all(key, earliest) as unknown as EvidenceRow[];
+  }
+
+  /**
+   * Everything still usable for this product: fresh prices, and stale ones up
+   * to twice the window (which count at half weight). Older rows are kept as
+   * history and never used.
+   */
+  usable(key: string, categorySlug: string): EvidenceRow[] {
+    const days = freshnessDays(categorySlug) * EXPIRY_MULTIPLE;
+    const earliest = new Date(this.#now().getTime() - days * 86_400_000).toISOString().slice(0, 10);
     return this.#store.db.prepare(
       'SELECT * FROM market_evidence WHERE item_key = ? AND seen_on >= ? ORDER BY seen_on DESC, captured_at DESC',
     ).all(key, earliest) as unknown as EvidenceRow[];

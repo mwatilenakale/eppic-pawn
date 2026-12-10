@@ -214,7 +214,7 @@ describe('only the owner authorises a sale', () => {
       () => sales.decline(authorization.id, staff),
       () => sales.list(authorization.id, staff, 200_000),
     ]) {
-      assert.throws(attempt, /only the manager may authorise a sale/i);
+      assert.throws(attempt, /only the owner may authorise a sale/i);
     }
     assert.equal(sales.get(authorization.id)!.status, 'pending');
   });

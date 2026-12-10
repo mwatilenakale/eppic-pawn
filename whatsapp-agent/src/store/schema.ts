@@ -1026,6 +1026,64 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE sale_authorizations ADD COLUMN sold_at TEXT;
   ALTER TABLE sale_authorizations ADD COLUMN sold_price_cents INTEGER;
   `,
+
+  // 26 — the market intelligence database (valuation roadmap phase 2, and
+  // Lukas's public Value Checker, 10 December 2026).
+  //
+  // One row per product — the M&M-code idea: "iPhone 13 Pro 256GB" is
+  // researched once and its evidence serves every later customer, until it
+  // goes stale. The row is also the research lock, so two visitors checking
+  // the same phone at the same moment cause one search, not two, even across
+  // processes and restarts.
+  //
+  // Each public check is kept: it is the job a visitor's page waits on, the
+  // record that keeps one visitor from spending the budget, and the demand
+  // signal (what Windhoek is asking about) for the Owner Studio.
+  //
+  // A category shows a public range only once Lukas has cleared it after its
+  // accuracy test (roadmap section 8): one row per cleared category.
+  `
+  CREATE TABLE products (
+    key                 TEXT PRIMARY KEY,
+    category_slug       TEXT NOT NULL,
+    label               TEXT NOT NULL,
+    identity            TEXT NOT NULL DEFAULT '{}',
+    created_at          TEXT NOT NULL,
+    researched_at       TEXT,
+    research_started_at TEXT,
+    research_count      INTEGER NOT NULL DEFAULT 0,
+    checks              INTEGER NOT NULL DEFAULT 0
+  );
+
+  ALTER TABLE market_evidence ADD COLUMN mileage_km INTEGER;
+  ALTER TABLE market_evidence ADD COLUMN model_year INTEGER;
+
+  CREATE TABLE value_checks (
+    id            TEXT PRIMARY KEY,
+    at            TEXT NOT NULL,
+    category_slug TEXT NOT NULL,
+    description   TEXT NOT NULL,
+    attributes    TEXT NOT NULL DEFAULT '{}',
+    product_key   TEXT NOT NULL,
+    -- A salted hash of the visitor's address: enough to limit them, not to identify them.
+    client_hash   TEXT NOT NULL,
+    research      TEXT NOT NULL DEFAULT 'none',
+    outcome       TEXT NOT NULL DEFAULT 'pending',
+    low_cents     INTEGER,
+    high_cents    INTEGER,
+    confidence    INTEGER,
+    next_step     TEXT
+  );
+  CREATE INDEX value_checks_client ON value_checks(client_hash, at);
+  CREATE INDEX value_checks_at ON value_checks(at);
+
+  CREATE TABLE public_range_categories (
+    category_slug TEXT PRIMARY KEY,
+    cleared_by    TEXT NOT NULL REFERENCES users(id),
+    cleared_at    TEXT NOT NULL,
+    note          TEXT NOT NULL DEFAULT ''
+  );
+  `,
 ];
 
 

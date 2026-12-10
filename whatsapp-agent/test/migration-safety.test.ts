@@ -28,8 +28,11 @@ function productionLikeDatabase(): { path: string; customerId: string; conversat
   store.close();
 
   // Back to the shape the live database has today: version 24, before the
-  // market evidence and the sale prices (25).
+  // market evidence and the sale prices (25) and the market intelligence database (26).
   const db = new DatabaseSync(path);
+  db.exec('DROP TABLE public_range_categories');
+  db.exec('DROP TABLE value_checks');
+  db.exec('DROP TABLE products');
   db.exec('DROP TABLE market_evidence');
   db.exec('ALTER TABLE sale_authorizations DROP COLUMN sold_at');
   db.exec('ALTER TABLE sale_authorizations DROP COLUMN sold_price_cents');
@@ -51,6 +54,8 @@ test('upgrading keeps every customer, conversation and message', () => {
   store.db.prepare('SELECT COUNT(*) FROM ai_turns').get();
   store.db.prepare('SELECT COUNT(*) FROM staff_messages').get();
   store.db.prepare('SELECT COUNT(*) FROM market_evidence').get();
+  store.db.prepare('SELECT COUNT(*) FROM products').get();
+  store.db.prepare('SELECT COUNT(*) FROM value_checks').get();
   store.db.prepare('SELECT sold_price_cents FROM sale_authorizations').all();
   store.close();
 });

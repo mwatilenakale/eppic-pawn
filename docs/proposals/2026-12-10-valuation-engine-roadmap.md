@@ -347,3 +347,74 @@ seconds and found no Namibian listing, so research uses the routine model.
 - The formula still starts from the lowest price, as playbook §3 says.
 - A listing's date is sometimes not shown; the note says so, and the date of
   the search is used.
+
+---
+
+## Phase 2: delivered (10 December 2026)
+
+Built for the goal Lukas set: EPPIC as a public valuation platform, on the
+US$2 daily and US$60 monthly budget, with no paid search for each request.
+
+**The pattern.** This is how established high-volume pricing works: the
+TransUnion M&M code in southern Africa, Kelley Blue Book, PriceCharting and
+Zillow's Zestimate. Each one keeps a single identity per product and a
+baseline value for it from collected transactions and listings, adjusts the
+baseline in code for the individual item (condition, mileage, options), and
+refreshes the baseline on a schedule, not on each look-up. Phase 2 does the
+same:
+
+1. **Product identity** (`valuator/identity.ts`). "iphone13pro 256", "Apple
+   iPhone 13 Pro 256GB" and "13 pro 256gb iphone" are one key:
+   `phones|apple|iphone 13 pro|256gb`. Cars key on make, model, engine and
+   year. Condition is not part of the key, so every visitor with that model
+   shares one set of evidence.
+2. **Permanent evidence** (`market_evidence`, `products`). Every price is kept
+   with its source, link, date, country and tier.
+3. **Freshness by category.** Phones and consoles 60 days, laptops and TVs 90,
+   cars 120. Stale prices count half, and expire at twice the window.
+4. **Adjustments in code** (`valuator/condition.ts`, `calculator.ts`):
+   - grade A to D;
+   - battery health;
+   - missing charger;
+   - car mileage against 20,000 km a year, ±5% per 20,000 km, capped at ±20%.
+   
+   Each step appears in the workings.
+5. **Research only when needed.** A product is searched only when it has fewer
+   than 3 fresh prices and has not been searched in the last 24 hours.
+   Simultaneous requests share one search, and a database lock covers the
+   case of a second process.
+6. **Budget shares.** Research may use 50% of the day; public Value Checker
+   searches may use 30%. WhatsApp customers always keep the rest. When the
+   money is spent, products already in the database are still valued.
+7. **Abuse limits.**
+   - 20 checks an hour and 3 new-product searches a day per visitor, by a
+     keyed daily hash of the address, so no address is stored;
+   - 1,000 checks an hour site-wide;
+   - a honeypot field and a same-origin check.
+8. **The gate.** A visitor sees a range only when all of these hold:
+   - Lukas has cleared that category, after its accuracy test;
+   - confidence is at least 70;
+   - there are at least 3 comparable prices.
+   
+   Otherwise they see the asking prices found, labelled "not our valuation",
+   and the offer of a free valuation by our team. **No category is cleared
+   yet.**
+9. **Conversion.** Every result offers "Borrow against it", "Sell it to us"
+   and "Ask our team on WhatsApp", and records which was chosen. The staff
+   prices page shows demand, the share answered from the database, and
+   conversions.
+
+**Capacity on US$2 a day.** A new-product search costs about US$0.04–0.08.
+
+| | |
+|---|---|
+| Public searches (30% = US$0.60) | about 8–12 new products a day |
+| All research (50% = US$1.00) | about 15–20 a day |
+| Checks of products already known | no AI cost, and no limit but the server |
+| Over 60 days, kept fresh | 500–1,000 products |
+
+That is most of the phones, consoles and cars the shop is ever asked about.
+
+**Public figures** are whole N$, rounded down: market value to the nearest
+N$100, loan and sale to N$50. The rounding is for display only. The engine,
+the approval message and the loan formula keep exact cents.

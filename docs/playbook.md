@@ -3,8 +3,8 @@
 Windhoek. WhatsApp: 081-813-1462. Run solo, alongside an FNB job (can't get
 FNB financing for this because of the conflict of interest).
 
-**Customers are told "the manager", never a name.** Every message a customer
-reads says the decision is the manager's — not Lukas's. He is named freely in
+**Customers are told "our team", never a name.** Every message a customer
+reads says the decision is our team's — not Lukas's. He is named freely in
 messages to him, on the staff screens, and in the records; he is not named to
 the people on the other side of the counter. A one-man shop does not need to
 advertise which one man, and a customer who knows the owner's name is a
@@ -614,7 +614,7 @@ with every other limit, so they can be changed without a developer.
 | Limit | Value |
 |---|---|
 | Spend per day | US$2.00 |
-| Spend per month | US$25.00 |
+| Spend per month | US$60.00 |
 | Questions per hour | 300 |
 | Routine model | gpt-5-mini |
 | Careful model | gpt-5 |
@@ -652,6 +652,17 @@ and monthly money ceilings are unchanged. And: "All AI-powered operations,
 including valuations, image analysis and voice note transcription, must count
 towards the daily AI budget." The proposal is in
 `docs/proposals/2026-12-10-ai-budget-for-conversation.md`.
+
+*Monthly ceiling raised from US$25 to US$60 by Lukas, 10 December 2026,*
+with the daily ceiling kept at US$2. His words: "retain the US$2 daily AI
+budget, with a US$60 monthly ceiling. I do not approve the US$10 daily
+budget." A US$2 day every day of a month is about US$60, so the monthly cap
+no longer cuts the service off after twelve full days. Of each day's US$2 the
+code lets market research use at most half, and searches started by the public
+Value Checker at most 30%, so customers' WhatsApp conversations always keep
+the rest (`whatsapp-agent/src/valuator/standards.ts`). Valuations already in
+the market database cost nothing and stay available when the day's money is
+spent.
 
 ### Collecting an item from a customer
 

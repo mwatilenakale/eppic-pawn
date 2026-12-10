@@ -430,7 +430,8 @@ export class Sales {
 
   #requireOwner(user: User): void {
     if (!user?.id || typeof user.id !== 'string' || !can(user, 'approvals.decide')) {
-      throw new SaleError(`Only ${this.#rules.playbook.ownerLabel} may authorise a sale.`);
+      // Said to staff, not customers: "our team" would include the person told no.
+      throw new SaleError('Only the owner may authorise a sale.');
     }
   }
 }

@@ -343,7 +343,7 @@ describe('no figure reaches a customer on WhatsApp before Lukas replies', () => 
       }
     }
 
-    assert.match(transport.to(CUSTOMER).at(-1)!, /sent your application to the manager/i, 'intake completed');
+    assert.match(transport.to(CUSTOMER).at(-1)!, /sent your application to our team/i, 'intake completed');
     assert.doesNotMatch(transport.to(CUSTOMER).join('\n'), /N\$\s?\d/, 'and still no figure');
 
     // Lukas is the one who gets the numbers.

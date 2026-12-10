@@ -87,7 +87,7 @@ describe('a pre-check with a problem', () => {
     });
 
     assert.equal(outcome.status, 'needs-attention');
-    assert.match(outcome.headline, /you can still ask the manager/i);
+    assert.match(outcome.headline, /you can still ask our team/i);
     assert.match(outcome.notes.join(' '), /condition of taking the item in/i);
     assert.doesNotMatch(JSON.stringify(outcome), /rejected|declined|refused/i, 'the website never rejects anyone');
     assert.ok(outcome.whatsappText.length > 0, 'the conversation is still offered');

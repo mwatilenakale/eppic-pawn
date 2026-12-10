@@ -57,7 +57,7 @@ function assertUnnamed(text: string, what: string): void {
 
 describe('the label comes from the playbook', () => {
   test('and is a role, not a name', () => {
-    assert.equal(rules.playbook.ownerLabel, 'the manager');
+    assert.equal(rules.playbook.ownerLabel, 'our team');
     assert.doesNotMatch(rules.playbook.ownerLabel, /lukas/i);
   });
 });
@@ -84,7 +84,7 @@ describe('across a whole application', () => {
     const said = saidToCustomer();
 
     assertUnnamed(said, 'intake');
-    assert.match(said, /the manager/i, 'and it does say who decides');
+    assert.match(said, /our team/i, 'and it does say who decides');
   });
 
   test('the approval message too', async () => {
@@ -196,7 +196,8 @@ describe('the website and the contract', () => {
     }
 
     for (const [index, page] of pages.entries()) assertUnnamed(page, `website page ${index}`);
-    assert.match(pages.join('\n'), /the manager/i, 'and the role does appear');
+    assert.match(pages.join('\n'), /our team/i, 'and the role does appear');
+    assert.doesNotMatch(pages.join('\n'), /\bthe manager\b|\bthe owner reviews\b/i, 'the old wording is gone from customer pages');
 
     // A role still called "he" is not anonymised. On a one-man shop the
     // pronoun tells a customer exactly as much as the name did — and the

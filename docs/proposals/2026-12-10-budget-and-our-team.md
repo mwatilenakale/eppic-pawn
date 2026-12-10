@@ -1,5 +1,15 @@
 # Proposal: US$10 a day for the AI, and "our team" instead of "the manager"
 
+> **Outcome, 10 December 2026.** The US$10 a day was **not approved**. Lukas:
+> "retain the US$2 daily AI budget, with a US$60 monthly ceiling. I do not
+> approve the US$10 daily budget." He then authorised Claude to amend the
+> playbook: section 9 now reads US$2.00 a day and US$60.00 a month, and the
+> header reads `Customers are told "our team"`. The "our team" part below was
+> applied as written. Fixed website wording that did not read the playbook
+> (the terms, the privacy contact, the application progress list) was changed
+> too. Staff-facing refusals now say "the owner", because "our team" includes
+> the member of staff being refused.
+
 *Claude, 10 December 2026. For Lukas to apply to `docs/playbook.md` himself
 (his choice: "I'll edit the playbook"). Nothing here changes until he does —
 the code reads both values from the playbook at runtime.*

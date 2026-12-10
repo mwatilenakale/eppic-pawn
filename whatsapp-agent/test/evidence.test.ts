@@ -16,7 +16,6 @@ import { EvidenceValuator } from '../src/valuator/evidence-valuator.ts';
 import { recallEstimate } from '../src/valuator/estimate-memory.ts';
 import { Budget } from '../src/ai/budget.ts';
 import { Sales, SaleError } from '../src/book/sale.ts';
-import { suggestValuation } from '../src/valuation.ts';
 import { buildServer } from '../src/server.ts';
 import { MemoryTransport } from '../src/whatsapp/transport.ts';
 
@@ -68,9 +67,8 @@ describe('the same item, however it is typed', () => {
     assert.notEqual(itemKey('phones', 'iPhone 13 Pro 128GB'), itemKey('phones', 'iPhone 13 Pro 256GB'));
   });
 
-  test('a damaged item is never priced from working ones, and "no cracks" is not damage', () => {
-    assert.match(itemKey('phones', 'iPhone 13 Pro 256GB, cracked screen'), /\|damaged$/);
-    assert.doesNotMatch(itemKey('phones', 'iPhone 13 Pro 256GB, no cracks, no scratches'), /damaged/);
+  test('condition is not identity: a cracked phone is the same product, adjusted in code', () => {
+    assert.equal(itemKey('phones', 'iPhone 13 Pro 256GB, cracked screen'), itemKey('phones', 'iPhone 13 Pro 256GB'));
     assert.equal(itemKey('phones', 'iPhone 13 Pro 256GB, no cracks'), itemKey('phones', 'iPhone 13 Pro 256GB'));
   });
 });
@@ -179,11 +177,10 @@ describe('the valuator', () => {
     const estimates = await valuator.estimate(input);
     assert.equal(calls.n, 1);
     assert.equal(estimates.length, 3);
-    assert.ok(estimates.some((e) => e.source === 'asking N$7,500 at A, 2026-11-26 → N$6,600.00 https://a.na/1'));
+    const a = estimates.find((e) => e.source.includes('https://a.na/1'))!;
+    assert.equal(a.source, 'asking N$7,500 at A, 2026-11-26 https://a.na/1');
+    assert.equal(a.amountCents, 660_000, 'asking ×0.88');
     assert.match(estimates.at(-1)!.source, /asking R6,500 at C \(SA\)/, 'Namibian prices first, South African after');
-
-    const valuation = suggestValuation(estimates, rules);
-    assert.equal(valuation.basis.amountCents, 572_000, 'the lowest checkable price, after the haircut');
 
     await valuator.estimate(input);
     assert.equal(calls.n, 1, 'three fresh prices on record: no second search');

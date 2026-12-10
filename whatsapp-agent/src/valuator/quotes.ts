@@ -8,6 +8,9 @@ import { formatAmount, percentOf, round } from '../money.ts';
 import { PriceMemory } from './memory.ts';
 import type { EstimateInput } from './prompt.ts';
 import { recallEstimate } from './estimate-memory.ts';
+import { EvidenceValuator } from './evidence-valuator.ts';
+import { evidenceLines, type Appraisal } from './calculator.ts';
+import type { Origin } from './service.ts';
 
 export interface ItemQuote extends PrecheckQuote { valuation: Valuation }
 
@@ -47,7 +50,7 @@ export class QuoteService {
     this.#memory = memory;
   }
 
-  async quote(input: EstimateInput): Promise<ItemQuote | null> {
+  async quote(input: EstimateInput & { details?: string; origin?: Origin }): Promise<ItemQuote | null> {
     input = { ...input, description: describeItem(input.description) };
     const key = JSON.stringify([input.categorySlug, input.variant, input.description]);
     const pending = this.#pending.get(key);
@@ -58,7 +61,7 @@ export class QuoteService {
     finally { if (this.#pending.get(key) === task) this.#pending.delete(key); }
   }
 
-  async #quote(input: EstimateInput): Promise<ItemQuote | null> {
+  async #quote(input: EstimateInput & { details?: string; origin?: Origin }): Promise<ItemQuote | null> {
     if (!input.description.trim() || missingPhoneDetails(input.description).length) return null;
     const { divisor, discountFactor, buyNowMarkupPct, minimumLoanCents, formula } = this.#rules.playbook.loanSizing;
     const remembered = this.#memory.recall(input);
@@ -75,6 +78,13 @@ export class QuoteService {
         workings: [`Recent owner correction: ${formatAmount(market)} market value`,
           `${formatAmount(remembered.loanCents)} suggested loan — still needs approval`],
       };
+    } else if (this.#valuator instanceof EvidenceValuator) {
+      // Phase 2: the one engine, with condition and mileage adjusted and every
+      // step in the workings. No cached figure is reused: the evidence itself
+      // is the cache, and the item's own condition changes the answer.
+      const answer = await this.#valuator.value(input, input.origin ?? 'website', 'wait');
+      if (!answer.appraisal) return null;
+      valuation = valuationFrom(answer.appraisal, this.#rules);
     } else {
       // Stored model output is dated evidence, never an owner correction. Do
       // not copy it into price_adjustments or let repeated guesses gain authority.
@@ -93,4 +103,19 @@ export class QuoteService {
       fromAdjustment: Boolean(remembered), belowMinimum: valuation.belowMinimum, minimumLoanCents, valuation,
     };
   }
+}
+
+/**
+ * The playbook's formula on the low end of the appraised market value — the
+ * same conservative start as "lowest market estimate" — with the appraisal's
+ * workings first and every price behind it listed.
+ */
+export function valuationFrom(appraisal: Appraisal, rules: Rules): Valuation {
+  const basis = { source: `fair market value, low end of ${appraisal.used.length} price${appraisal.used.length === 1 ? '' : 's'}`, amountCents: appraisal.marketLowCents };
+  const formula = suggestValuation([basis], rules);
+  return {
+    ...formula,
+    estimates: evidenceLines(appraisal),
+    workings: [...appraisal.workings, ...formula.workings.slice(1)],
+  };
 }

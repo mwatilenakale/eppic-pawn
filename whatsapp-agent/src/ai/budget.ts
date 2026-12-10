@@ -81,7 +81,7 @@ export function costOf(model: string, promptTokens: number, completionTokens: nu
  * change it, and a runaway conversation loop is caught by the same hourly
  * guard as a runaway valuation loop.
  */
-export type Purpose = 'valuation' | 'studio' | 'research' | 'conversation' | 'transcription';
+export type Purpose = 'valuation' | 'studio' | 'research' | 'research-public' | 'conversation' | 'transcription';
 
 export interface Verdict {
   allowed: boolean;
@@ -235,6 +235,20 @@ export class Budget {
   }
 
   /** Today's spend, by what it was for. */
+  /** Today's spend on these purposes, for the shares within the daily ceiling. */
+  spentTodayOn(purposes: Purpose[]): number {
+    const marks = purposes.map(() => '?').join(',');
+    const row = this.#store.db.prepare(
+      `SELECT COALESCE(SUM(cost_micro_usd), 0) AS spent FROM ai_spend WHERE allowed = 1 AND at >= ? AND purpose IN (${marks})`,
+    ).get(this.#startOfDay(this.#now()).toISOString(), ...purposes) as { spent: number };
+    return row.spent;
+  }
+
+  /** The day's ceiling, for working out a share of it. */
+  get dailyCeilingMicroUsd(): number {
+    return this.#rules.playbook.aiBudget.dailyMicroUsd;
+  }
+
   spendByPurpose(): { purpose: string; microUsd: number; calls: number }[] {
     return this.#store.db
       .prepare(

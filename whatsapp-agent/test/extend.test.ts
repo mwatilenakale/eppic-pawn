@@ -243,8 +243,8 @@ describe('EXTEND', () => {
     assert.match(told, /can't extend/i);
     assert.match(told, /sold for the shop to recover/i);
     assert.match(told, /collect it at any time before it is sold/i, 'redemption stays open, and it is the useful part');
-    assert.match(told, /manager/i);
-    assert.doesNotMatch(told, /Lukas/, 'customers are told "the manager"');
+    assert.match(told, /our team/i);
+    assert.doesNotMatch(told, /Lukas/, 'customers are told "our team"');
 
     // Promises nothing he has not decided: sending an item to market is still
     // *SELL <ref>*, so no date and no claim that it has happened.

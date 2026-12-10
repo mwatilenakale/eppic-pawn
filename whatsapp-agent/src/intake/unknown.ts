@@ -171,7 +171,7 @@ function waitingAgain(owner: string): string {
 function accepted(owner: string): string {
   return (
     `Good news — ${owner} says we can take a look at it 👍\n\n` +
-    "Let's get the details down so he can price it. Tell me exactly what you have: make, model, and its condition."
+    "Let's get the details down so it can be priced. Tell me exactly what you have: make, model, and its condition."
   );
 }
 

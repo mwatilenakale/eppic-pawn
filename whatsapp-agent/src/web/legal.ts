@@ -204,7 +204,7 @@ export function privacyPage(rules: Rules): string {
       <li><strong>Your ID photograph and your signature are encrypted</strong> on our server using
       AES-256-GCM, with the key held separately from the database. Someone who obtained a copy of
       our database alone could not read them.</li>
-      <li>Only the owner and authorised staff can reach the system, each through their own
+      <li>Only authorised members of our team can reach the system, each through their own
       revocable link. There are no shared passwords.</li>
       <li>Every time somebody looks up a customer record or decides an amount, that is written to
       an audit log with their name against it.</li>
@@ -285,7 +285,7 @@ export function termsPage(rules: Rules): string {
 
     <ol>
       <li>You describe the item. An estimate is produced and clearly labelled as one.</li>
-      <li><strong>The owner reviews it.</strong> No amount is confirmed to you until he has. This
+      <li><strong>Our team reviews it.</strong> No amount is confirmed to you until we have. This
       is not a formality and there is no automatic approval — the system cannot complete a deal
       on its own, by design.</li>
       <li>You bring the item in and we examine it physically.</li>
@@ -384,7 +384,7 @@ export function dataDeletionPage(rules: Rules): string {
     <div class="card">
       <h3>On WhatsApp</h3>
       <p>Message <strong>${escapeHtml(whatsapp)}</strong> and say you want your data deleted. It
-      will reach the owner.</p>
+      will reach our team.</p>
     </div>
 
     <h2>What happens</h2>
@@ -450,7 +450,7 @@ export function dataDeletionPage(rules: Rules): string {
 
     <h2>If you are not satisfied</h2>
 
-    <p>Write to the owner at <a href="mailto:${CONTACT_EMAIL}">${CONTACT_EMAIL}</a> and say so
+    <p>Write to our team at <a href="mailto:${CONTACT_EMAIL}">${CONTACT_EMAIL}</a> and say so
     plainly. We would far rather sort it out directly.</p>
 
     <h2>Contact</h2>

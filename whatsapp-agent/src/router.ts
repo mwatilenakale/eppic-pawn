@@ -380,6 +380,8 @@ export class AgentRouter {
             description: submission.item.description,
             categorySlug: submission.item.category_slug,
             variant: submission.item.variant,
+            details: measuredDetails(submission.answers),
+            origin: 'whatsapp',
           })
           .catch((error) => {
             this.#onError(error, { from: submission.customer.phone, messageId: '', type: 'text' });
@@ -1100,3 +1102,19 @@ function fromAi(need: { reason: string; why: string }): Handover {
 /** The plain acknowledgement while a person has the thread, without the AI. */
 const HELD_ACK = "Thanks — I've passed that on to the team member helping you. They'll reply here.";
 
+
+/**
+ * The measurements in the customer's answers — battery health and mileage —
+ * as plain words the condition reader understands. Only those: a question
+ * like "is the screen cracked?" answered "no" must not read as damage.
+ */
+function measuredDetails(answers: { question: string; response: string }[]): string {
+  const out: string[] = [];
+  for (const answer of answers) {
+    const number = /(\d[\d ,.]*)/.exec(answer.response)?.[1]?.replace(/[ ,]/g, '');
+    if (!number) continue;
+    if (/battery/i.test(answer.question) && Number(number) <= 100) out.push(`battery ${Number(number)}%`);
+    if (/mileage|odometer|kilomet|\bkm\b/i.test(answer.question)) out.push(`${number}${/k\b/i.test(answer.response) ? 'k' : ''} km`);
+  }
+  return out.join('; ');
+}

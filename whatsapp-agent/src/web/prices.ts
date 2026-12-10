@@ -36,7 +36,7 @@ const SOURCES: Record<string, { label: string; tier: 2 | 3; country: 'NA' | 'ZA'
 export async function pricesRequest(
   req: IncomingMessage, res: ServerResponse, url: URL, store: Store, rules: Rules, publicBaseUrl: string,
 ): Promise<boolean> {
-  const match = /^\/staff\/([A-Za-z0-9_-]{20,64})\/prices(?:\/(add|sold))?$/.exec(url.pathname);
+  const match = /^\/staff\/([A-Za-z0-9_-]{20,64})\/prices(?:\/(add|sold|clear))?$/.exec(url.pathname);
   if (!match) return false;
   const token = match[1]!;
   const user = store.staffByToken(token);
@@ -60,7 +60,9 @@ export async function pricesRequest(
   catch { send(res, 413, 'Too much'); return true; }
   if (form.get('csrf') !== token || !sameOrigin(req, publicBaseUrl)) { send(res, 403, 'Invalid form'); return true; }
 
-  const problem = match[2] === 'add' ? addPrice(store, rules, user, form) : recordSale(store, rules, user, form);
+  const problem = match[2] === 'add' ? addPrice(store, rules, user, form)
+    : match[2] === 'sold' ? recordSale(store, rules, user, form)
+      : clearCategory(store, rules, user, form);
   if (problem) { send(res, 400, problem); return true; }
   res.writeHead(303, { location: `/staff/${token}/prices?done=${match[2]}` });
   res.end();
@@ -106,7 +108,7 @@ function addPrice(store: Store, rules: Rules, user: User, form: URLSearchParams)
 }
 
 function recordSale(store: Store, rules: Rules, user: User, form: URLSearchParams): string {
-  if (!can(user, 'approvals.decide')) return `Only ${rules.playbook.ownerLabel} records a sale.`;
+  if (!can(user, 'approvals.decide')) return 'Only the owner records a sale.';
   const price = amountCents(form.get('price'));
   if (!price) return 'Give the price it sold for in N$.';
   try {
@@ -115,6 +117,41 @@ function recordSale(store: Store, rules: Rules, user: User, form: URLSearchParam
   } catch (error) {
     return error instanceof SaleError ? error.message : 'Could not record that sale.';
   }
+}
+
+/**
+ * The owner's switch for public ranges, one category at a time (roadmap
+ * section 8): a category shows ranges to the public only once it has passed
+ * its accuracy test and he has said so. Withdrawing it is immediate.
+ */
+function clearCategory(store: Store, rules: Rules, user: User, form: URLSearchParams): string {
+  if (!can(user, 'approvals.decide')) return 'Only the owner clears a category for public ranges.';
+  const category = rules.category(form.get('category') ?? '');
+  if (!category) return 'Choose a category.';
+  if (form.get('action') === 'withdraw') {
+    store.db.prepare('DELETE FROM public_range_categories WHERE category_slug = ?').run(category.slug);
+  } else {
+    if (form.get('confirm') !== 'yes') return 'Tick the box to confirm the category passed its accuracy test.';
+    store.db.prepare('INSERT OR REPLACE INTO public_range_categories (category_slug, cleared_by, cleared_at, note) VALUES (?,?,?,?)')
+      .run(category.slug, user.id, new Date().toISOString(), (form.get('note') ?? '').trim().slice(0, 300));
+  }
+  store.audit({ actor: user.id, action: form.get('action') === 'withdraw' ? 'valuation.range_withdrawn' : 'valuation.range_cleared', entity: 'category', entityId: category.slug });
+  return '';
+}
+
+/** What visitors are checking, and how often the database answered without a search. */
+function demand(store: Store): string {
+  const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
+  const totals = store.db.prepare(
+    `SELECT COUNT(*) AS checks, SUM(research IN ('running','done')) AS searched, SUM(next_step IS NOT NULL) AS converted FROM value_checks WHERE at >= ?`,
+  ).get(since) as { checks: number; searched: number | null; converted: number | null };
+  const top = store.db.prepare(
+    `SELECT p.label, COUNT(*) AS n FROM value_checks v JOIN products p ON p.key = v.product_key WHERE v.at >= ? GROUP BY v.product_key ORDER BY n DESC LIMIT 8`,
+  ).all(since) as { label: string; n: number }[];
+  if (!totals.checks) return '<p>No Value Checker use in the last 7 days.</p>';
+  const served = totals.checks - (totals.searched ?? 0);
+  return `<p>${totals.checks} checks in 7 days · ${served} answered from the database without a search (${Math.round(100 * served / totals.checks)}%) · ${totals.converted ?? 0} went on to pawn, sell or ask.</p>
+<ul class="plain">${top.map((row) => `<li>${esc(row.label)} — ${row.n}</li>`).join('')}</ul>`;
 }
 
 function render(store: Store, rules: Rules, user: User, token: string, done: string): string {
@@ -130,6 +167,7 @@ function render(store: Store, rules: Rules, user: User, token: string, done: str
 <h1>Prices</h1>
 <p>Real prices — what things are listed for, and what we sold for — make the suggested loans better. Nothing here is shown to a customer or approves anything.</p>
 ${done === 'add' ? '<p class="card"><strong>Saved.</strong> That price will be used for the next valuation of the same item.</p>' : ''}
+${done === 'clear' ? '<p class="card"><strong>Saved.</strong></p>' : ''}
 ${done === 'sold' ? '<p class="card"><strong>Sale recorded.</strong> It is off the shop page and counts as our own evidence.</p>' : ''}
 
 <form class="card" method="post" action="/staff/${esc(token)}/prices/add">${hidden}
@@ -144,6 +182,18 @@ ${done === 'sold' ? '<p class="card"><strong>Sale recorded.</strong> It is off t
 <label for="seen">Date seen</label><input class="input" id="seen" name="seen" type="date" value="${businessDate()}">
 <button class="btn btn-primary">Save the price</button>
 </form>
+
+${owner ? `<div class="card"><h2>Public value ranges</h2>
+<p>A category shows visitors a value range only after it has passed its accuracy test (median error 12–15% or less, overvaluing by more than 20% in no more than 5% of cases) and you clear it here. Until then visitors see the prices we've found and are offered a free valuation by our team.</p>
+${rules.categories.map((category) => {
+    const cleared = store.db.prepare('SELECT cleared_at FROM public_range_categories WHERE category_slug = ?').get(category.slug) as { cleared_at: string } | undefined;
+    return `<form method="post" action="/staff/${esc(token)}/prices/clear">${hidden}<input type="hidden" name="category" value="${esc(category.slug)}">
+<p><strong>${esc(category.label)}</strong> — ${cleared ? `showing ranges since ${esc(cleared.cleared_at.slice(0, 10))}` : 'ranges hidden'}</p>
+${cleared ? '<input type="hidden" name="action" value="withdraw"><button class="btn btn-secondary">Hide ranges again</button>'
+      : '<label class="choice"><input type="checkbox" name="confirm" value="yes"> This category passed its accuracy test</label><button class="btn btn-secondary">Show ranges</button>'}
+</form>`;
+  }).join('')}</div>
+<div class="card"><h2>Value Checker, last 7 days</h2>${demand(store)}</div>` : ''}
 
 ${owner ? `<div class="card"><h2>Record a sale</h2>${onSale.length === 0 ? '<p>Nothing is listed for sale.</p>' : onSale.map((sale) => `
 <form method="post" action="/staff/${esc(token)}/prices/sold">${hidden}<input type="hidden" name="sale" value="${esc(sale.id)}">

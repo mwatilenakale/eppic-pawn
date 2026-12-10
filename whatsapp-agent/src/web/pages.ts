@@ -12,6 +12,7 @@
  * inline submit indicator; private application access is handled separately.
  */
 
+import { valueCheckerSection } from './value-checker.ts';
 import { escapeHtml } from '../html.ts';
 import { BUSINESS } from '../contract/document.ts';
 import { formatAmount } from '../money.ts';
@@ -129,11 +130,13 @@ export function landingPage(rules: Rules): string {
       <h2 style="margin-bottom:var(--space-3)">What is your item worth?</h2>
       <p class="lead">Check its estimated second-hand market value, what you could borrow against it,
       and what we could offer to buy it outright. No name or number needed for an estimate.</p>
-      <a class="btn btn-primary" href="/apply">Check my item’s value</a>
+      <a class="btn btn-primary" href="/value">Check my item’s value — free</a>
     </header>
 
+    ${valueCheckerSection(rules)}
+
     <div class="card">
-      <h2>What do you have?</h2>
+      <h2>Ready to pawn or sell?</h2>
       <ul class="category-grid stagger-children" style="margin-top:var(--space-4)">${categories}</ul>
     </div>
 

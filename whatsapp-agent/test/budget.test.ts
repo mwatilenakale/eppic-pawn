@@ -93,9 +93,9 @@ describe('the ceilings hold', () => {
     clock = new Date('2026-12-06T00:05:00.000Z');
     assert.equal(gate.check('valuation').allowed, true, 'a new day gets a new daily allowance');
 
-    // Spend past the US$25 month.
-    for (let i = 0; i < 3; i += 1) {
-      clock = new Date(`2026-12-0${6 + i}T01:00:00.000Z`);
+    // Spend past the US$60 month: five days of US$13.50 each.
+    for (let i = 0; i < 5; i += 1) {
+      clock = new Date(`2026-12-${String(6 + i).padStart(2, '0')}T01:00:00.000Z`);
       gate.record('valuation', { model: 'gpt-5-pro', promptTokens: 100_000, completionTokens: 100_000 });
     }
     clock = new Date('2026-12-20T09:00:00.000Z');
@@ -106,7 +106,7 @@ describe('the ceilings hold', () => {
 
   test('a new month clears the monthly ceiling', () => {
     const gate = budget();
-    for (let i = 0; i < 3; i += 1) {
+    for (let i = 0; i < 5; i += 1) {
       clock = new Date(`2026-12-0${1 + i}T01:00:00.000Z`);
       gate.record('valuation', { model: 'gpt-5-pro', promptTokens: 100_000, completionTokens: 100_000 });
     }

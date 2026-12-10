@@ -25,6 +25,7 @@ import type { Budget } from '../ai/budget.ts';
 import type { EstimateInput } from './prompt.ts';
 import { TIER } from './standards.ts';
 import type { NewEvidence } from './evidence.ts';
+import { sameProduct, type ProductIdentity } from './identity.ts';
 
 const ENDPOINT = 'https://api.openai.com/v1/responses';
 const MIN_NAD = 50;
@@ -44,7 +45,7 @@ export const RESEARCH_SCHEMA = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['title', 'price', 'currency', 'kind', 'url', 'seller', 'country', 'condition', 'listed_on'],
+        required: ['title', 'price', 'currency', 'kind', 'url', 'seller', 'country', 'condition', 'listed_on', 'mileage_km', 'year'],
         properties: {
           title: { type: 'string', description: 'The item as the listing names it' },
           price: { type: 'number', description: 'The price exactly as shown on the page' },
@@ -55,6 +56,8 @@ export const RESEARCH_SCHEMA = {
           country: { type: 'string', enum: ['NA', 'ZA', 'other'] },
           condition: { type: 'string', description: 'As the listing states it, or "not stated"' },
           listed_on: { type: ['string', 'null'], description: 'The date shown on the listing (YYYY-MM-DD), or null' },
+          mileage_km: { type: ['number', 'null'], description: 'Vehicles: the mileage the listing states, else null' },
+          year: { type: ['number', 'null'], description: 'The model year the listing states, else null' },
         },
       },
     },
@@ -72,6 +75,8 @@ interface RawListing {
   country: 'NA' | 'ZA' | 'other';
   condition: string;
   listed_on: string | null;
+  mileage_km?: number | null;
+  year?: number | null;
 }
 
 export interface ResearchResult {
@@ -119,12 +124,14 @@ export class MarketResearcher {
     return this.#pinned ?? this.#budget?.modelFor('routine') ?? 'gpt-5-mini';
   }
 
-  async research(input: EstimateInput, key: string): Promise<ResearchResult | null> {
+  async research(input: EstimateInput, product: ProductIdentity | string, purpose: 'research' | 'research-public' = 'research'): Promise<ResearchResult | null> {
     const model = this.modelFor(input.categorySlug);
+    const identity = typeof product === 'string' ? null : product;
+    const key = typeof product === 'string' ? product : product.key;
     if (this.#budget) {
-      const verdict = this.#budget.check('research');
+      const verdict = this.#budget.check(purpose);
       if (!verdict.allowed) {
-        this.#budget.recordRefusal('research', model, verdict.reason);
+        this.#budget.recordRefusal(purpose, model, verdict.reason);
         return null;
       }
     }
@@ -143,7 +150,7 @@ export class MarketResearcher {
           reasoning: { effort: 'low' },
           input: [
             { role: 'system', content: researchInstructions() },
-            { role: 'user', content: researchRequest(this.#rules, input) },
+            { role: 'user', content: researchRequest(this.#rules, input, identity) },
           ],
           text: { format: { type: 'json_schema', name: 'market_listings', strict: true, schema: RESEARCH_SCHEMA } },
         }),
@@ -152,7 +159,7 @@ export class MarketResearcher {
 
       const payload = await response.json() as ResponsesPayload;
       const searches = (payload.output ?? []).filter((entry) => entry.type === 'web_search_call');
-      this.#budget?.record('research', {
+      this.#budget?.record(purpose, {
         model,
         promptTokens: payload.usage?.input_tokens ?? 0,
         completionTokens: payload.usage?.output_tokens ?? 0,
@@ -167,20 +174,20 @@ export class MarketResearcher {
       if (!text) return { evidence: [], rejected: [], searches: searches.length };
 
       const listings = (JSON.parse(text) as { listings: RawListing[] }).listings ?? [];
-      return { ...this.#check(listings, seen, input, key), searches: searches.length };
+      return { ...this.#check(listings, seen, input, key, identity), searches: searches.length };
     } catch (error) {
       this.#onError(error);
       return null;
     }
   }
 
-  #check(listings: RawListing[], seen: Set<string>, input: EstimateInput, key: string): Omit<ResearchResult, 'searches'> {
+  #check(listings: RawListing[], seen: Set<string>, input: EstimateInput, key: string, identity: ProductIdentity | null): Omit<ResearchResult, 'searches'> {
     const evidence: NewEvidence[] = [];
     const rejected: { url: string; reason: string }[] = [];
     const today = this.#now().toISOString().slice(0, 10);
 
     for (const listing of listings) {
-      const reason = whyNot(listing, seen);
+      const reason = whyNot(listing, seen) || (identity && !sameProduct(identity, `${listing.title} ${listing.year ?? ''}`) ? 'a different model, storage, engine or year' : '');
       if (reason) {
         rejected.push({ url: String(listing.url ?? ''), reason });
         continue;
@@ -202,6 +209,8 @@ export class MarketResearcher {
         url: listing.url,
         seenOn: shownOn ?? today,
         capturedBy: 'ai-research',
+        mileageKm: typeof listing.mileage_km === 'number' && listing.mileage_km > 0 && listing.mileage_km < 2_000_000 ? Math.round(listing.mileage_km) : null,
+        modelYear: typeof listing.year === 'number' && listing.year > 1980 && listing.year < 2100 ? Math.round(listing.year) : null,
         note: [
           listing.kind === 'sold' ? 'the page says sold; stored as an asking price' : '',
           shownOn ? '' : 'listing date not shown; date is when it was found',
@@ -260,11 +269,14 @@ function researchInstructions(): string {
   ].join('\n');
 }
 
-function researchRequest(rules: Rules, input: EstimateInput): string {
+function researchRequest(rules: Rules, input: EstimateInput, identity: ProductIdentity | null): string {
   const category = rules.categories.find((entry) => entry.slug === input.categorySlug);
   return [
     `Category: ${category?.label ?? input.categorySlug}${input.variant ? ` (${input.variant})` : ''}`,
-    `Item: ${input.description}`,
+    // The product, not the customer's item: its condition is adjusted for in
+    // code, so listings in any condition are useful as long as they say which.
+    `Item: ${identity && identity.match !== 'loose' ? identity.label : input.description}`,
+    'Listings in any condition are useful — state the condition each one gives. For vehicles, give mileage and year.',
     '',
     'Find up to 8 current second-hand listings of this item with their prices.',
   ].join('\n');

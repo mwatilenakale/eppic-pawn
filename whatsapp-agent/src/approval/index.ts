@@ -434,6 +434,9 @@ function isAmount(token: string): boolean {
 
 /** Section 3 takes the lowest estimate everywhere; so does the section 5 line. */
 function lowestEstimate(valuation: Valuation | null): number | null {
+  // The figure the formula started from; for an appraisal, the low end of
+  // the market value rather than the cheapest single listing.
+  if (valuation?.basis && valuation.basis.amountCents > 0) return valuation.basis.amountCents;
   const amounts = (valuation?.estimates ?? []).map((estimate) => estimate.amountCents).filter((amount) => amount > 0);
   return amounts.length > 0 ? Math.min(...amounts) : null;
 }
@@ -479,7 +482,7 @@ export function composeApprovalMessage(
     }
     // Every price behind the figure, with its link, so it can be checked —
     // not only the one the formula started from.
-    if (valuation.estimates.length > 1) {
+    if (valuation.estimates.length > 1 || /low end of/.test(valuation.basis.source)) {
       lines.push('');
       lines.push(`*Prices behind this (${valuation.estimates.length}):*`);
       for (const estimate of valuation.estimates) lines.push(`  • ${formatAmount(estimate.amountCents)} — ${estimate.source}`);

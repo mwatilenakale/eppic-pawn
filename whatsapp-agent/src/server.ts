@@ -17,6 +17,8 @@ import { createValuator } from './valuator/index.ts';
 import { EvidenceValuator } from './valuator/evidence-valuator.ts';
 import { MarketResearcher } from './valuator/research.ts';
 import { pricesRequest } from './web/prices.ts';
+import { valueCheckerRequest } from './web/value-checker.ts';
+import type { ValuationService } from './valuator/service.ts';
 import { createBrain, type ConversationBrain } from './brain/index.ts';
 import { Budget } from './ai/budget.ts';
 import { ContractError } from './store/index.ts';
@@ -86,7 +88,7 @@ export function buildServer(
   const valuator =
     overrides.valuator === undefined
       ? useEvidence
-        ? new EvidenceValuator(store, rules, new MarketResearcher(config.openaiApiKey!, rules, { budget }))
+        ? new EvidenceValuator(store, rules, new MarketResearcher(config.openaiApiKey!, rules, { budget }), budget)
         : createValuator(
           { openai: config.openaiApiKey, anthropic: config.anthropicApiKey, provider: config.valuatorProvider },
           rules,
@@ -140,10 +142,11 @@ export function buildServer(
     }
   };
 
+  const valuationService = valuator instanceof EvidenceValuator ? valuator.service : null;
   const inFlight = new Set<Promise<void>>();
   const mailer = overrides.verificationMailer ?? verificationMailer(config);
   const server = createServer((request, response) => {
-    const work = handleRequest(request, response, config, router, contracts, store, priceIt, twilioTransport, mailer).catch((error) => {
+    const work = handleRequest(request, response, config, router, contracts, store, priceIt, twilioTransport, mailer, valuationService).catch((error) => {
       console.error('[server]', error);
       if (!response.headersSent) respond(response, 500, 'Internal error');
     });
@@ -169,12 +172,18 @@ async function handleRequest(
   priceIt: (categorySlug: string, variant: string | null, description: string) => Promise<PrecheckQuote | null>,
   twilioTransport?: TwilioTransport,
   mailer?: VerificationMailer,
+  valuationService: ValuationService | null = null,
 ): Promise<void> {
   const url = new URL(request.url ?? '/', `http://${request.headers.host ?? 'localhost'}`);
   const rules = getRules();
 
   if (await applicationRequest(request, response, url, store, rules, config.publicBaseUrl, mailer)) return;
   if (await pricesRequest(request, response, url, store, rules, config.publicBaseUrl)) return;
+  if (await valueCheckerRequest(request, response, url, {
+    store, rules, publicBaseUrl: config.publicBaseUrl,
+    service: valuationService,
+    secret: config.whatsapp.appSecret || config.publicBaseUrl,
+  })) return;
 
   if (await inspectionRequest(request, response, url, store, rules, readBody, respondHtml, (jobId) => {
     // Fire and forget: the inspector's page must not wait on WhatsApp, and a

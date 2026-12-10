@@ -1874,7 +1874,9 @@ export class Store {
 
 function migrate(db: DatabaseSync, path = ':memory:'): void {
   const { user_version: version } = db.prepare('PRAGMA user_version').get() as { user_version: number };
-  if (version > 0 && version < MIGRATIONS.length && path !== ':memory:') backupBeforeMigrating(db, path, version);
+  const upgrading = version > 0 && version < MIGRATIONS.length;
+  const before = upgrading ? recordCounts(db) : null;
+  const backup = upgrading && path !== ':memory:' ? backupBeforeMigrating(db, path, version) : null;
   for (let index = version; index < MIGRATIONS.length; index += 1) {
     db.exec('BEGIN');
     try {
@@ -1886,6 +1888,49 @@ function migrate(db: DatabaseSync, path = ':memory:'): void {
       throw error;
     }
   }
+  if (before) verifyMigration(db, before, version, backup);
+}
+
+/**
+ * The tables whose rows are the business: customers, their conversations,
+ * items, loans, money, and what the valuation engine has learned. Counted
+ * before and after every upgrade, and in every pre-migration backup.
+ */
+export const RECORD_TABLES = [
+  'customers', 'conversations', 'messages', 'items', 'item_photos', 'inspections', 'valuations', 'approvals', 'loans',
+  'ledger_entries', 'contracts', 'waivers', 'users', 'sale_authorizations', 'imported_rows', 'market_observations',
+  'price_adjustments', 'market_evidence', 'products', 'web_applications', 'web_application_uploads', 'staff_messages',
+  'ai_turns', 'audit_log',
+];
+
+export function recordCounts(db: DatabaseSync): Record<string, number> {
+  const existing = new Set((db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map((row) => row.name));
+  const counts: Record<string, number> = {};
+  for (const table of RECORD_TABLES) {
+    if (existing.has(table)) counts[table] = Number((db.prepare(`SELECT COUNT(*) AS n FROM "${table}"`).get() as { n: number }).n);
+  }
+  return counts;
+}
+
+/**
+ * After an upgrade, every record that was there is still there. Migrations
+ * only ever add, so a count that went down means something is badly wrong:
+ * the server refuses to start, Render keeps the previous version serving, and
+ * the verified backup taken a moment ago is the way back.
+ */
+function verifyMigration(db: DatabaseSync, before: Record<string, number>, fromVersion: number, backup: string | null): void {
+  const after = recordCounts(db);
+  const lost = Object.entries(before).filter(([table, count]) => (after[table] ?? 0) < count).map(([table, count]) => `${table} ${count}→${after[table] ?? 0}`);
+  const summary = Object.entries(before).map(([table, count]) => `${table}=${count}`).join(' ');
+  if (lost.length) {
+    console.error(`[eppic] ${new Date().toISOString()} event=storage.migration_lost_records ${lost.join(', ')} backup=${JSON.stringify(backup)}`);
+    throw new Error(`Upgrade lost records (${lost.join(', ')}). Restore ${backup ?? 'the latest backup'}.`);
+  }
+  console.log(`[eppic] ${new Date().toISOString()} event=storage.migration_verified from=${fromVersion} to=${MIGRATIONS.length} records_intact=yes ${summary}`);
+  db.prepare('INSERT INTO audit_log (id, at, actor, action, entity, entity_id, details) VALUES (?,?,?,?,?,?,?)').run(
+    randomUUID(), new Date().toISOString(), 'system', 'storage.migrated', 'database', `v${fromVersion}-to-v${MIGRATIONS.length}`,
+    JSON.stringify({ backup, before, after }),
+  );
 }
 
 
@@ -1910,6 +1955,24 @@ export function backupBeforeMigrating(db: DatabaseSync, path: string, fromVersio
   const stamp = now.toISOString().replace(/[:.]/g, '-').replace(/-\d{3}Z$/, 'Z');
   const target = join(folder, `pre-migration-v${fromVersion}-to-v${MIGRATIONS.length}-${stamp}.db`);
   db.exec(`VACUUM INTO '${target.replace(/'/g, "''")}'`);
-  console.log(`[eppic] ${now.toISOString()} event=storage.backup_before_migration from=${fromVersion} to=${MIGRATIONS.length} file=${JSON.stringify(target)}`);
+
+  // A backup nobody opened is a rumour (backup.ts). Open the copy on its own,
+  // as a restore would, and require SQLite to call it sound and every record
+  // count to match the live file. Otherwise no upgrade.
+  const live = recordCounts(db);
+  const copy = new DatabaseSync(target, { readOnly: true });
+  let integrity = 'unknown';
+  let copied: Record<string, number> = {};
+  try {
+    integrity = String((copy.prepare('PRAGMA integrity_check').get() as Record<string, unknown>)?.['integrity_check'] ?? 'unknown');
+    copied = recordCounts(copy);
+  } finally {
+    copy.close();
+  }
+  const differs = Object.keys(live).filter((table) => copied[table] !== live[table]);
+  if (integrity !== 'ok' || differs.length) {
+    throw new Error(`The pre-migration backup ${target} did not verify (integrity ${integrity}${differs.length ? `; counts differ: ${differs.join(', ')}` : ''}). Not upgrading.`);
+  }
+  console.log(`[eppic] ${now.toISOString()} event=storage.backup_before_migration from=${fromVersion} to=${MIGRATIONS.length} file=${JSON.stringify(target)} integrity=ok counts_match=yes`);
   return target;
 }
