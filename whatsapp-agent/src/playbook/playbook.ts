@@ -175,6 +175,14 @@ export interface Playbook {
     /** Vehicles are not collected. Stated in the document, read, not assumed. */
     vehiclesExcluded: boolean;
   };
+  /**
+   * Days of silence after which an enquiry has ended and its photos are
+   * deleted, unless the item has a signed contract ("What we keep from an
+   * enquiry", Lukas, 10 December 2026). Null when the document states no
+   * number: then nothing is deleted, because deleting is the irreversible
+   * direction.
+   */
+  enquiryPhotoDays: number | null;
   /** Documents the customer brings in (section 5). */
   requirements: string[];
   /**
@@ -252,6 +260,7 @@ export function loadPlaybook(path: string): Playbook {
     ...readGraceAndPartials(path, need(SECTIONS.rates, 'interest rates & terms')),
     collections: readCollections(path, need(SECTIONS.collections, 'default & collections')),
     collectionService: readCollectionService(path, markdown),
+    enquiryPhotoDays: readEnquiryPhotoDays(markdown),
     ...readRequirements(path, need(SECTIONS.requirements, 'requirements')),
     screening,
     detailPhotos: readDetailPhotos(path, need(SECTIONS.screening, 'item screening checklists')),
@@ -546,6 +555,14 @@ function readCollectionService(path: string, markdown: string): Playbook['collec
     largestItem,
     vehiclesExcluded: /vehicles? (cannot|can not|are not|may not)/i.test(block),
   };
+}
+
+/** "An enquiry ends after **14 days** of silence", in "What we keep from an enquiry". */
+function readEnquiryPhotoDays(markdown: string): number | null {
+  const block = namedSubsection(markdown, /what we keep from an enquiry/i);
+  const match = block ? /enquiry ends after\s+\**(\d+)\s*days?\**\s+of silence/i.exec(plain(block)) : null;
+  const days = match ? Number(match[1]) : null;
+  return days !== null && days >= 1 && days <= 3650 ? days : null;
 }
 
 function readAiBudget(path: string, block: string): AiBudget {

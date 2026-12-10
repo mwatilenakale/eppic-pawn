@@ -25,6 +25,11 @@
  *    ("ledger entries cannot be deleted — post a reversing entry instead").
  *    So the deletion page describes a request handled by a person, with a
  *    real limit named, rather than an automated erasure that does not exist.
+ *  - **The one thing deleted automatically is enquiry photographs**, since
+ *    December 2026 (`store/retention.ts`, playbook section 9): the image
+ *    files of an enquiry that went quiet for the playbook's number of days
+ *    with no signed contract. Their records and the details read from them
+ *    stay. The pages state the number only when the playbook gives one.
  *  - **ID photographs and signatures are encrypted at rest** with AES-256-GCM
  *    (`store/media.ts`), under a key held outside the database. Stated,
  *    because it is unusually good and it is true.
@@ -94,6 +99,23 @@ function legalPage(title: string, intro: string, body: string, whatsapp: string)
   WhatsApp ${escapeHtml(whatsapp)} &middot; <a href="mailto:${CONTACT_EMAIL}">${CONTACT_EMAIL}</a></footer>
 </div></body>
 </html>`;
+}
+
+/**
+ * What happens to enquiry photographs — said only because the code does it
+ * (`store/retention.ts`), with the number read from the playbook. With no
+ * number there, nothing is deleted automatically, and the page says nothing
+ * it cannot keep.
+ */
+function photoRetention(rules: Rules): string {
+  const days = rules.playbook.enquiryPhotoDays;
+  if (days === null) return '';
+  return `<p><strong>Photographs and documents from an enquiry are deleted automatically.</strong>
+    If ${days} days pass with no messages between us and no loan agreement has been signed,
+    we delete the photographs and documents you sent for that enquiry, including any ID
+    photograph. We keep only a note that they were sent, and the item details we read from
+    them, such as the model, storage or battery health. If you sign a loan agreement, your ID
+    and item photographs are kept with the loan record, as the law requires.</p>`;
 }
 
 export function privacyPage(rules: Rules): string {
@@ -221,8 +243,11 @@ export function privacyPage(rules: Rules): string {
     Namibian tax and company law requires us to — which is a matter of years, not months, and
     applies even after your loan is settled and your item returned.</p>
 
-    <p>Information not tied to a completed transaction — an enquiry that went nowhere, a website
-    valuation check — is of no use to us and is not deliberately retained.</p>
+    ${photoRetention(rules)}
+
+    <p>We keep our WhatsApp conversation with you as our record of what was said, including
+    any details read from your photographs. You can ask us to delete it — see
+    <a href="/data-deletion">Delete My Data</a>.</p>
 
     <h2>Your rights, and how to use them</h2>
 
@@ -404,7 +429,7 @@ export function dataDeletionPage(rules: Rules): string {
     <h2>What we will delete</h2>
 
     <ul>
-      <li>Your photographs of an item, where no loan went ahead.</li>
+      <li>Your photographs of an item, where no loan went ahead.${rules.playbook.enquiryPhotoDays !== null ? ` These are deleted automatically ${rules.playbook.enquiryPhotoDays} days after our conversation goes quiet, so you may not need to ask.` : ''}</li>
       <li>Your ID photograph, where no loan went ahead.</li>
       <li>Your WhatsApp conversation with us.</li>
       <li>Enquiries and website valuation checks that did not become a transaction.</li>

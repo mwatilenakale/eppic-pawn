@@ -1118,6 +1118,19 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX benchmark_runs_at ON benchmark_runs(at);
   `,
+
+  // 28 — what we keep from an enquiry (playbook section 9, Lukas,
+  // 10 December 2026). The picture is deleted once an enquiry ends with no
+  // signed contract; the row is not. It keeps what kind of photo it was, when
+  // it came, its digest, its size and what was read from it, so the file
+  // never looks as though nothing was sent. `discarded_at` marks a photo
+  // whose image is gone.
+  `
+  ALTER TABLE item_photos ADD COLUMN bytes INTEGER;
+  ALTER TABLE item_photos ADD COLUMN read_as TEXT NOT NULL DEFAULT '';
+  ALTER TABLE item_photos ADD COLUMN discarded_at TEXT;
+  ALTER TABLE web_application_uploads ADD COLUMN discarded_at TEXT;
+  `,
 ];
 
 

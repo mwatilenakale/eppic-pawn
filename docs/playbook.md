@@ -706,11 +706,11 @@ store the information, keep track of conversations."*
 | The photo, once the enquiry ends with no signed contract | **Deleted** |
 | Identity documents, once a contract is signed | **Kept**, as part of the loan record |
 
-**[decide]** — how many days of silence end an enquiry. Thirty is the
-proposal: long enough that a customer who takes a fortnight to come in still
-has their photos on file for staff to compare against the item carried
-through the door, short enough that nothing accumulates. Change the number
-here.
+**An enquiry ends after 14 days of silence.** Lukas, 10 December 2026. Once
+nothing has been said by either side for 14 days, the item has no signed
+contract, and no decision of ours is still pending, its photos are deleted. A customer who takes longer than two weeks
+to come in arrives with no photos on file to compare against the item, and is
+inspected in person as usual. Change the number here.
 
 A record that a photo existed is always kept — what kind, when it arrived,
 and what was read from it — even after the image itself is gone. Deleting

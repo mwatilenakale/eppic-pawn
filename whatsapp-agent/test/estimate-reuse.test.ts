@@ -6,6 +6,8 @@ import { QuoteService } from '../src/valuator/quotes.ts';
 import { PriceMemory, fingerprint } from '../src/valuator/memory.ts';
 import { recallEstimate } from '../src/valuator/estimate-memory.ts';
 import { invalidatePrice } from '../src/valuator/refresh.ts';
+import { EvidenceValuator } from '../src/valuator/evidence-valuator.ts';
+import type { MarketResearcher } from '../src/valuator/research.ts';
 
 const rules = loadRules();
 const input = { categorySlug: 'phones', variant: 'iphone',
@@ -31,6 +33,24 @@ test('repeated estimates reuse AI evidence without creating approvals or extendi
     const observed = store.db.prepare('SELECT observed_at FROM market_observations').get()!.observed_at as string;
     const expiry = new Date(Date.parse(observed) + rules.playbook.adjustmentMemoryDays * 86_400_000);
     assert.equal(recallEstimate(store, rules, input, expiry), null);
+  } finally { store.close(); }
+});
+
+// conversation-design.md item 4: with the evidence engine in front (the
+// production path), a recent owner correction still answers first, without
+// a market search.
+test('an owner correction answers before the evidence engine is asked, so no search is made', async () => {
+  const store = new Store(':memory:');
+  try {
+    const owner = store.ensureUser({ name: 'Lukas', phone: '+264811110000', role: 'owner' });
+    let searches = 0;
+    const researcher = { async research() { searches += 1; return null; } } as unknown as MarketResearcher;
+    const quotes = new QuoteService(store, rules, new EvidenceValuator(store, rules, researcher));
+    new PriceMemory(store, rules).remember({ key: input, loanCents: 400_000, adjustedBy: owner.id });
+    const quote = (await quotes.quote(input))!;
+    assert.equal(quote.fromAdjustment, true);
+    assert.equal(quote.loanCents, 400_000);
+    assert.equal(searches, 0);
   } finally { store.close(); }
 });
 

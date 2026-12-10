@@ -14,6 +14,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { MIGRATIONS } from './schema.ts';
 import { MediaStore } from './media.ts';
+import { log } from '../log.ts';
 import { generateStaffToken, hashStaffToken } from '../staff/access.ts';
 import type { MarketEstimate } from '../valuation.ts';
 import type { EstimateInput, MarketObservation } from '../valuator/prompt.ts';
@@ -816,21 +817,37 @@ export class Store {
     });
   }
 
-  /** Stores a photo encrypted on disk and links it to the item. */
-  addPhoto(photo: { itemId: string; kind: string; content: Buffer; extension?: string }): { id: string; path: string } {
+  /**
+   * Stores a photo encrypted on disk and links it to the item. `readAs` is
+   * what the AI read from it, kept with the record because the picture
+   * itself may be deleted once the enquiry ends (playbook section 9).
+   */
+  addPhoto(photo: { itemId: string; kind: string; content: Buffer; extension?: string; readAs?: string }): { id: string; path: string } {
     if (!this.media) throw new Error('Store was created without a media directory — cannot store photos');
     const stored = this.media.put(photo.content, photo.extension ?? 'jpg');
     const id = randomUUID();
     this.db
-      .prepare('INSERT INTO item_photos (id, item_id, kind, media_path, sha256, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(id, photo.itemId, photo.kind, stored.path, stored.sha256, this.#now());
+      .prepare('INSERT INTO item_photos (id, item_id, kind, media_path, sha256, created_at, bytes, read_as) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(id, photo.itemId, photo.kind, stored.path, stored.sha256, this.#now(), stored.bytes, (photo.readAs ?? '').slice(0, 500));
+    // Sizes are logged so whether photos need shrinking on receipt can be
+    // measured rather than guessed (conversation-design.md, item 1).
+    log('media.photo_stored', { kind: photo.kind, bytes: stored.bytes });
     return { id, path: stored.path };
   }
 
-  photos(itemId: string): { id: string; kind: string; media_path: string; sha256: string }[] {
+  /** What was read from a photo, once the AI has looked at it. */
+  notePhotoReading(photoId: string, readAs: string): void {
+    this.db.prepare("UPDATE item_photos SET read_as = ? WHERE id = ? AND read_as = ''").run(readAs.slice(0, 500), photoId);
+  }
+
+  /**
+   * Every photo the customer provided, including those whose image has since
+   * been deleted: a photo that was sent still counts as sent.
+   */
+  photos(itemId: string): { id: string; kind: string; media_path: string; sha256: string; read_as: string; discarded_at: string | null }[] {
     return this.db
-      .prepare('SELECT id, kind, media_path, sha256 FROM item_photos WHERE item_id = ? ORDER BY created_at')
-      .all(itemId) as { id: string; kind: string; media_path: string; sha256: string }[];
+      .prepare('SELECT id, kind, media_path, sha256, read_as, discarded_at FROM item_photos WHERE item_id = ? ORDER BY created_at')
+      .all(itemId) as { id: string; kind: string; media_path: string; sha256: string; read_as: string; discarded_at: string | null }[];
   }
 
   saveInspection(inspection: {

@@ -1354,7 +1354,7 @@ export class IntakeAgent {
       && !DOCUMENT_PHOTO_KINDS.has(question.photoKind ?? '') && (question.photoKind ?? 'item') === reading.kind);
 
     if (wanted) {
-      this.#storePhoto(customer, conversationId, state, wanted, media);
+      this.#storePhoto(customer, conversationId, state, wanted, media, reading.shows);
       this.#record(state, wanted, `[photo received] ${reading.shows}`.trim(), true);
       return { replies: [copy.photoReceived, ...this.#nextPrompt(customer, conversationId, state)] };
     }
@@ -1368,7 +1368,7 @@ export class IntakeAgent {
       const asks = (state.photoAsks ??= {});
       asks[current.id] = (asks[current.id] ?? 0) + 1;
       if (asks[current.id]! >= 3) {
-        this.#storePhoto(customer, conversationId, state, current, media);
+        this.#storePhoto(customer, conversationId, state, current, media, reading.shows);
         this.#record(state, current, `[photo received — the AI read it as: ${reading.shows}]`, null);
         return { replies: [copy.photoReceived, ...this.#nextPrompt(customer, conversationId, state)] };
       }
@@ -1380,7 +1380,7 @@ export class IntakeAgent {
       // asks for it properly, as a document, when its turn comes.
       const extras = (state.extraPhotos ?? 0) + 1;
       state.extraPhotos = extras;
-      if (extras <= MOST_EXTRA_PHOTOS) this.#storePhoto(customer, conversationId, state, { photoKind: 'extra' }, media);
+      if (extras <= MOST_EXTRA_PHOTOS) this.#storePhoto(customer, conversationId, state, { photoKind: 'extra' }, media, reading.shows);
       return { replies: [current.kind === 'photo' ? copy.photoExpected(current.ask) : copy.moreThanAsked(current.ask)] };
     }
     return null;
@@ -1488,6 +1488,7 @@ export class IntakeAgent {
     state: IntakeState,
     question: Pick<Question, 'photoKind'>,
     media: NonNullable<Incoming['media']>,
+    readAs = '',
   ): void {
     const item = state.itemId ? this.#store.item(state.itemId)! : this.#ensureItem(customer, conversationId, state, '');
     if (!this.#store.media) return; // media storage disabled — answers still recorded
@@ -1496,6 +1497,7 @@ export class IntakeAgent {
       kind: question.photoKind ?? 'item',
       content: media.content,
       extension: media.extension,
+      readAs,
     });
   }
 

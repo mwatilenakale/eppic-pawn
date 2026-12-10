@@ -17,6 +17,7 @@ import { createValuator } from './valuator/index.ts';
 import { EvidenceValuator } from './valuator/evidence-valuator.ts';
 import { NightlyRefresh } from './valuator/nightly-refresh.ts';
 import { Benchmark } from './valuator/benchmark.ts';
+import { PhotoRetention } from './store/retention.ts';
 import { MarketResearcher } from './valuator/research.ts';
 import { pricesRequest } from './web/prices.ts';
 import { valueCheckerRequest } from './web/value-checker.ts';
@@ -150,6 +151,9 @@ export function buildServer(
   const benchmark = new Benchmark(store, rules);
   const refresh = valuationService ? new NightlyRefresh(store, valuationService, budget, undefined, () => benchmark.productsNeedingPrices()) : null;
   const stopRefresh = refresh && overrides.valuator === undefined ? refresh.start() : () => {};
+  // Enquiry photos deleted once the enquiry has ended (store/retention.ts) —
+  // only on a database this server opened itself, never a test's.
+  const stopRetention = ownsStore && store.media ? new PhotoRetention(store, rules).start() : () => {};
   const inFlight = new Set<Promise<void>>();
   const mailer = overrides.verificationMailer ?? verificationMailer(config);
   const server = createServer((request, response) => {
@@ -163,6 +167,7 @@ export function buildServer(
 
   const shutdown = async (): Promise<void> => {
     stopRefresh();
+    stopRetention();
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
     await Promise.allSettled([...inFlight]);
     if (ownsStore) store.close();

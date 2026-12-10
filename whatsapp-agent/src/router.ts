@@ -622,6 +622,7 @@ export class AgentRouter {
     let note = '';
     let via: 'text' | 'image' | 'voice' = 'text';
     let image: { content: Buffer; mimeType: string; extension: string } | null = null;
+    let storedPhotoId: string | null = null;
 
     if (event.type === 'audio' && event.mediaId) {
       if (this.#brain) {
@@ -637,7 +638,7 @@ export class AgentRouter {
         if (media.mimeType.startsWith('image/')) image = media;
         note = media.mimeType === 'application/pdf' ? '[PDF document]' : '[photo]';
         const itemId = this.#intake.itemFor(customer.phone);
-        if (itemId && this.#store.media) this.#store.addPhoto({ itemId, kind: 'extra', content: media.content, extension: media.extension });
+        if (itemId && this.#store.media) storedPhotoId = this.#store.addPhoto({ itemId, kind: 'extra', content: media.content, extension: media.extension }).id;
       } catch {
         note = `[${event.type} that could not be opened]`;
       }
@@ -662,7 +663,10 @@ export class AgentRouter {
         }, showImage)).value
       : null;
 
-    if (image && reading?.photo) note = `[photo] ${reading.photo.shows}${text ? ` — caption: ${text}` : ''}`;
+    if (image && reading?.photo) {
+      note = `[photo] ${reading.photo.shows}${text ? ` — caption: ${text}` : ''}`;
+      if (storedPhotoId) this.#store.notePhotoReading(storedPhotoId, reading.photo.shows);
+    }
     const body = note && text && !note.includes(text) ? `${note} — ${text}` : note || text;
     const recorded = this.#store.recordInbound({
       conversationId: conversation.id, providerMessageId: event.messageId, body, at: metaTimestampToIso(event.timestamp),

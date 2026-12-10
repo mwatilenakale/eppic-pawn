@@ -30,8 +30,13 @@ Nobody commits directly to `main`.
 
 ### Which branch Render actually deploys — read this before assuming
 
-> **Render service `eppic-pawn` (`srv-dc9nd73rjlhs73fjuvbg`) deploys from
-> `claude/pawnshop-system-iterative-nq35b0`, not from `main`.**
+> **Update, 10 December 2026: production deploys `main`.** `render.yaml`
+> names `branch: main`, and the live site serves the Value Checker, which
+> exists only on `main`. The paragraph below describes 5–9 December and is
+> kept for the history. Still: check, do not assume.
+>
+> ~~**Render service `eppic-pawn` (`srv-dc9nd73rjlhs73fjuvbg`) deploys from
+> `claude/pawnshop-system-iterative-nq35b0`, not from `main`.**~~
 
 This file said "`main` is what the hosting deploys" for three days while it
 was not true, and that cost three days. On 5 December the service was pointed

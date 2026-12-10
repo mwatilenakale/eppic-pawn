@@ -331,8 +331,8 @@ at a time.
 1. ~~**Photo retention**~~ — **answered 10 December 2026**: extract the
    details, keep those and the conversation, discard the image when the
    enquiry dies without a contract; identity documents are kept once a
-   contract is signed. See section 4. The one number still outstanding is how
-   many days of silence counts as dead.
+   contract is signed. See section 4. **14 days of silence** (owner, same
+   day), now in the playbook and built (section 9).
 2. **Hard model cutoff** — do you want one despite section 1, now that the
    floor is N$500 and filters less?
 3. **What actually sells fast in Windhoek?** The system can only prioritise
@@ -349,10 +349,60 @@ at a time.
 
 ## 8. Note on the state of the repository
 
-At the time of writing, `main` (`6f8e2d4`) and
+~~At the time of writing, `main` (`6f8e2d4`) and
 `claude/pawnshop-system-iterative-nq35b0` (`d51b888`) have **diverged** —
 each has work the other does not. The Render service `eppic-pawn` deploys
 from the `claude/...` branch, not from `main`, so the valuation-engine work
-on `main` is **not live**. Whoever owns deployment should reconcile this
-before the next release; `docs/branches.md` has the history of how it
-happened.
+on `main` is **not live**.~~
+
+**Corrected 10 December 2026: production deploys `main`.** Checked rather
+than assumed. `render.yaml` names `branch: main`, and the live site serves
+the Value Checker (`/value`, "Value an item"), which exists only on `main`
+and not on the `claude/...` branch. The two commits on that branch that are
+not on `main` (`28a12b4`, `d51b888`) are the earlier draft of this document
+and the N$500 minimum loan, both of which reached `main` as `f880e15`.
+Nothing on the branch is missing from production. The warning in
+`docs/branches.md` described 5–9 December and is out of date.
+
+---
+
+## 9. Progress, 10 December 2026
+
+| # | Change | Status |
+|---|---|---|
+| 1 | Downscale photos on receipt | **Deferred by the owner.** WhatsApp already compresses photos, and with (2) enquiry photos no longer pile up. Every stored photo's size is now recorded (`item_photos.bytes`, log `media.photo_stored`), so this can be decided on real numbers. |
+| 2 | Extract-then-discard | **Built.** The owner set **14 days** (playbook section 9). `store/retention.ts` runs every six hours and deletes the images of an enquiry when nothing has been said by either side for 14 days, the item has no loan or signed contract, and no decision of ours is pending. Each photo's row stays, with kind, time, digest, size, what the AI read from it (`read_as`) and `discarded_at`. Website uploads follow the same rule and are kept if the applicant's phone number has a loan. With no number in the playbook, nothing is deleted. |
+| 3 | WhatsApp uses the website's short question set | **Not built: the premise needs a decision.** See below. |
+| 4 | Price memory short-circuits before the evidence engine | **Confirmed, and now tested** (`estimate-reuse.test.ts`). A recent owner correction answers first with no search. The evidence engine searches only when a product lacks enough fresh prices, and then at most once per cooldown. |
+| 5 | Privacy policy matches (2) | **Built, after (2).** `/privacy` and `/data-deletion` state the 14 days, read from the playbook, and say nothing about automatic deletion if the number is ever removed. The page no longer claims that enquiries are "not deliberately retained", because conversations are kept by the owner's rule. |
+
+### Why item 3 was not built
+
+The website did not shorten the checklist; it **moved** it. `/apply` asks
+the two or three details that set a price. Then the application page
+(`web/applications.ts`) asks the same screening confirmations and documents
+WhatsApp asks. Those confirmations are the playbook's section 5 fraud checks.
+
+On WhatsApp an iPhone gets 18 questions:
+
+- 1 description;
+- 4 item photos, plus the box;
+- **9 confirmations** (iCloud signed out, Find My off, Activation Lock, MDM, finance and so on);
+- 3 documents.
+
+"Use the website's set" would either drop those nine checks, which changes
+screening (the owner's rule), or simply reorder them.
+
+The owner should choose between:
+
+- **(a) Price first, then checks**, as on the website: the description and
+  pricing photos first, the owner's approval message sent at that point,
+  and the confirmations and documents collected after his reply. This
+  changes when he is asked, which the WhatsApp component brief fixes as
+  "once intake is complete".
+- **(b) Same checks, fewer messages**: ask the nine confirmations as one
+  message ("reply with any that are *not* true"). The AI already reads
+  several answers from one reply. No rule changes; the conversation gets
+  about eight turns shorter.
+
+(b) needs no rule change and could start at once on the owner's word.
