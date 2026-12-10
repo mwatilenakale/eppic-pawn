@@ -17,6 +17,12 @@ export interface InboundEvent {
   mediaId?: string;
   profileName?: string;
   timestamp?: string;
+  /**
+   * A reply button was pressed. The event is a `text` whose text is the
+   * button's title, so anybody else's press reads as those words; only the
+   * owner's path looks at the id (process review T7).
+   */
+  buttonId?: string;
 }
 
 /** Meta sends `264811234567`; everything internal uses `+264811234567`. */
@@ -98,6 +104,7 @@ interface MetaMessage {
   document?: { id?: string; caption?: string };
   audio?: { id?: string };
   video?: { id?: string };
+  interactive?: { type?: string; button_reply?: { id?: string; title?: string } };
 }
 
 interface MetaPayload {
@@ -129,6 +136,21 @@ export function parseWebhookPayload(payload: unknown): InboundEvent[] {
       for (const message of value.messages) {
         if (!message.from || !message.id) continue;
         const mediaId = message.image?.id ?? message.document?.id ?? message.audio?.id ?? message.video?.id;
+
+        const button = message.type === 'interactive' && message.interactive?.type === 'button_reply'
+          ? message.interactive.button_reply : undefined;
+        if (button?.id) {
+          events.push({
+            from: normalizePhone(message.from),
+            messageId: message.id,
+            type: 'text',
+            text: button.title ?? '',
+            buttonId: button.id,
+            profileName: names.get(message.from) || undefined,
+            timestamp: message.timestamp,
+          });
+          continue;
+        }
 
         events.push({
           from: normalizePhone(message.from),

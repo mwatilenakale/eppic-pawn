@@ -9,7 +9,7 @@
  */
 
 import type { Store } from '../store/index.ts';
-import type { DownloadedMedia, OutboundImage, OutboundMessage, WhatsAppTransport } from '../whatsapp/transport.ts';
+import type { DownloadedMedia, OutboundButtons, OutboundImage, OutboundMessage, WhatsAppTransport } from '../whatsapp/transport.ts';
 import type { TemplateMessage } from '../whatsapp/templates.ts';
 import { logError } from '../log.ts';
 
@@ -18,16 +18,29 @@ export class StaffMemoryTransport implements WhatsAppTransport {
   readonly #store: Store;
   readonly sendTemplate?: (message: TemplateMessage) => Promise<string>;
   readonly sendImage?: (message: OutboundImage) => Promise<string>;
+  readonly sendButtons?: (message: OutboundButtons) => Promise<string>;
 
   constructor(inner: WhatsAppTransport, store: Store) {
     this.#inner = inner;
     this.#store = store;
     if (inner.sendTemplate) this.sendTemplate = (message) => inner.sendTemplate!(message);
     if (inner.sendImage) this.sendImage = (message) => inner.sendImage!(message);
+    if (inner.sendButtons) {
+      this.sendButtons = async (message) => {
+        const id = await inner.sendButtons!(message);
+        this.#remember(message);
+        return id;
+      };
+    }
   }
 
   async sendText(message: OutboundMessage): Promise<string> {
     const id = await this.#inner.sendText(message);
+    this.#remember(message);
+    return id;
+  }
+
+  #remember(message: Pick<OutboundMessage, 'to' | 'body' | 'about' | 'kind'>): void {
     try {
       const user = this.#store.userByPhone(message.to);
       if (user) {
@@ -41,7 +54,6 @@ export class StaffMemoryTransport implements WhatsAppTransport {
       // delivered is not un-sent because it could not be written down.
       logError('staff.memory_failed', error);
     }
-    return id;
   }
 
   downloadMedia(mediaId: string): Promise<DownloadedMedia> {

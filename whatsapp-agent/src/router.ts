@@ -38,6 +38,7 @@ import { InspectionQueue } from './inspection/queue.ts';
 import { referenceFor } from './reference.ts';
 import { ReleaseGate, parseReleaseCommand } from './approval/release.ts';
 import { AgreedFigure, parseAgreedCommand } from './approval/agreed.ts';
+import { approvalButtons, parseApprovalButton, askAmount, askReason, referenceOfAsk, isBareAmount, readsAsReason, ASK_OPEN_MS } from './approval/buttons.ts';
 import { WindowAwareTransport, type WhatsAppTransport, type OutboundMessage } from './whatsapp/transport.ts';
 import { Collections } from './book/collections.ts';
 import { QuoteService } from './valuator/quotes.ts';
@@ -411,6 +412,63 @@ export class AgentRouter {
     const request = this.#approvals.request(submission, [], quote?.valuation);
     await this.#transport.sendText({ to: this.#ownerPhone, body: request.ownerMessage, about: submission.conversationId, kind: 'approval' });
     await this.#sendItemPhotos(submission.item.id, request.reference, submission.conversationId);
+    await this.#sendApprovalButtons(request.reference, request.valuation?.suggestedLoanCents ?? null, submission.conversationId);
+  }
+
+  /**
+   * The one-tap buttons, last so they sit under the photos (process review
+   * T7). Best effort, like the photos: outside his 24-hour window Meta
+   * refuses them, and the typed commands in the message above still work.
+   */
+  async #sendApprovalButtons(reference: string, suggestedLoanCents: number | null, conversationId: string): Promise<void> {
+    if (!this.#transport.sendButtons) return;
+    const { body, buttons } = approvalButtons(reference, suggestedLoanCents);
+    try {
+      await this.#transport.sendButtons({ to: this.#ownerPhone, body, buttons, about: conversationId, kind: 'approval' });
+    } catch (error) {
+      logError('approval.buttons_not_sent', error);
+    }
+  }
+
+  /**
+   * A pressed approval button, or the answer to the question one asked.
+   * Returns the typed command it stands for, `true` when it was dealt with
+   * here (a question asked, a stale press answered), or `null` when this
+   * message is nothing to do with the buttons.
+   */
+  async #ownerButton(event: InboundEvent): Promise<string | true | null> {
+    if (event.buttonId) {
+      const press = parseApprovalButton(event.buttonId);
+      if (!press) {
+        await this.#transport.sendText({ to: this.#ownerPhone, body: 'That button is not one I recognise, so nothing was changed. Type the command instead.' });
+        return true;
+      }
+      if (press.action === 'approve') return `APPROVE ${press.reference}`;
+      const approval = this.#store.pendingApprovals().find((entry) => referenceFor(entry.id) === press.reference);
+      if (!approval) {
+        await this.#transport.sendText({ to: this.#ownerPhone, body: `${press.reference} is no longer waiting for a decision, so nothing was changed.` });
+        return true;
+      }
+      const ask = press.action === 'change' ? askAmount(press.reference) : askReason(press.reference);
+      await this.#transport.sendText({
+        to: this.#ownerPhone, body: ask, about: approval.conversation_id,
+        kind: press.action === 'change' ? 'ask-amount' : 'ask-reason',
+      });
+      return true;
+    }
+
+    const last = this.#store.lastStaffMessageOut(this.#owner.id);
+    if (last?.kind !== 'ask-amount' && last?.kind !== 'ask-reason') return null;
+    if (!(this.#clock().getTime() - Date.parse(last.at) < ASK_OPEN_MS)) return null;
+    const reference = referenceOfAsk(last.body);
+    const text = (event.text ?? '').trim();
+    if (!reference || !text) return null;
+    if (/^cancel[.!]?$/i.test(text)) {
+      await this.#transport.sendText({ to: this.#ownerPhone, body: `Nothing changed: ${reference} is still waiting for you.` });
+      return true;
+    }
+    if (last.kind === 'ask-amount') return isBareAmount(text) ? `APPROVE ${reference} ${text}` : null;
+    return readsAsReason(text) ? `DECLINE ${reference} ${text}` : null;
   }
 
   /**
@@ -800,6 +858,14 @@ export class AgentRouter {
   }
 
   async #handleOwner(event: InboundEvent): Promise<void> {
+    // One-tap approval (T7). First, because a pressed button carries its
+    // title as text ("Approve") and must never reach the parsers as words;
+    // and because a decline reason is usually a sentence. What comes back is
+    // the typed command, handled below exactly as if he had typed it.
+    const pressed = await this.#ownerButton(event);
+    if (pressed === true) return;
+    if (pressed !== null) event = { ...event, text: pressed, buttonId: undefined };
+
     // A sentence is not a command, even when it starts with a command's word.
     // "OK, you can reply to the customer" used to reach the approval parser as
     // "OK" — and with one application pending, approve it. "Take over the

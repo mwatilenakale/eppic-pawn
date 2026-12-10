@@ -19,7 +19,7 @@ export interface OutboundMessage {
   /** For a message to staff: the customer conversation it is about. Not sent. */
   about?: string | null;
   /** For a message to staff: what sort of message it is. Not sent. */
-  kind?: 'approval' | 'handover' | 'forward' | 'case' | 'reply' | 'other';
+  kind?: 'approval' | 'handover' | 'forward' | 'case' | 'reply' | 'ask-amount' | 'ask-reason' | 'other';
 }
 
 export interface DownloadedMedia {
@@ -37,7 +37,27 @@ export interface WhatsAppTransport {
    * list of photos as the only mention.
    */
   sendImage?(message: OutboundImage): Promise<string>;
+  /**
+   * A short message with up to three reply buttons, to the owner only
+   * (process review T7). Optional: without it the typed commands in the
+   * approval message are the only way to answer, as before.
+   */
+  sendButtons?(message: OutboundButtons): Promise<string>;
   downloadMedia(mediaId: string): Promise<DownloadedMedia>;
+}
+
+/** Meta's limits for interactive reply buttons. */
+export const MOST_REPLY_BUTTONS = 3;
+export const REPLY_BUTTON_TITLE_LIMIT = 20;
+export const REPLY_BUTTON_BODY_LIMIT = 1024;
+
+export interface OutboundButtons {
+  to: string;
+  body: string;
+  /** `id` comes back in the webhook when pressed; `title` is what he sees. */
+  buttons: { id: string; title: string }[];
+  about?: string | null;
+  kind?: OutboundMessage['kind'];
 }
 
 export interface OutboundImage {
@@ -136,6 +156,28 @@ export class CloudApiTransport implements WhatsAppTransport {
     return messageId;
   }
 
+  /** An interactive "button" message. Single attempt: a press must never arrive twice. */
+  async sendButtons({ to, body, buttons }: OutboundButtons): Promise<string> {
+    if (buttons.length === 0 || buttons.length > MOST_REPLY_BUTTONS) throw new WhatsAppError(`Between 1 and ${MOST_REPLY_BUTTONS} buttons are allowed`);
+    const { baseUrl, apiVersion, phoneNumberId, token } = this.#options;
+    const response = await this.#withRetry(() => this.#options.fetch(`${baseUrl}/${apiVersion}/${phoneNumberId}/messages`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        messaging_product: 'whatsapp', recipient_type: 'individual', to, type: 'interactive',
+        interactive: {
+          type: 'button',
+          body: { text: body.slice(0, REPLY_BUTTON_BODY_LIMIT) },
+          action: { buttons: buttons.map(({ id, title }) => ({ type: 'reply', reply: { id, title: title.slice(0, REPLY_BUTTON_TITLE_LIMIT) } })) },
+        },
+      }),
+    }), 1);
+    const payload = (await response.json()) as { messages?: { id: string }[] };
+    const messageId = payload.messages?.[0]?.id ?? '';
+    log('whatsapp.buttons_sent', { to: redactPhone(to), buttons: buttons.length, accepted: Boolean(messageId) });
+    return messageId;
+  }
+
   async downloadMedia(mediaId: string): Promise<DownloadedMedia> {
     const { baseUrl, apiVersion, token } = this.#options;
     const lookup = await this.#withRetry(() =>
@@ -225,10 +267,16 @@ export class MemoryTransport implements WhatsAppTransport {
   readonly sent: OutboundMessage[] = [];
   readonly templates: TemplateMessage[] = [];
   readonly images: OutboundImage[] = [];
+  readonly buttons: OutboundButtons[] = [];
 
   async sendImage(message: OutboundImage): Promise<string> {
     this.images.push(message);
     return `local.image.${this.images.length}`;
+  }
+
+  async sendButtons(message: OutboundButtons): Promise<string> {
+    this.buttons.push(message);
+    return `local.buttons.${this.buttons.length}`;
   }
   readonly media = new Map<string, DownloadedMedia>();
 
@@ -310,12 +358,21 @@ export class WindowAwareTransport implements WhatsAppTransport {
    */
   async sendImage(message: OutboundImage): Promise<string> {
     if (!this.#raw.sendImage) throw new WhatsAppError('This transport cannot send images');
-    const inbound = this.#lastInbound(message.to);
-    const age = inbound ? this.#clock().getTime() - Date.parse(inbound.at) : NaN;
-    if (!(inbound?.source === 'meta' && age >= 0 && age < META_CUSTOMER_SERVICE_WINDOW_MS)) {
-      throw new WhatsAppError('Outside the 24-hour window: images cannot be sent');
-    }
+    if (!this.#windowOpen(message.to)) throw new WhatsAppError('Outside the 24-hour window: images cannot be sent');
     return this.#raw.sendImage(message);
+  }
+
+  /** Same rule as a picture: an interactive message is free-form, never a template. */
+  async sendButtons(message: OutboundButtons): Promise<string> {
+    if (!this.#raw.sendButtons) throw new WhatsAppError('This transport cannot send buttons');
+    if (!this.#windowOpen(message.to)) throw new WhatsAppError('Outside the 24-hour window: buttons cannot be sent');
+    return this.#raw.sendButtons(message);
+  }
+
+  #windowOpen(phone: string): boolean {
+    const inbound = this.#lastInbound(phone);
+    const age = inbound ? this.#clock().getTime() - Date.parse(inbound.at) : NaN;
+    return inbound?.source === 'meta' && age >= 0 && age < META_CUSTOMER_SERVICE_WINDOW_MS;
   }
 
   downloadMedia(mediaId: string): Promise<DownloadedMedia> { return this.#raw.downloadMedia(mediaId); }

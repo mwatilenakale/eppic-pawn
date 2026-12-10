@@ -25,7 +25,12 @@ export type Role = 'owner' | 'inspector';
 export type ApprovalStatus = 'pending' | 'approved' | 'declined';
 
 export interface User { id: string; name: string; phone: string; role: Role }
-export type StaffMessageKind = 'approval' | 'handover' | 'forward' | 'case' | 'reply' | 'other';
+/**
+ * `ask-amount` / `ask-reason`: the owner pressed *Change figure* or *Decline*
+ * on an approval and was asked for the figure or the reason; the body starts
+ * with the application's reference (process review T7).
+ */
+export type StaffMessageKind = 'approval' | 'handover' | 'forward' | 'case' | 'reply' | 'ask-amount' | 'ask-reason' | 'other';
 export interface StaffMessage {
   id: string;
   at: string;
