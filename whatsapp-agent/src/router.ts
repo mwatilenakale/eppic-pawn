@@ -37,6 +37,7 @@ import { parseReceivedCommand, recordReceipt } from './intake/received.ts';
 import { InspectionQueue } from './inspection/queue.ts';
 import { referenceFor } from './reference.ts';
 import { ReleaseGate, parseReleaseCommand } from './approval/release.ts';
+import { AgreedFigure, parseAgreedCommand } from './approval/agreed.ts';
 import { WindowAwareTransport, type WhatsAppTransport, type OutboundMessage } from './whatsapp/transport.ts';
 import { Collections } from './book/collections.ts';
 import { QuoteService } from './valuator/quotes.ts';
@@ -104,6 +105,8 @@ export class AgentRouter {
   /** The inspection queue and the second gate (docs/tasks/002). */
   readonly #inspections: InspectionQueue;
   readonly #release: ReleaseGate;
+  /** AGREED — the figure settled after a haggle (plan T6). */
+  readonly #agreed: AgreedFigure;
   readonly #forfeiture: Forfeiture;
   readonly #extensions: Extensions;
   readonly #repayments: Repayments;
@@ -154,6 +157,7 @@ export class AgentRouter {
     this.#ownerLabel = options.rules.playbook.ownerLabel;
     this.#inspections = new InspectionQueue(options.store, options.rules);
     this.#release = new ReleaseGate(options.store, options.rules);
+    this.#agreed = new AgreedFigure(options.store, options.rules);
     this.#forfeiture = new Forfeiture(options.store, options.rules, this.#book);
     this.#extensions = new Extensions(options.store, options.rules, this.#book, this.#valuator);
     this.#repayments = new Repayments(options.store, options.rules, this.#book);
@@ -472,6 +476,13 @@ export class AgentRouter {
     const attemptedRelease = parseReleaseCommand(event.text ?? '');
     if (attemptedRelease) {
       await this.#transport.sendText({ to: event.from, body: this.#release.run(attemptedRelease, staff).ownerMessage });
+      return;
+    }
+
+    // AGREED is Lukas's too: answered with why not, and nothing changes.
+    const attemptedAgreed = parseAgreedCommand(event.text ?? '');
+    if (attemptedAgreed) {
+      await this.#transport.sendText({ to: event.from, body: this.#agreed.run(attemptedAgreed, staff).ownerMessage });
       return;
     }
 
@@ -815,6 +826,15 @@ export class AgentRouter {
     // customer sign at all. Before the book commands: it is the thing that
     // happens at the counter first, and it moves no money.
     if (await this.#runReceived(event, this.#owner)) return;
+
+    // AGREED records the figure he settled with a customer after a haggle,
+    // on an approved application whose agreement is not yet issued. Before
+    // the approval parser so it can never be read as an APPROVE.
+    const agreed = parseAgreedCommand(event.text ?? '');
+    if (agreed) {
+      await this.#transport.sendText({ to: this.#ownerPhone, body: this.#agreed.run(agreed, this.#owner).ownerMessage });
+      return;
+    }
 
     // RELEASE / HOLD — the second gate. The agreement is issued here, after
     // the physical check, and nowhere else (docs/tasks/002).

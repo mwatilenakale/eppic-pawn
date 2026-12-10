@@ -53,7 +53,8 @@ const HELP =
   '• *APPROVE <ref> <amount>* — approve at your own amount\n' +
   '• *DECLINE <ref> <reason>* — turn it down\n' +
   '• *ADJUST <ref> <amount>* — change the loan and remember it\n' +
-  '• *ADJUST <ref> market 8000 buy 4500* — change any figure by name\n\n' +
+  '• *ADJUST <ref> market 8000 buy 4500* — change any figure by name\n' +
+  '• *AGREED <ref> <amount>* — after approving, record the figure you settled with the customer\n\n' +
   'The reference is the code in the application message, e.g. APPROVE A1B2 3000.\n' +
   'Figures you can name: *market*, *assessed*, *loan*, *buy*.\n\n' +
   'To look at the book instead:\n' +
