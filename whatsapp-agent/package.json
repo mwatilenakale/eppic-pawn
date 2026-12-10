@@ -17,7 +17,8 @@
     "typecheck": "tsc --noEmit",
     "link": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning src/staff/cli.ts",
     "check-ai": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning src/check-ai.ts",
-    "doctor": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning src/doctor.ts"
+    "doctor": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning src/doctor.ts",
+    "page-budget": "node --disable-warning=ExperimentalWarning scripts/page-budget.ts"
   },
   "devDependencies": {
     "@types/node": "^22.20.1",
