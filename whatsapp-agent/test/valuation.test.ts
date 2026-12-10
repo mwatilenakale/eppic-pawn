@@ -185,11 +185,14 @@ describe('collections margin check (playbook section 8)', () => {
 
 describe('the minimum loan (playbook section 3)', () => {
   test('a small item is under the floor, and says so in the working', () => {
-    const valuation = suggestValuation([{ source: 'Marketplace', amountCents: 150_000 }], rules);
+    // N$1,000 market -> assessed N$750 -> loan N$375, under the N$500 floor.
+    // This used a N$1,500 item, which was below the floor while that was
+    // N$1,000 and is above it now the owner has set N$500 (10 Dec 2026).
+    const valuation = suggestValuation([{ source: 'Marketplace', amountCents: 100_000 }], rules);
 
-    assert.equal(valuation.suggestedLoanCents, 56_250);
+    assert.equal(valuation.suggestedLoanCents, 37_500);
     assert.equal(valuation.belowMinimum, true);
-    assert.match(valuation.workings.join('\n'), /below the N\$1,000\.00 minimum/);
+    assert.match(valuation.workings.join('\n'), /below the N\$500\.00 minimum/);
   });
 
   test('a worthwhile item is not', () => {

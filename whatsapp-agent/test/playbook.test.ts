@@ -149,7 +149,7 @@ describe('failure behaviour', () => {
     const held = getRules({ playbook, architecture });
     const heldRateLookup = held.rate;
 
-    writeFileSync(playbook, original.replace('29%', '31.5%').replace('N$1,000.**', 'N$1,200.**'));
+    writeFileSync(playbook, original.replace('29%', '31.5%').replace('N$500.**', 'N$1,200.**'));
     assert.equal(heldRateLookup(RATE_STANDARD)?.ratePct, 31.5);
     assert.equal(held.playbook.loanSizing.minimumLoanCents, 120_000);
 

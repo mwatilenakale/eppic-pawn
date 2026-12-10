@@ -145,7 +145,9 @@ describe('decisions', () => {
   test('zero and below-floor approval amounts leave the application pending', () => {
     const submission = completeIntake();
     const { reference, approval } = approvals.request(submission, ESTIMATES);
-    for (const amount of ['0', '999']) {
+    // 499, not 999: the floor is N$500 since 10 Dec 2026, so 999 is now
+    // a perfectly good approval amount rather than one that must be refused.
+    for (const amount of ['0', '499']) {
       const result = approvals.handleOwnerReply(`APPROVE ${reference} ${amount}`, lukas);
       assert.equal(result.customerMessage, undefined);
       assert.equal(store.approval(approval.id)?.status, 'pending');
