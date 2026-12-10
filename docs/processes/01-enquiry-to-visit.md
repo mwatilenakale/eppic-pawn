@@ -161,25 +161,76 @@ The silence clock does not run while the customer is waiting on us.
 
 ### Step G — Get them in
 
-> *"Great — we'll be expecting you.*
+The figure is accepted. Now one thing matters: **that they actually arrive.**
+A customer who agreed a figure and never comes is the most expensive loss in
+this process — everything up to here was done and nothing was earned. So
+communication from here is deliberate, timed, and never more than it needs to
+be.
+
+**First, agree a time.** A reminder needs something to remind them of, and
+*"are you on your way?"* needs a time to be on the way to.
+
+> *"Great — we'll be expecting you. When suits you: today, or tomorrow?"*
+
+Then, once they answer:
+
+> *"Perfect — see you tomorrow at about 10.*
 >
 > *Bring: the phone, its charger if you have it, and your ID* (playbook
 > section 5).
-> *Where: [address] — [opening hours].*
+> *Where: [address] — [map link]. We're open [opening hours].*
 > *Your reference: **EP-1234**.*
 >
-> *Shall I send you a reminder tomorrow morning?"*
+> *I'll check in with you before you come. If anything changes, just reply
+> here."*
 
 | | |
 |---|---|
-| **Leaves when** | they arrive — process 02 takes over |
+| **Leaves when** | they arrive and staff check them in — process 02 takes over |
 | **Can't come in** | offer collection (step H) |
-| **Silence** | a reminder inside 24 hours of their last message (free on WhatsApp); after that, the silence limit |
-| **Records** | the expected visit, the reference |
+| **Silence** | the reminder plan below; after that, the silence limit |
+| **Records** | the agreed visit time, the reference, every reminder sent and its reply |
 
-The reminder matters. A customer who has agreed a figure and does not arrive
-is the most expensive loss in this process — everything up to here was done
-and nothing was earned.
+### The reminder plan
+
+Owner, 10 December 2026: *"Communication must be excellent. So whatever you
+suggest, reminders. Are you on the way…"*
+
+| When | Message | If they reply |
+|---|---|---|
+| **Straight away** | the confirmation above: time, what to bring, where, reference | answer, and confirm the time still stands |
+| **Evening before** — only if the visit is the next day or later | *"Looking forward to seeing you tomorrow at about 10. Remember your ID and the charger. Reply if anything changes."* | confirm, or agree a new time |
+| **About an hour before** | *"Hi! Are you still on your way for 10? Reply YES, or tell me a better time and I'll move it."* | YES → *"Great, see you soon."* A new time → reset the plan for it |
+| **An hour after a missed visit** | *"We missed you today — no problem. Would another time suit you?"* | agree a new time and restart the plan |
+| **After that** | nothing more | the silence limit ends the enquiry |
+
+Rules the plan keeps:
+
+1. **One follow-up after a missed visit, then stop.** A customer who does not
+   answer that has decided. More messages cost money and goodwill.
+2. **Never between 20:00 and 08:00**, Windhoek time. A reminder that wakes
+   someone up is not excellent communication.
+3. **Every message is answerable with one word or one time.** No customer
+   should have to work out how to reply.
+4. **A reply always resets the plan** to whatever they now say.
+5. **Staff check the customer in on arrival.** That stops the remaining
+   reminders, and it is how the most important measure in this process —
+   accepted figure → arrived — gets counted.
+
+### What it costs, and why sooner is better
+
+WhatsApp delivers ordinary messages free **within 24 hours of the customer's
+last message**. Outside that, only a pre-approved reminder template is
+delivered, billed per message — the cheaper utility kind, not marketing, but
+not free, and it must be approved by Meta first.
+
+So the plan nudges toward **today or tomorrow**. A visit booked within a day
+keeps every reminder inside the free window — the customer's reply to *"when
+suits you?"* opens it again. It is also simply better business: the sooner
+they come, the more of them come.
+
+For a visit further out, the development team needs one approved reminder
+template. That is a small, one-off setup with Meta.
 
 ### Step H — We fetch it instead
 
@@ -250,6 +301,8 @@ All counted from stored conversations.
 | Which question loses the most customers | the next thing to simplify |
 | Time from first message to figure | slow answers lose customers |
 | **Accepted figure → arrived at the shop** | **the money measure** — everything before this is cost |
+| Replies to *"are you on your way?"* | shows whether the check-in works, or only adds messages |
+| Missed visits rebooked after the follow-up | whether one follow-up is the right number |
 | Arrivals by category | are we getting the cars and iPhones we want? |
 
 ## 10. Today vs. target
@@ -261,7 +314,10 @@ All counted from stored conversations.
 | Screenshot shortcut | photos are read | say so in each question, so customers use it |
 | Our team sees photos | listed as text, not sent | the photos themselves, in the approval message |
 | Step G — where and when | **no address or opening hours anywhere in the system** | the real address, hours and a map link |
-| Reminder before the visit | none | one reminder inside 24 hours |
+| Agreeing a visit time | not asked | *"today, or tomorrow?"* before anything else |
+| Reminders | none | the plan in step G |
+| Check-in on arrival | none | staff mark the customer arrived; reminders stop |
+| Reminder template for later visits | none | one utility template approved by Meta |
 | Measures | conversations are stored | counts per step, visible to the owner |
 | An agreed counter-offer | can only be typed as a message, which changes no figure; *APPROVE* works only while pending | the owner can record the agreed figure, so the shop sees it when the customer arrives |
 
@@ -282,4 +338,6 @@ All counted from stored conversations.
 3. ~~**Counter-offers**~~ — **answered 10 December 2026:** *"Haggling should
    come back to me."* Already built: the agent recognises a haggle and hands
    the conversation to the owner. One gap remains — see section 10.
-4. **The reminder** — the evening before, or the morning of the visit?
+4. ~~**The reminder**~~ — **answered 10 December 2026:** *"Whatever you
+   suggest."* The plan is in step G: confirmation, the evening before, *"are
+   you on your way?"* an hour before, and one follow-up after a missed visit.
