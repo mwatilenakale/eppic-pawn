@@ -39,7 +39,7 @@ import { DashboardQuery } from './dashboard/index.ts';
 import { can } from './staff/access.ts';
 import { evaluatePrecheck, type PrecheckQuote, whatsappLink } from './web/precheck.ts';
 import { PriceMemory } from './valuator/memory.ts';
-import { QuoteService, missingPhoneDetails } from './valuator/quotes.ts';
+import { QuoteService, missingPhoneDetails, type ItemQuote } from './valuator/quotes.ts';
 import { applicationRequest, beginWebsiteApplication, websiteNonce, websiteCookie, validWebsiteCsrf } from './web/applications.ts';
 import { verificationMailer, type VerificationMailer } from './web/email.ts';
 import { inspectionRequest } from './inspection/http.ts';
@@ -132,7 +132,7 @@ export function buildServer(
    * guess. With neither, the customer gets no figure rather than an invented
    * one, and is asked to send it to him.
    */
-  const priceIt = async (categorySlug: string, variant: string | null, description: string): Promise<PrecheckQuote | null> => {
+  const priceIt = async (categorySlug: string, variant: string | null, description: string): Promise<ItemQuote | null> => {
     try {
       return await quotes.quote({ categorySlug, variant, description });
     } catch (error) {
@@ -175,7 +175,7 @@ async function handleRequest(
   router: AgentRouter,
   contracts: ContractService,
   store: Store,
-  priceIt: (categorySlug: string, variant: string | null, description: string) => Promise<PrecheckQuote | null>,
+  priceIt: (categorySlug: string, variant: string | null, description: string) => Promise<ItemQuote | null>,
   twilioTransport?: TwilioTransport,
   mailer?: VerificationMailer,
   valuationService: ValuationService | null = null,
@@ -336,7 +336,7 @@ async function handleRequest(
     if (request.headers['content-type']?.split(';')[0] !== 'application/x-www-form-urlencoded') return respond(response, 415, 'Expected form');
     // No credentials or personal data on the anonymous estimate endpoint.
     const form = new URLSearchParams((await readBody(request)).toString('utf8'));
-    const answers = Object.fromEntries([...form.entries()].filter(([key]) => !['category', 'variant', 'description'].includes(key)));
+    const answers = Object.fromEntries([...form.entries()].filter(([key]) => !['category', 'variant', 'description', 'details_asked'].includes(key)));
 
     const category = rules.category(form.get('category') ?? '');
     const description = (form.get('description') ?? '').trim();
@@ -355,7 +355,26 @@ async function handleRequest(
     // The loader represents a model estimate, not live market retrieval. Lukas's own
     // recent adjustment for this kind of item wins over a fresh estimate
     // (playbook section 3); a valuation only happens if there is none.
-    const quote = category ? await priceIt(category.slug, form.get('variant'), description) : null;
+    const appraised = category ? await priceIt(category.slug, form.get('variant'), description) : null;
+
+    // Phase 3: the Value Checker's gate, here too. A figure reaches the
+    // public only when its category has passed its accuracy test and Lukas
+    // has cleared it, and the item's own appraisal passes (quotes.ts,
+    // PublicGate). Otherwise our team values it, as for an item the engine
+    // could not price. The engine's own figure is not lost: it still sizes
+    // the proof of purchase asked for, and every internal figure is
+    // unchanged.
+    const gate = appraised?.publicGate;
+    if (appraised && gate && !gate.allowed && gate.missing.length > 0 && !form.get('details_asked')) {
+      // In a cleared category, the only thing missing is something the
+      // customer knows. Ask once; a second submission goes on without.
+      return respondHtml(response, 200, questionsPage(rules, category, form.get('variant'), [], {
+        description, answers, detailsAsked: true,
+        error: `To give you an estimate, please add the ${gate.missing.join(', ')} to the description — or continue without, and our team will value it.`,
+      }));
+    }
+    const quote = appraised && gate?.allowed ? appraised : null;
+    if (appraised && !quote) log('apply.figure_withheld', { category: category.slug, reasons: gate?.reasons.join('; ') ?? 'no gate' });
 
     const outcome = evaluatePrecheck(rules, {
       phase: 'estimate',
@@ -364,6 +383,8 @@ async function handleRequest(
       description,
       answers: {},
       quote,
+      marketValueCents: appraised?.marketValueCents ?? null,
+      withheld: Boolean(appraised && !quote),
     });
 
     const precheckId = category
@@ -378,7 +399,9 @@ async function handleRequest(
         })
       : undefined;
 
-    if (precheckId) store.db.prepare('UPDATE prechecks SET quote_market_cents=? WHERE id=?').run(quote?.marketValueCents ?? null, precheckId);
+    // The engine's market value, shown or not: it decides which proof of
+    // purchase to ask for, never a figure on the page.
+    if (precheckId) store.db.prepare('UPDATE prechecks SET quote_market_cents=? WHERE id=?').run(appraised?.marketValueCents ?? null, precheckId);
     return respondHtml(response, 200, outcomePage(outcome, rules.playbook.whatsapp, rules.playbook.ownerLabel, precheckId));
   }
 

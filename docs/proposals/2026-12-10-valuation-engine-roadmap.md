@@ -460,3 +460,48 @@ product no longer due.
 **Capacity:** on a quiet day, about US$1 a night, so about 12–20 products
 refreshed every night. That keeps about 700–1,200 popular phones and consoles
 fresh over a 60-day window without any visitor waiting.
+
+---
+
+## Phase 3, step 2: the same gate on /apply (10 December 2026)
+
+Lukas: "Continue with phase 3: apply the same gate to /apply."
+
+Since August, /apply had shown every estimate it could make. It now applies
+the Value Checker's gate (`PublicGate` in `valuator/quotes.ts`). A figure is
+shown to a visitor only when:
+
+- the category is cleared on the Prices page after its accuracy test; and
+- the item's own appraisal passes: confidence at least 70, at least 3 recent
+  comparable prices, at least one Namibian or own-sale price, and the details
+  the standards require (condition, battery health for an iPhone, mileage for
+  a car).
+
+A plain AI estimate (the older path, used only without the evidence engine)
+never passes. Your own recent correction is shown only in a cleared category.
+
+When the gate fails:
+
+- **The visitor** sees "Our team will value this one for you — free". The
+  page says why: automatic estimates are shown only once tested for accuracy.
+  The application continues as "pricing pending", the path that already
+  existed for unpriced items. No figure is stored that the sign-up page could
+  later hold anyone to.
+- **In a cleared category with only a detail missing**, the form asks for
+  that detail once. A second submission goes on without a figure, so nobody
+  gets stuck in a loop.
+- **The shop** keeps the engine's market value internally. It still decides
+  which proof of purchase to ask for, so the receipt rule cannot be avoided by
+  withholding the figure. The WhatsApp approval message is unaffected: your
+  team sees the engine's suggestion as before.
+
+Each withheld figure is logged as `event=apply.figure_withheld` with the
+reasons.
+
+Since no category is cleared yet, **/apply currently shows no figures.**
+Figures return category by category as each passes its accuracy test.
+
+Note for Lukas: the root `CLAUDE.md` still says "The website does show the
+customer an estimate (Lukas's decision, August 2026)". That is now true only
+for cleared categories. Agents may not edit that file, so the wording is
+yours to update if you want it to match.

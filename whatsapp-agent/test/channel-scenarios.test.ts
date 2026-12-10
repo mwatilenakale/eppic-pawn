@@ -83,13 +83,20 @@ async function website(description = DETAILS): Promise<string> {
   return response.text();
 }
 
-function assertEstimates(text: string): void {
-  for (const amount of ['N$10,000.00', 'N$3,750.00', 'N$4,687.50']) assert.ok(text.includes(amount), amount);
-  assert.match(text, /estimate/i);
-  // Wording changed 6 December 2026 from "This is an estimate, not an
-  // offer" plus "an automated guess" in a red alert, to the owner's own
-  // sentence. What must survive is the substance, not the phrase: the
-  // figure is preliminary and three named things can still change it.
+/**
+ * The website and an untested estimate — phase 3 (Lukas, 10 December 2026).
+ *
+ * These scenarios used to assert that the website shows the AI's figure. Since
+ * /apply took the Value Checker's gate, a figure reaches the public only from
+ * the accuracy-tested engine in a cleared category; this fixture valuator is
+ * neither. So the website now says our team will value it, shows no number,
+ * and still carries the standing disclaimer. The research itself still runs
+ * (the shop keeps the figure internally), which the scenarios check by `calls`.
+ */
+function assertWithheld(text: string): void {
+  for (const amount of ['N$10,000.00', 'N$3,750.00', 'N$4,687.50']) assert.ok(!text.includes(amount), `${amount} must not be shown`);
+  assert.doesNotMatch(text, /N\$\s?\d/, 'no figure at all');
+  assert.match(text, /Our team will value this one for you/);
   assert.match(text, /preliminary|not an offer/i);
   assert.match(text, /subject to .*inspection|confirms the final/i);
 }
@@ -133,12 +140,13 @@ test('scenario 1: a new WhatsApp customer is asked their name, and given no figu
   assertNoDeal();
 });
 
-test('the website quotes and WhatsApp does not — the same item, two channels', async () => {
+test('neither channel shows an untested figure — the same item, two channels', async () => {
   store.upsertCustomer(CUSTOMER, 'Returning Customer');
   const reply = (await whatsapp(`What is the value of ${DETAILS}?`)).join('\n');
   const html = await website();
 
-  assertEstimates(html);
+  assertWithheld(html);
+  assert.equal(calls.length, 1, 'the website still had it valued, for the shop');
   assertDeflected(reply);
   assertNoDeal();
 });
@@ -192,6 +200,9 @@ test('a recent owner correction is reused by the website without a new guess', a
   new PriceMemory(store, loadRules()).remember({ key: { categorySlug: 'phones', variant: 'iphone', description: DETAILS },
     marketValueCents: 800_000, assessedValueCents: 600_000, loanCents: 300_000, buyNowCents: 400_000,
     adjustedBy: store.owner()!.id });
+  // Shown on the website only once phones are cleared for public figures.
+  assertWithheld(await website());
+  store.db.prepare('INSERT INTO public_range_categories (category_slug, cleared_by, cleared_at) VALUES (?,?,?)').run('phones', store.owner()!.id, new Date().toISOString());
   const reply = (await whatsapp(`What is the value of my ${DETAILS}?`)).join('\n');
   const html = await website();
 
@@ -275,9 +286,9 @@ test('scenario 3: website handoff preserves the item and still requires customer
   assert.match(text, /iPhone 15 normal/);
   assert.match((await whatsapp(text)).join('\n'), /your name/i);
 
-  // The website quoted; WhatsApp picks up the item and registers the person,
-  // and repeats no figure back at them.
-  assertEstimates(html);
+  // WhatsApp picks up the item and registers the person, and no figure is
+  // shown on either side.
+  assertWithheld(html);
   assertNoFigure((await whatsapp('Website Customer')).join('\n'));
   assert.equal(store.customerByPhone(CUSTOMER)?.name, 'Website Customer');
   assertNoDeal();
@@ -295,7 +306,7 @@ test('scenario 4: different storage, battery, damage and box cannot reuse a pris
 
   assert.equal(calls.length, 1, 'the website researches the actual specification');
   assert.ok(calls.every((input) => /75%/.test(input.description) && /no box/.test(input.description)));
-  assertEstimates(html);
+  assertWithheld(html);
   assertNoFigure(reply);
   assert.doesNotMatch(
     html,
@@ -314,7 +325,7 @@ test('scenario 5: an expired owner correction is history rather than a current p
   });
   store.upsertCustomer(CUSTOMER, 'Returning Customer');
   assertNoFigure((await whatsapp(`What is the value of ${DETAILS}?`)).join('\n'));
-  assertEstimates(await website());
+  assertWithheld(await website());
   assert.equal(calls.length, 1, 'the expired correction is history, so the website researches afresh');
   assert.equal((store.db.prepare('SELECT COUNT(*) n FROM price_adjustments').get() as { n: number }).n, 1);
   assertNoDeal();

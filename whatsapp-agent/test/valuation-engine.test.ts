@@ -23,6 +23,7 @@ import { Budget } from '../src/ai/budget.ts';
 import { buildServer } from '../src/server.ts';
 import { MemoryTransport } from '../src/whatsapp/transport.ts';
 import { displayAmount, displayRange } from '../src/web/value-checker.ts';
+import { formatAmount } from '../src/money.ts';
 
 const rules = loadRules();
 const NOW = new Date('2026-12-10T10:00:00Z');
@@ -360,5 +361,60 @@ describe('the public Value Checker', () => {
     assert.equal((await check({ ...phone, website: 'http://spam' })).status, 400);
     assert.equal((await check(phone, 'https://evil.example')).status, 403);
     assert.equal((await check({ ...phone, grade: '' })).status, 400);
+  });
+
+  // Phase 3, step 2 (Lukas, 10 December 2026): the same gate on /apply.
+  const apply = async (description: string, extra: Record<string, string> = {}) => (await fetch(`${base}/apply`, {
+    method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ category: 'phones', variant: 'iphone', description, ...extra }),
+  })).text();
+  const latestPrecheck = () => web.db.prepare('SELECT quote_market_cents, quote_loan_cents, quote_buy_now_cents FROM prechecks ORDER BY rowid DESC LIMIT 1').get() as
+    { quote_market_cents: number | null; quote_loan_cents: number | null; quote_buy_now_cents: number | null };
+  const FULL = 'iPhone 13 Pro 256GB, good condition, battery 90%';
+
+  test('/apply: a category not yet cleared shows no figure — the shop still keeps the engine\'s', async () => {
+    const cleared = web.db.prepare('SELECT * FROM public_range_categories WHERE category_slug = ?').get('phones') as { category_slug: string; cleared_by: string; cleared_at: string; note: string | null };
+    web.db.prepare('DELETE FROM public_range_categories WHERE category_slug = ?').run('phones');
+    try {
+      const html = await apply(FULL);
+      assert.doesNotMatch(html, /N\$\s?\d/);
+      assert.match(html, /Our team will value this one for you — free/);
+      const stored = latestPrecheck();
+      assert.ok(stored.quote_market_cents! > 0, 'the engine\'s value is kept, for the proof of purchase rule');
+      assert.equal(stored.quote_loan_cents, null);
+      assert.equal(stored.quote_buy_now_cents, null);
+    } finally {
+      web.db.prepare('INSERT INTO public_range_categories (category_slug, cleared_by, cleared_at, note) VALUES (?,?,?,?)').run(cleared.category_slug, cleared.cleared_by, cleared.cleared_at, cleared.note ?? '');
+    }
+  });
+
+  test('/apply: in a cleared category, a missing detail is asked for once, then it goes on without a figure', async () => {
+    // The condition is given (the older iPhone check asks for that first);
+    // the battery health, which the standards require for an iPhone, is not.
+    const asked = await apply('iPhone 13 Pro 256GB, good condition');
+    assert.match(asked, /please add the battery health to the description/);
+    assert.match(asked, /name="details_asked" value="1"/);
+    assert.doesNotMatch(asked, /N\$\s?\d/);
+
+    const again = await apply('iPhone 13 Pro 256GB, good condition', { details_asked: '1' });
+    assert.doesNotMatch(again, /please add the/, 'asked once, not in a loop');
+    assert.doesNotMatch(again, /N\$\s?\d/);
+    assert.match(again, /Our team will value this one/);
+  });
+
+  test('/apply: a cleared category and a passing item show the engine\'s own figures, exactly', async () => {
+    const html = await apply(FULL);
+    assert.match(html, /Estimated pawn loan/);
+    const quote = (await new QuoteService(web, rules, valuator).quote({ categorySlug: 'phones', variant: 'iphone', description: FULL }))!;
+    assert.equal(quote.publicGate.allowed, true);
+    assert.ok(html.includes(formatAmount(quote.loanCents)), 'the loan the engine worked out');
+    assert.ok(html.includes(formatAmount(quote.buyNowCents)));
+    assert.equal(latestPrecheck().quote_loan_cents, quote.loanCents, 'and the figure the sign-up page will hold them to');
+  });
+
+  test('the WhatsApp approval figure does not depend on the gate', async () => {
+    const quote = (await new QuoteService(web, rules, valuator).quote({ categorySlug: 'phones', variant: 'iphone', description: 'iPhone 13 Pro 256GB, good condition', origin: 'whatsapp' }))!;
+    assert.equal(quote.publicGate.allowed, false, 'too little said for a public figure');
+    assert.ok(quote.loanCents > 0, 'but the owner still sees the engine\'s suggestion');
   });
 });

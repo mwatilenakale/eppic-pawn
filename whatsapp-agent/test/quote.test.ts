@@ -76,28 +76,31 @@ const apply = async (fields: Record<string, string>) => {
 };
 
 describe('the estimate the customer sees', () => {
-  test('shows the playbook\'s own arithmetic, from the lowest estimate', async () => {
+  // Phase 3 (Lukas, 10 December 2026): /apply has the Value Checker's gate.
+  // A plain AI estimate has passed no accuracy test, so it is never shown to
+  // the public — in any category. The playbook's arithmetic still runs on
+  // it for the shop's own use.
+  test('an untested AI estimate is not shown; our team values the item instead', async () => {
     const { status, html } = await apply({ category: 'phones', variant: 'iphone', description: PHONE_DESCRIPTION });
 
     assert.equal(status, 200);
-    // lowest 10,440 -> x0.75 = 7,830 assessed -> /2 = 3,915 loan -> +25% = 4,893.75
-    assert.match(html, new RegExp(escapeRegExp(formatAmount(1_044_000))), 'market value');
-    assert.doesNotMatch(html, new RegExp(escapeRegExp(formatAmount(783_000))), 'assessed value stays internal');
-    assert.doesNotMatch(html, /Assessed value/);
-    assert.ok(html.indexOf('Estimated current market value') < html.indexOf('Estimated pawn loan'));
-    assert.equal((html.match(/N\$/g) ?? []).length, 3, 'exactly three customer-facing figures');
-    assert.match(html, new RegExp(escapeRegExp(formatAmount(391_500))), 'pawn loan');
-    assert.match(html, new RegExp(escapeRegExp(formatAmount(489_375))), 'buy outright');
+    assert.doesNotMatch(html, /N\$\s?\d/, 'no figure at all');
+    assert.match(html, /Our team will value this one for you — free/);
+    assert.match(html, /tested for accuracy on items like yours/);
+    // Kept for the shop: it sizes the proof of purchase asked for.
+    const stored = store.db.prepare('SELECT quote_market_cents, quote_loan_cents FROM prechecks ORDER BY rowid DESC LIMIT 1').get() as { quote_market_cents: number; quote_loan_cents: number | null };
+    assert.equal(stored.quote_market_cents, 1_044_000, 'lowest estimate, kept internally');
+    assert.equal(stored.quote_loan_cents, null, 'no figure the customer could later be held to');
   });
 
-  test('buying outright is the bigger number, and says why', async () => {
-    const { html } = await apply({ category: 'phones', variant: 'iphone', description: PHONE_DESCRIPTION });
-
-    const loan = html.indexOf(formatAmount(391_500));
-    const buy = html.indexOf(formatAmount(489_375));
-    assert.ok(loan > 0 && buy > 0);
-    assert.match(html, /Estimated outright purchase offer/);
-    assert.match(html, /the item is ours/, 'the trade-off is spelled out, not just the number');
+  test('not even in a category cleared for public figures', async () => {
+    store.db.prepare('INSERT OR IGNORE INTO public_range_categories (category_slug, cleared_by, cleared_at) VALUES (?,?,?)').run('phones', lukas, new Date().toISOString());
+    try {
+      const { html } = await apply({ category: 'phones', variant: 'iphone', description: PHONE_DESCRIPTION });
+      assert.doesNotMatch(html, /N\$\s?\d/);
+    } finally {
+      store.db.prepare('DELETE FROM public_range_categories WHERE category_slug = ?').run('phones');
+    }
   });
 
   test('it is never called an offer, and always carries the warning', async () => {
@@ -126,6 +129,29 @@ describe('the estimate the customer sees', () => {
 });
 
 describe('when Lukas has already corrected this kind of item', () => {
+  test('in a category not yet cleared, his figure is not shown to the public either', async () => {
+    new PriceMemory(store, rules).remember({
+      key: { categorySlug: 'laptops', description: 'HP EliteBook 840' },
+      loanCents: 280_000, adjustedBy: lukas,
+    });
+    const { html } = await apply({ category: 'laptops', description: 'HP EliteBook 840' });
+    assert.doesNotMatch(html, /N\$\s?\d/);
+  });
+
+  test('once laptops are cleared, his figure is shown — loan, and the bigger outright price, with why', async () => {
+    store.db.prepare('INSERT OR IGNORE INTO public_range_categories (category_slug, cleared_by, cleared_at) VALUES (?,?,?)').run('laptops', lukas, new Date().toISOString());
+    const { html } = await apply({ category: 'laptops', description: 'HP EliteBook 840' });
+    // 2,800 loan → +25% = 3,500 outright.
+    assert.equal((html.match(/N\$/g) ?? []).length, 3, 'exactly three customer-facing figures');
+    assert.ok(html.indexOf('Estimated current market value') < html.indexOf('Estimated pawn loan'));
+    const loan = html.indexOf(formatAmount(280_000));
+    const buy = html.indexOf(formatAmount(350_000));
+    assert.ok(loan > 0 && buy > loan, 'outright follows the loan, and is bigger');
+    assert.match(html, /Estimated outright purchase offer/);
+    assert.match(html, /the item is ours/, 'the trade-off is spelled out, not just the number');
+    assert.doesNotMatch(html, /Assessed value/);
+  });
+
   test('a remembered market correction remains distinct from assessed value', async () => {
     new PriceMemory(store, rules).remember({
       key: { categorySlug: 'laptops', description: 'Lenovo T14' },

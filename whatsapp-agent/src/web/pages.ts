@@ -210,7 +210,7 @@ export function questionsPage(
   category: { slug: string; label: string },
   variant: string | null,
   questions: Question[],
-  options: { description?: string; error?: string; answers?: Record<string, string> } = {},
+  options: { description?: string; error?: string; answers?: Record<string, string>; detailsAsked?: boolean } = {},
 ): string {
   const variants = rules.variantsFor(category.slug);
   const guidance: Record<string, string> = {
@@ -287,6 +287,7 @@ export function questionsPage(
     <form method="post" action="/apply" class="card" id="estimate-form">
       <input type="hidden" name="category" value="${escapeHtml(category.slug)}">
       ${variant ? `<input type="hidden" name="variant" value="${escapeHtml(variant)}">` : ''}
+      ${options.detailsAsked ? '<input type="hidden" name="details_asked" value="1">' : ''}
 
       <div class="input-group">
         <label class="input-label" for="description">What is it, exactly?</label>
@@ -326,7 +327,7 @@ export function outcomePage(
       <h1>${escapeHtml(outcome.headline)}</h1>
     </header>
 
-    ${outcome.quote?.belowMinimum ? tooSmallCard(outcome.quote) : outcome.quote ? quoteCard(outcome.quote) : noQuoteCard(ownerLabel)}
+    ${outcome.quote?.belowMinimum ? tooSmallCard(outcome.quote) : outcome.quote ? quoteCard(outcome.quote) : noQuoteCard(ownerLabel, Boolean(outcome.withheld))}
 
     ${outcome.quote?.belowMinimum ? '' : verificationBanner(ownerLabel)}
 
@@ -638,10 +639,16 @@ function tooSmallCard(quote: PrecheckQuote): string {
   </div>`;
 }
 
-function noQuoteCard(ownerLabel: string): string {
+function noQuoteCard(ownerLabel: string, withheld = false): string {
+  // Withheld: the engine had a figure, but this kind of item has not yet
+  // passed its accuracy test, or this item had too little recent evidence
+  // (valuation roadmap, the public gate). Said plainly, without the figure.
+  const why = withheld
+    ? 'We only show automatic estimates once they have been tested for accuracy on items like yours, so for now this one is valued personally — free, and without obligation.'
+    : 'We could not price this one automatically.';
   return `<div class="card">
     <h2>${escapeHtml(capitalise(ownerLabel))} will work out your figure</h2>
-    <p class="lead" style="margin-top:var(--space-3)">We could not price this one automatically. Continue on this website to upload pictures and request a preliminary estimate. WhatsApp is optional.</p>
+    <p class="lead" style="margin-top:var(--space-3)">${why} Continue on this website to upload pictures and request a preliminary estimate. WhatsApp is optional.</p>
   </div>`;
 }
 

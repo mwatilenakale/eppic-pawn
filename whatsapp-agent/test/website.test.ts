@@ -330,10 +330,13 @@ describe('a corrected form keeps what the customer already said', () => {
  */
 describe('choosing a figure, then signing up', () => {
   // A remembered adjustment stands in for the valuator, which has no key in
-  // these tests — the same path a reused price takes in production.
+  // these tests — the same path a reused price takes in production. Consoles
+  // are cleared for public figures here: since phase 3 nothing is shown in a
+  // category that has not passed its accuracy test.
   const priced = async () => {
     const { PriceMemory } = await import('../src/valuator/memory.ts');
     const owner = store.ensureUser({ name: 'Lukas', phone: '+264811110000', role: 'owner' });
+    store.db.prepare('INSERT OR IGNORE INTO public_range_categories (category_slug, cleared_by, cleared_at) VALUES (?,?,?)').run('consoles', owner.id, new Date().toISOString());
     new PriceMemory(store, rules).remember({
       key: { categorySlug: 'consoles', description: 'PS5 disc edition' },
       loanCents: 180_000, buyNowCents: 207_000, marketValueCents: 500_000, assessedValueCents: 375_000,

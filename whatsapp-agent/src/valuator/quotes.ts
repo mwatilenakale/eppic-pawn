@@ -12,7 +12,25 @@ import { EvidenceValuator } from './evidence-valuator.ts';
 import { evidenceLines, type Appraisal } from './calculator.ts';
 import type { Origin } from './service.ts';
 
-export interface ItemQuote extends PrecheckQuote { valuation: Valuation }
+/**
+ * Whether a figure may be shown to a member of the public (the /apply page),
+ * by the same gate as the Value Checker — valuation roadmap, approved
+ * standards: the category cleared by Lukas after its accuracy test, and the
+ * item's own appraisal passing (confidence, comparables, details given).
+ *
+ * Internal only in its effect: the WhatsApp approval message and the staff
+ * figures ignore it. What a customer is shown is the only thing it decides.
+ */
+export interface PublicGate {
+  allowed: boolean;
+  /** Why not, in plain words, for the log and the tests. */
+  reasons: string[];
+  /** Details the customer could add that would let it pass (only in a cleared category). */
+  missing: string[];
+  categoryCleared: boolean;
+}
+
+export interface ItemQuote extends PrecheckQuote { valuation: Valuation; publicGate: PublicGate }
 
 /** Strip channel scaffolding, preserving every item attribute for research. */
 export function describeItem(text: string): string {
@@ -65,8 +83,17 @@ export class QuoteService {
     if (!input.description.trim() || missingPhoneDetails(input.description).length) return null;
     const { divisor, discountFactor, buyNowMarkupPct, minimumLoanCents, formula } = this.#rules.playbook.loanSizing;
     const remembered = this.#memory.recall(input);
+    // Cleared is a fact in the database, set by Lukas on the Prices page.
+    const cleared = Boolean(this.#store.db.prepare('SELECT 1 FROM public_range_categories WHERE category_slug = ?').get(input.categorySlug));
     let valuation: Valuation;
+    // Unless the engine says otherwise below: nothing tested, nothing shown.
+    let publicGate: PublicGate = cleared
+      ? { allowed: false, reasons: ['no accuracy-tested appraisal for this item'], missing: [], categoryCleared: true }
+      : { allowed: false, reasons: ['category not cleared for public figures'], missing: [], categoryCleared: false };
     if (remembered) {
+      // Lukas's own recent figure for this kind of item: the strongest evidence
+      // there is, but still shown to the public only in a cleared category.
+      if (cleared) publicGate = { allowed: true, reasons: [], missing: [], categoryCleared: true };
       const assessed = remembered.assessedValueCents ?? round(remembered.loanCents * divisor);
       const market = remembered.marketValueCents ?? round(assessed / discountFactor);
       const basis = { source: 'recent owner correction (still an estimate)', amountCents: market };
@@ -85,6 +112,13 @@ export class QuoteService {
       const answer = await this.#valuator.value(input, input.origin ?? 'website', 'wait');
       if (!answer.appraisal) return null;
       valuation = valuationFrom(answer.appraisal, this.#rules);
+      const failures = answer.appraisal.gateFailures;
+      publicGate = {
+        allowed: answer.rangeAllowed,
+        reasons: answer.categoryCleared ? failures : ['category not cleared for public figures', ...failures],
+        missing: answer.categoryCleared ? failures.filter((reason) => reason.startsWith('missing: ')).map((reason) => reason.slice('missing: '.length)) : [],
+        categoryCleared: answer.categoryCleared,
+      };
     } else {
       // Stored model output is dated evidence, never an owner correction. Do
       // not copy it into price_adjustments or let repeated guesses gain authority.
@@ -100,7 +134,7 @@ export class QuoteService {
     return {
       marketValueCents: valuation.basis.amountCents, assessedValueCents: valuation.assessedValueCents,
       loanCents: valuation.suggestedLoanCents, buyNowCents: valuation.buyNowCents,
-      fromAdjustment: Boolean(remembered), belowMinimum: valuation.belowMinimum, minimumLoanCents, valuation,
+      fromAdjustment: Boolean(remembered), belowMinimum: valuation.belowMinimum, minimumLoanCents, valuation, publicGate,
     };
   }
 }

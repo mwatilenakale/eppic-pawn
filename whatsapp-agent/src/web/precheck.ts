@@ -91,8 +91,10 @@ export interface PrecheckOutcome {
   weWillCheck: { question: string; howToCheck: string | null }[];
   /** Prefilled WhatsApp handoff — the real intake still runs from scratch. */
   whatsappText: string;
-  /** Null when no market estimate could be had; then the owner is asked instead. */
+  /** Null when no market estimate could be had, or none may be shown; then our team values it. */
   quote: PrecheckQuote | null;
+  /** True when there was a figure but it did not pass the public gate — the page says why, not "could not price". */
+  withheld?: boolean;
   /** Whether section 5's N$5,000 proof-of-purchase line applies to this item. */
   proofOfPurchase: ProofOfPurchase;
 }
@@ -129,8 +131,16 @@ export interface PrecheckSubmission {
   description?: string;
   /** questionId -> whatever the form sent. */
   answers: Record<string, string>;
-  /** Figures for the quote screen, when they could be worked out. */
+  /** Figures for the quote screen, when they could be worked out and may be shown. */
   quote?: PrecheckQuote | null;
+  /**
+   * The engine's market value even when no figure is shown, for the proof of
+   * purchase rule only: an item worth more than the line needs the receipt
+   * whether or not the customer is told a number.
+   */
+  marketValueCents?: number | null;
+  /** A figure exists but did not pass the public gate (category not yet accuracy-tested, or too little evidence). */
+  withheld?: boolean;
 }
 
 export function evaluatePrecheck(rules: Rules, submission: PrecheckSubmission): PrecheckOutcome {
@@ -200,7 +210,7 @@ export function evaluatePrecheck(rules: Rules, submission: PrecheckSubmission): 
   // a settlement letter. The website is the one channel that already knows the
   // market value, so it is the one place a customer can be told before they
   // travel in with the wrong piece of paper.
-  const proof = proofOfPurchaseFor(rules, submission.quote?.marketValueCents ?? null);
+  const proof = proofOfPurchaseFor(rules, submission.quote?.marketValueCents ?? submission.marketValueCents ?? null);
   if (proof.instruction) notes.push(proof.instruction);
 
   const status: PrecheckStatus = blocking.length > 0 ? 'needs-attention' : 'ready';
@@ -211,7 +221,9 @@ export function evaluatePrecheck(rules: Rules, submission: PrecheckSubmission): 
       status === 'ready'
         ? submission.quote
           ? 'Here is your estimate'
-          : 'Your item needs a manual estimate — you can still apply.'
+          : submission.withheld
+            ? 'Our team will value this one for you — free.'
+            : 'Your item needs a manual estimate — you can still apply.'
         : `There is something to sort out first, but you can still ask ${owner}.`,
     notes,
     answers,
@@ -231,6 +243,7 @@ export function evaluatePrecheck(rules: Rules, submission: PrecheckSubmission): 
     weWillCheck,
     whatsappText: composeHandoff(category.label, submission.description ?? '', blocking.length > 0),
     quote: submission.quote ?? null,
+    withheld: Boolean(submission.withheld && !submission.quote),
   };
 }
 
