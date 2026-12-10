@@ -37,10 +37,16 @@ I don't accept XR, I don't know if XR below, I don't accept them."*
 
 The playbook already answers this, in section 3:
 
-> **Minimum loan: N$1,000.** Anything that prices below that is declined.
+> **Minimum loan: N$500.** Anything that prices below that is declined.
 > […] This is also what turns away obsolete stock **without keeping a list
 > of models**. An iPhone 7 prices below the floor on its own, and so will an
 > iPhone 11 in a few years, with nothing to maintain.
+
+(The floor was N$1,000 when this was first written. The owner set it to
+N$500 on 10 December 2026. The argument below is unchanged, but the filter
+is now weaker — more small and older items clear it — which makes section 5
+on storage, and the volume question generally, more pressing rather than
+less.)
 
 That rule is strictly better than "XR and below", for one reason: **a model
 list is wrong the moment prices move, and nobody remembers to update it.**
@@ -260,7 +266,7 @@ hi. Those are the warm leads; the rest is spending money to annoy people.
 1. **Photo retention.** How long are photos from an enquiry that never became
    a loan kept? (A common answer is 90 days.)
 2. **Hard model cutoff** — do you want one despite section 1, or is the
-   N$1,000 floor enough?
+   N$500 floor enough?
 3. **What actually sells fast in Windhoek?** The system can only prioritise
    demand if it is told what demand looks like. Even a rough ranking by
    category would let the agent treat a quick-selling item differently.

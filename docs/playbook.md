@@ -135,7 +135,11 @@ Two things about remembering a price, which are about *matching*, not quoting:
 
 ### Minimum loan
 
-- **Minimum loan: N$1,000.** Anything that prices below that is declined.
+- **Minimum loan: N$500.** Anything that prices below that is declined.
+
+Lukas, 10 December 2026: *"our minimum is 500 Namibian dollars. If somebody
+wants to loan money from us, if it's less than 500, we can't help them."*
+It was N$1,000 until then.
 
 Not because the item is bad — because a small loan is the same work as a
 large one. The intake, the inspection, the contract, the storage and the
@@ -144,7 +148,9 @@ the bottom end the interest does not cover the handling.
 
 This is also what turns away obsolete stock without keeping a list of
 models. An iPhone 7 prices below the floor on its own, and so will an
-iPhone 11 in a few years, with nothing to maintain.
+iPhone 11 in a few years, with nothing to maintain. Halving the floor
+weakens that filter — items that would have been refused at N$1,000 now
+qualify — so expect more small, older stock to reach the inspection gate.
 
 ### Buying outright
 
