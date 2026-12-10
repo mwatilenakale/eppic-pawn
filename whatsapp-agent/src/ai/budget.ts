@@ -189,7 +189,50 @@ export class Budget {
         options.itemId ?? null, options.actor ?? 'agent',
       );
 
+    this.#watchSpend();
     return cost;
+  }
+
+  /**
+   * Told when today's spend crosses half, four-fifths and all of the daily
+   * ceiling — once each per day, even across restarts. Set by the server to
+   * a WhatsApp message to the owner, so a ceiling is never discovered only
+   * as "the estimates stopped appearing".
+   */
+  onAlert: ((message: string) => void) | null = null;
+
+  #watchSpend(): void {
+    if (!this.onAlert) return;
+    const budget = this.#rules.playbook.aiBudget;
+    const now = this.#now();
+    const today = this.#spentSince(this.#startOfDay(now));
+    const day = this.#startOfDay(now).toISOString().slice(0, 10);
+    for (const pct of [100, 80, 50]) {
+      if (today * 100 < budget.dailyMicroUsd * pct) continue;
+      const key = `${day}:${pct}`;
+      const seen = this.#store.db
+        .prepare("SELECT 1 FROM audit_log WHERE action = 'ai.budget_alert' AND entity_id = ?")
+        .get(key);
+      if (seen) return;
+      this.#store.audit({ actor: 'agent', action: 'ai.budget_alert', entity: 'budget', entityId: key, details: { today, ceiling: budget.dailyMicroUsd } });
+      const byPurpose = this.spendByPurpose().map((row) => `${row.purpose} ${dollars(row.microUsd)} (${row.calls})`).join(', ');
+      this.onAlert(
+        pct >= 100
+          ? `*AI budget for today is used up* — ${dollars(today)} of ${dollars(budget.dailyMicroUsd)}. Until midnight the agent answers without the AI and asks you for amounts. Spent on: ${byPurpose}. The ceiling is in the playbook, section 9.`
+          : `*AI spend today: ${pct}% of the daily budget* — ${dollars(today)} of ${dollars(budget.dailyMicroUsd)}. Spent on: ${byPurpose}.`,
+      );
+      return;
+    }
+  }
+
+  /** Today's spend, by what it was for. */
+  spendByPurpose(): { purpose: string; microUsd: number; calls: number }[] {
+    return this.#store.db
+      .prepare(
+        'SELECT purpose, COALESCE(SUM(cost_micro_usd), 0) AS microUsd, COUNT(*) AS calls FROM ai_spend' +
+          ' WHERE allowed = 1 AND at >= ? GROUP BY purpose ORDER BY microUsd DESC',
+      )
+      .all(this.#startOfDay(this.#now()).toISOString()) as { purpose: string; microUsd: number; calls: number }[];
   }
 
   /**

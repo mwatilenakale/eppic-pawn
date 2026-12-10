@@ -30,7 +30,7 @@ import type { Budget } from '../ai/budget.ts';
 import { log, logError } from '../log.ts';
 import { guardReply } from './guard.ts';
 import { systemPrompt, turnSchema, userPrompt, type RawTurn, type TurnContext } from './prompt.ts';
-import type { Confirmation, TurnIntent, Understanding } from './types.ts';
+import type { Confirmation, ItemChange, PersonReason, TurnIntent, Understanding } from './types.ts';
 import {
   STAFF_ACTIONS, heldSystemPrompt, heldTurnSchema, heldUserPrompt, staffSystemPrompt, staffTurnSchema, staffUserPrompt,
   type HeldTurnInput, type RawHeldTurn, type RawStaffTurn, type StaffAction, type StaffTurnInput,
@@ -198,6 +198,8 @@ export class ConversationBrain {
         category: understanding.category ?? 'none',
         described: Boolean(understanding.itemDescription),
         answers: understanding.answers.length,
+        itemChange: understanding.itemChange !== 'none' ? understanding.itemChange : undefined,
+        needsPerson: understanding.needsPerson?.reason,
         photoKind: understanding.photo?.kind ?? undefined,
         asks: understanding.replyAsks,
         replyRejected: understanding.replyRejected ?? undefined,
@@ -401,7 +403,7 @@ export class ConversationBrain {
     const guard = guardReply(reply, { ownerName: this.#options.ownerName });
 
     return {
-      intent: (['greeting', 'item_info', 'answer', 'question', 'price_question', 'smalltalk', 'other'].includes(raw.intent) ? raw.intent : 'other') as TurnIntent,
+      intent: (['greeting', 'item_info', 'answer', 'question', 'price_question', 'smalltalk', 'correction', 'frustration', 'other'].includes(raw.intent) ? raw.intent : 'other') as TurnIntent,
       customerName: name && !rules.category(name) ? name : null,
       category,
       variant,
@@ -410,6 +412,10 @@ export class ConversationBrain {
       declinedPhotoKinds: Array.isArray(raw.declined_photo_kinds) ? raw.declined_photo_kinds.map((kind) => String(kind).toLowerCase().trim()).slice(0, 10) : [],
       photo: raw.photo ? { kind: String(raw.photo.kind).toLowerCase().trim(), shows: String(raw.photo.shows ?? '').slice(0, 300) } : null,
       requestedAmountNad: amount,
+      itemChange: (['none', 'correction', 'replace', 'additional', 'unclear'].includes(raw.item_change ?? '') ? raw.item_change : 'none') as ItemChange,
+      needsPerson: raw.needs_person && ['asked-for-a-person', 'existing-loan', 'ownership', 'negotiating', 'frustrated'].includes(raw.needs_person.reason)
+        ? { reason: raw.needs_person.reason as PersonReason, why: String(raw.needs_person.why ?? '').slice(0, 200) }
+        : null,
       reply: guard.ok ? reply : null,
       replyAsks: (raw.reply_asks ?? '').trim() || context.stepKey,
       reasoning: (raw.reasoning ?? '').slice(0, 1000),

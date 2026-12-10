@@ -30,7 +30,7 @@ import type { Store } from '../store/index.ts';
 import type { Rules } from '../playbook/index.ts';
 import { describeSecret } from '../log.ts';
 import { checkStorage, looksLikeMountedDisk } from '../storage-health.ts';
-import { Budget } from '../ai/budget.ts';
+import { Budget, dollars } from '../ai/budget.ts';
 import { escapeHtml } from '../html.ts';
 import { THEME } from './theme.ts';
 
@@ -285,11 +285,14 @@ function aiCheck(config: Config, store: Store, rules: Rules): Check {
       detail: 'no API key — the website shows no figures and asks the owner instead',
       fix: 'Set OPENAI_API_KEY (or ANTHROPIC_API_KEY) in Render.' };
   }
-  const verdict = new Budget(store, rules).check('valuation');
+  const budget = new Budget(store, rules);
+  const verdict = budget.check('valuation');
+  const report = budget.report();
+  const spent = budget.spendByPurpose().map((row) => `${row.purpose} ${dollars(row.microUsd)} (${row.calls} calls)`).join(', ') || 'nothing yet';
   return {
     name: 'Valuation model',
     state: verdict.allowed ? 'ok' : 'bad',
-    detail: `${config.openaiApiKey ? 'openai' : 'anthropic'} · ${describeSecret(key)} · ${verdict.reason}`,
+    detail: `${config.openaiApiKey ? 'openai' : 'anthropic'} · ${describeSecret(key)} · ${verdict.reason} · today ${dollars(report.todayMicroUsd)} of ${dollars(report.dailyCeilingMicroUsd)}, month ${dollars(report.monthMicroUsd)} of ${dollars(report.monthlyCeilingMicroUsd)} · spent on: ${spent}`,
     fix: verdict.allowed
       ? undefined
       : 'The spending guard is refusing calls, so no figures appear. The ceilings are in docs/playbook.md section 9 — raise them there, or wait for the window to pass.',

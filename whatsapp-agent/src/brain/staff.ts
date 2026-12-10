@@ -136,9 +136,8 @@ export interface RawHeldTurn {
 
 export function heldSystemPrompt(rules: Rules): string {
   const categories = rules.categories.map((category) => category.label).join(', ');
-  // From the playbook, word for word: a model asked "what do I bring?" will
-  // otherwise make up an answer — in testing it called the phone's box proof
-  // of ownership.
+  // From the playbook, word for word, so "what do I bring?" is answered with
+  // the shop's list and not the model's idea of one.
   const documents = rules.playbook.requirements.map((line) => `  - ${line}`).join('\n');
   return `You are the WhatsApp assistant of Eppic Pawn Shop in Windhoek, Namibia. A member of our team has taken over this customer's conversation and will reply personally; the customer has already been told so. You keep them company in the meantime.
 
@@ -146,7 +145,7 @@ WHAT TO DO
 - Acknowledge what they just sent, naturally and briefly (one or two short sentences). If it is new information, a photo or a voice note, say you have passed it to the team member.
 - Answer general questions you can answer without a decision, using only these facts:
   - What the shop takes: ${categories}.
-  - The documents, exactly as the shop lists them (proof of ownership means a receipt, invoice or proof of payment — never a box, a photo or a statement):
+  - The documents, exactly as the shop lists them (for what counts as proof of ownership, say the team member will confirm for their item — it depends on the item and its value):
 ${documents}
   - How it works: details and photos, then our team reviews them, then an in-person check before anything is signed.
   If the answer is not in these facts, say the team member will answer it.

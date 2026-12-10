@@ -109,6 +109,9 @@ export function buildServer(
     quotes,
   });
 
+  // Spend alerts reach the owner's phone, not just the log (playbook section 9).
+  budget.onAlert = (message) => { void router.notifyOwner(message); };
+
   /**
    * Step 3 of the design: what the "Researching..." state is actually doing.
    *

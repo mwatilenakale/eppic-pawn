@@ -453,8 +453,13 @@ export function composeApprovalMessage(
   lines.push(`*Item:* ${item.description || '(not described)'}`);
   lines.push(`*Category:* ${item.category_slug}${item.variant ? ` / ${item.variant}` : ''}`);
   lines.push(`*Customer:* ${customer.name ?? 'name not given'} (${customer.phone})`);
+  if (submission.statedName && submission.statedName !== customer.name) {
+    lines.push(`⚠️ *Introduced themselves as ${submission.statedName}* — our record for this number says ${customer.name ?? 'no name'}. Check the ID.`);
+  }
   if (requestedAmountCents !== null) lines.push(`*Customer is hoping for:* ${formatAmount(requestedAmountCents)}`);
   lines.push(`*Photos received:* ${photoKinds.length > 0 ? photoKinds.join(', ') : 'none'}`);
+  if (submission.replacedItems?.length) lines.push(`*Changed their mind from:* ${submission.replacedItems.join('; ')} (withdrawn, not part of this application)`);
+  if (submission.otherItems?.length) lines.push(`*Also mentioned (separate application to follow):* ${submission.otherItems.join('; ')}`);
 
   lines.push('');
   if (valuation) {
@@ -476,9 +481,12 @@ export function composeApprovalMessage(
     lines.push('*No market estimate yet* — reply with the amount you want to offer.');
   }
 
+  // What is known, and how well. Nothing here has been verified in person
+  // yet: a "yes" is the customer's word, a photo is a photo.
   const confirmed = answers.filter((answer) => answer.confirmed === true && answer.kind === 'confirm');
   lines.push('');
-  lines.push(`*Customer confirmed:* ${confirmed.length} of ${answers.filter((a) => a.kind === 'confirm').length} checks`);
+  lines.push(`*Customer says yes (their word, not yet verified):* ${confirmed.length} of ${answers.filter((a) => a.kind === 'confirm').length} checks`);
+  lines.push(`*Verified in person:* nothing yet — that happens at the counter.`);
 
   if (flagged.length > 0) {
     lines.push('');

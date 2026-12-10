@@ -98,6 +98,19 @@ export interface IntakeState {
   itemId: string | null;
   categorySlug: string | null;
   variant: string | null;
+  /**
+   * A different item the customer mentioned, while we find out whether it
+   * replaces the one in this application or comes as well.
+   */
+  pendingItem?: { description: string; category: string | null } | null;
+  /** Set after a long gap: we ask before carrying on with the old item. */
+  awaitingStaleChoice?: boolean;
+  /** Other items mentioned during this application, for the owner's summary. */
+  otherItems?: string[];
+  /** Items this application was about before the customer changed their mind. */
+  replacedItems?: string[];
+  /** A name the customer gave that differs from the record we keep on file. */
+  statedName?: string | null;
   answers: Record<string, Answer>;
   requestedAmountCents: number | null;
 }
@@ -115,6 +128,12 @@ export interface IntakeSubmission {
   missing: Question[];
   photoKinds: string[];
   requestedAmountCents: number | null;
+  /** Other items they mentioned, to be applied for separately. */
+  otherItems?: string[];
+  /** Items this application was about before they changed their mind. */
+  replacedItems?: string[];
+  /** A name they gave that differs from the one on file. */
+  statedName?: string | null;
 }
 
 export interface IntakeOutcome {
@@ -134,6 +153,11 @@ export interface IntakeOutcome {
   ownerMessages?: string[];
   /** Whether the AI's own reply was sent, and if not, why not. */
   provenance?: ReplyProvenance;
+  /**
+   * A question about the case itself — which item, carry on or start again —
+   * that the AI did not know was coming. Its wording stands.
+   */
+  scripted?: string;
   conversationId?: string;
 }
 
@@ -259,6 +283,15 @@ const copy = {
   submitted: (owner: string) =>
     `Thank you — that's everything I need. I've sent your application to ${owner} for review.\n\n` +
     'Nothing is approved or priced yet: every application is checked personally, and I will message you as soon as I have an answer.',
+  confirmAmount: (owner: string) =>
+    "Last thing: you mentioned how much you're hoping to borrow — shall I put that down? Reply *yes*, or give me a different figure.\n\n" +
+    `(This is not an offer — ${owner} sets the final amount.)`,
+  submittedWithGaps: (owner: string, needed: string[]) =>
+    `Thank you — I've sent your application to ${owner} for review.\n\n` +
+    `Still needed before anything can be agreed:\n${[...new Set(needed)].map((line) => `• ${line}`).join('\n')}\n\n` +
+    'You can send those here, or bring them when you come in. Nothing is approved or priced yet — I will message you as soon as I have an answer.',
+  insteadOrAsWell: (current: string, other: string) =>
+    `Just to be sure — do you want to pawn the ${shortItem(other)} *instead of* the ${current}, or *as well*?`,
   alreadySubmitted: (owner: string) =>
     `Your application is with ${owner} — each one is reviewed personally, so nothing is confirmed until I hear back. ` +
     "I'll message you the moment I do.",
@@ -296,13 +329,54 @@ export class IntakeAgent {
 
   #handleIncoming(fromPhone: string, incoming: Incoming): IntakeOutcome {
     const customer = this.#store.upsertCustomer(fromPhone);
-    const conversation =
+    let conversation =
       this.#store.activeConversation(customer.id) ??
       this.#store.openConversation(customer.id, {
         ...initialState(customer.name),
         knownName: customer.name,
         timesBorrowed: this.#timesBorrowed(customer.id),
       });
+
+    // Memory is not the same as carrying everything forward.
+    //
+    // An application already with our team is never rewritten by a later
+    // message about a different item: that item becomes an application of
+    // its own, and the one waiting for a decision stays exactly as it was.
+    const previous = JSON.parse(conversation.state) as IntakeState;
+    const change = incoming.understanding?.itemChange;
+    const ownerMessages: string[] = [];
+    if (previous.step === 'submitted' && (change === 'replace' || change === 'additional')) {
+      const old = previous.itemId ? this.#store.item(previous.itemId) : null;
+      if (change === 'replace' && old) {
+        ownerMessages.push(
+          `*${customer.name ?? fromPhone}* now wants to pawn something else instead of the item already sent to you:\n` +
+            `• Sent: ${old.description || old.category_slug}\n• Now: ${incoming.understanding?.itemDescription ?? 'a different item'}\n\n` +
+            'The first application is unchanged — DECLINE it if they have withdrawn it.',
+        );
+      }
+      this.#store.closeConversation(conversation.id);
+      conversation = this.#store.openConversation(customer.id, {
+        ...initialState(previous.knownName ?? customer.name),
+        knownName: previous.knownName ?? customer.name,
+        timesBorrowed: this.#timesBorrowed(customer.id),
+        greeted: true,
+      });
+    }
+
+    // A conversation picked up again after days: the name and item it holds
+    // may be from somebody else's visit, or an item they have since sold.
+    // Asked about, never assumed. (A clear new item in this very message is
+    // handled as a change of item instead.)
+    const lastAt = this.#store.messages(conversation.id).at(-1)?.created_at ?? null;
+    const gap = idleDays(lastAt);
+    if (gap !== null && gap >= STALE_DAYS && previous.step !== 'submitted' && previous.step !== 'name' && conversation.state) {
+      const state = JSON.parse(conversation.state) as IntakeState;
+      if (state.itemId || state.categorySlug) {
+        state.awaitingStaleChoice = true;
+        this.#store.saveConversationState(conversation.id, state);
+        conversation = this.#store.conversationById(conversation.id)!;
+      }
+    }
 
     const recorded = this.#store.recordInbound({
       conversationId: conversation.id,
@@ -325,6 +399,7 @@ export class IntakeAgent {
     const before = progressMark(state);
     const outcome = this.#advance(customer, conversation.id, state, incoming);
     outcome.conversationId = conversation.id;
+    if (ownerMessages.length) outcome.ownerMessages = [...ownerMessages, ...(outcome.ownerMessages ?? [])];
 
     // Is it getting anywhere?
     //
@@ -343,6 +418,9 @@ export class IntakeAgent {
     const progressed = progressMark(state) !== before || Boolean(understood?.reply && understood.intent !== 'other');
     state.repeatedAsk = asked && asked === state.lastAsk && !progressed ? (state.repeatedAsk ?? 0) + 1 : 0;
     state.lastAsk = asked;
+    // Waiting for our team is not being stuck: "Your application is with our
+    // team" said three times is the truth three times, not a loop.
+    if (state.step === 'submitted' || state.step === 'asking-lukas') state.repeatedAsk = 0;
     if ((state.repeatedAsk ?? 0) >= 2) {
       outcome.stuck = true;
       state.repeatedAsk = 0;
@@ -412,6 +490,7 @@ export class IntakeAgent {
         photosReceived: this.#photoKinds(state),
         history: conversation ? this.#store.messages(conversation.id).map((message) => ({ direction: message.direction, body: message.body })) : [],
         previousItems,
+        idleDays: conversation ? idleDays(this.#store.messages(conversation.id).at(-1)?.created_at ?? null) : null,
       },
     };
   }
@@ -433,7 +512,11 @@ export class IntakeAgent {
     const customer = this.#store.customerByPhone(fromPhone);
     const conversation = customer ? this.#store.activeConversation(customer.id) : null;
     if (!conversation) return null;
-    const state = JSON.parse(conversation.state) as IntakeState;
+    return this.resumePromptFor(JSON.parse(conversation.state) as IntakeState);
+  }
+
+  /** The question this state is waiting on, as it would be asked. */
+  resumePromptFor(state: IntakeState): string | null {
     switch (state.step) {
       case 'name': return copy.askNameBody;
       case 'category': return whichCategory(this.#categoryLabels());
@@ -477,6 +560,7 @@ export class IntakeAgent {
     if (outcome.submission) return { source: 'script', reason: 'application submitted' };
     if (outcome.ownerMessages?.length) return { source: 'script', reason: 'manager asked' };
     if (outcome.stuck) return { source: 'script', reason: 'stuck' };
+    if (outcome.scripted) return { source: 'script', reason: outcome.scripted };
     const expected = this.stepKey(state);
     if (understanding.replyAsks !== expected && !this.#mayAskOutOfTurn(state, understanding.replyAsks)) {
       state.askedQuestionId = state.step === 'questions' ? expected : null;
@@ -562,11 +646,167 @@ export class IntakeAgent {
     }
 
     const understood = incoming.understanding ?? null;
+
+    // Who they are, as they say now. Handled at any step: "I'm James" in the
+    // middle of a conversation used to be ignored because names were only
+    // read at the first step.
+    const renamed = state.step !== 'name' ? this.#applyStatedName(customer, state, understood) : null;
+
+    // "I need 50k" said early is kept, not asked for again at the end.
+    if (understood?.requestedAmountNad && state.step !== 'amount') state.requestedAmountCents = understood.requestedAmountNad * 100;
+
+    const caseOutcome = this.#manageCase(customer, conversationId, state, text, understood);
+    if (caseOutcome) return withOpener(renamed, caseOutcome);
+
     if (state.step === 'name') return this.#handleName(customer, conversationId, state, text, understood);
     if (state.step === 'category') return this.#handleCategory(customer, conversationId, state, text, understood);
     if (state.step === 'variant') return this.#handleVariant(customer, conversationId, state, text, understood);
-    if (state.step === 'amount') return this.#handleAmount(customer, conversationId, state, text, understood);
-    return this.#handleQuestion(customer, conversationId, state, incoming, text);
+    if (state.step === 'amount') return withOpener(renamed, this.#handleAmount(customer, conversationId, state, text, understood));
+    return withOpener(renamed, this.#handleQuestion(customer, conversationId, state, incoming, text));
+  }
+
+  /**
+   * A name stated mid-conversation. The conversation uses it from now on.
+   *
+   * The record is only rewritten when it holds nothing that depends on the
+   * old name — no loans, no applications decided. Otherwise this may be
+   * somebody else using the phone, or a nickname, and the person who signed
+   * is still the one on file; the difference goes to our team in the
+   * application summary instead of being decided by a chat message.
+   */
+  #applyStatedName(customer: Customer, state: IntakeState, understood: Understanding | null): string | null {
+    const name = understood?.customerName;
+    if (!name) return null;
+    const current = state.knownName ?? customer.name;
+    if (current && firstName(current) === firstName(name)) return null;
+
+    state.knownName = name;
+    const settled = (this.#store.db
+      .prepare("SELECT COUNT(*) AS n FROM items WHERE customer_id = ? AND status NOT IN ('intake', 'awaiting-approval', 'withdrawn')")
+      .get(customer.id) as { n: number }).n;
+    if (!customer.name || settled === 0) {
+      this.#store.updateCustomerIdentity(customer.id, { name }, 'agent');
+      state.statedName = null;
+    } else {
+      state.statedName = name;
+    }
+    return `Thank you, ${firstName(name, true)}.`;
+  }
+
+  /**
+   * Changes of mind about the item itself, and conversations picked up after
+   * a long gap. Returns null when this message is simply the next turn.
+   */
+  #manageCase(customer: Customer, conversationId: string, state: IntakeState, text: string, understood: Understanding | null): IntakeOutcome | null {
+    const hasItem = Boolean(state.itemId || state.categorySlug);
+    const current = this.#currentDescription(state);
+    const change = understood?.itemChange ?? 'none';
+    const incomingItem = understood?.itemDescription ?? null;
+
+    // 1. Waiting for "instead, or as well?"
+    if (state.pendingItem) {
+      const choice = change === 'replace' || REPLACE_WORDS.test(text) ? 'replace'
+        : change === 'additional' || ALSO_WORDS.test(text) ? 'additional'
+        : null;
+      if (!choice) {
+        return { replies: [copy.insteadOrAsWell(current, state.pendingItem.description)], scripted: 'asking: instead or as well' };
+      }
+      const pending = state.pendingItem;
+      state.pendingItem = null;
+      if (choice === 'replace') return this.#replaceItem(customer, conversationId, state, pending.description, pending.category, understood);
+      return this.#noteAdditional(state, pending.description);
+    }
+
+    // 2. Back after a long gap.
+    if (state.awaitingStaleChoice && hasItem) {
+      if (change === 'replace' && incomingItem) {
+        state.awaitingStaleChoice = false;
+        return this.#replaceItem(customer, conversationId, state, incomingItem, understood?.category ?? null, understood);
+      }
+      const answeringOn = understood && (understood.answers.length > 0 || understood.photo || change === 'correction');
+      if (answeringOn || CONTINUE_WORDS.test(text)) {
+        state.awaitingStaleChoice = false;
+        if (answeringOn) return null; // carry on: this message is the next turn
+        const next = this.resumePromptFor(state);
+        return { replies: [`Great — let's carry on with the ${current}.${next ? `\n\n${next}` : ''}`], scripted: 'carrying on after a long gap' };
+      }
+      if (NEW_WORDS.test(text)) {
+        state.awaitingStaleChoice = false;
+        return this.#startAgain(state);
+      }
+      const name = state.knownName ? `, ${firstName(state.knownName, true)}` : '';
+      return {
+        replies: [`Welcome back${name}. Last time we spoke on this number it was about a ${current}. Shall we carry on with that, or is this about something else?`],
+        scripted: 'asking: carry on after a long gap',
+      };
+    }
+
+    // 3. A different item, while this one is in progress.
+    if (!hasItem || !understood) return null;
+    const otherCategory = understood.category && understood.category !== 'other' && state.categorySlug && understood.category !== state.categorySlug;
+    if (change === 'replace' || (change === 'correction' && otherCategory)) {
+      return this.#replaceItem(customer, conversationId, state, incomingItem ?? text, understood.category, understood);
+    }
+    if (change === 'additional') return this.#noteAdditional(state, incomingItem ?? text);
+    if (change === 'unclear') {
+      state.pendingItem = { description: incomingItem ?? text, category: understood.category };
+      return { replies: [understood.reply && understood.replyAsks === 'item-choice' ? understood.reply : copy.insteadOrAsWell(current, incomingItem ?? text)], scripted: 'asking: instead or as well' };
+    }
+    return null;
+  }
+
+  /**
+   * The customer now wants to pawn a different item. Everything about the
+   * old one — category, answers, photos, the amount they hoped for — is set
+   * aside; who they are is kept. The old item stays in the database as
+   * withdrawn, so nothing they sent is lost.
+   */
+  #replaceItem(customer: Customer, conversationId: string, state: IntakeState, description: string, category: string | null, understood: Understanding | null): IntakeOutcome {
+    const old = this.#currentDescription(state);
+    if (state.itemId) this.#store.updateItem(state.itemId, { status: 'withdrawn' });
+    const keep = { knownName: state.knownName ?? null, timesBorrowed: state.timesBorrowed ?? 0, statedName: state.statedName ?? null, otherItems: state.otherItems ?? [] };
+    Object.assign(state, initialState(keep.knownName), keep, {
+      greeted: true,
+      replacedItems: [...(state.replacedItems ?? []), old],
+      step: 'category',
+    });
+    // From here it is a fresh item, read the normal way — with the AI's
+    // reading of the *new* item, never the old description.
+    const fresh: Understanding | null = understood
+      ? { ...understood, itemChange: 'none', itemDescription: description, category: category ?? understood.category, answers: [], declinedPhotoKinds: [], photo: null }
+      : null;
+    const onwards = this.#handleCategory(customer, conversationId, state, description, fresh);
+    const said = `No problem — we'll leave the ${old} and do the ${shortItem(description)} instead.`;
+    return { ...onwards, replies: [said, ...onwards.replies.filter((line) => line !== GREETING)] };
+  }
+
+  /** A second item: kept for after this one, never mixed into it. */
+  #noteAdditional(state: IntakeState, description: string): IntakeOutcome {
+    state.otherItems = [...(state.otherItems ?? []), description].slice(-5);
+    const next = this.resumePromptFor(state);
+    return {
+      replies: [
+        `Happy to look at the ${shortItem(description)} as well. Let's finish the ${this.#currentDescription(state)} first, then I'll start a separate application for it.` +
+          (next ? `\n\n${next}` : ''),
+      ],
+      scripted: 'second item noted',
+    };
+  }
+
+  #startAgain(state: IntakeState): IntakeOutcome {
+    const knownName = state.knownName ?? null;
+    if (state.itemId) this.#store.updateItem(state.itemId, { status: 'withdrawn' });
+    const replaced = [...(state.replacedItems ?? []), this.#currentDescription(state)];
+    Object.assign(state, initialState(knownName), { knownName, timesBorrowed: state.timesBorrowed ?? 0, greeted: true, replacedItems: replaced });
+    return { replies: [`Sure — a fresh start then. ${whichCategory(this.#categoryLabels())}`], scripted: 'fresh start' };
+  }
+
+  #currentDescription(state: IntakeState): string {
+    const item = state.itemId ? this.#store.item(state.itemId) : null;
+    const described = item?.description || state.answers['item-description']?.response || state.pendingItemText;
+    if (described) return shortItem(described);
+    const category = state.categorySlug ? this.#rules.categories.find((known) => known.slug === state.categorySlug) : null;
+    return category ? category.label.toLowerCase() : 'item';
   }
 
   /**
@@ -1151,6 +1391,7 @@ export class IntakeAgent {
       state.requestedAmountCents = understood.requestedAmountNad * 100;
       return this.#submit(customer, conversationId, state);
     }
+    if (state.requestedAmountCents && readConfirmation(text) === 'yes') return this.#submit(customer, conversationId, state);
     // "50k" is N$50,000. Read the way customers type it — asking again after
     // a clear answer is exactly what makes this feel like a form.
     const amount = parseRequestedAmount(text);
@@ -1170,6 +1411,7 @@ export class IntakeAgent {
 
   #askForAmount(state: IntakeState): IntakeOutcome {
     state.step = 'amount';
+    if (state.requestedAmountCents) return { replies: [copy.confirmAmount(this.#owner)] };
     return { replies: [copy.askAmount(this.#owner)] };
   }
 
@@ -1291,8 +1533,11 @@ export class IntakeAgent {
 
     state.step = 'submitted';
 
+    // "That's everything I need" only when it is. Otherwise say what is
+    // still to come — the customer is the one who has to bring it.
+    const stillNeeded = customerGaps(missing);
     return {
-      replies: [copy.submitted(this.#owner)],
+      replies: [stillNeeded.length ? copy.submittedWithGaps(this.#owner, stillNeeded) : copy.submitted(this.#owner)],
       submission: {
         customer,
         item,
@@ -1303,6 +1548,9 @@ export class IntakeAgent {
         missing,
         photoKinds,
         requestedAmountCents: state.requestedAmountCents,
+        otherItems: state.otherItems ?? [],
+        replacedItems: state.replacedItems ?? [],
+        statedName: state.statedName ?? null,
       },
     };
   }
@@ -1415,6 +1663,59 @@ function haventGotIt(text: string): boolean {
 }
 
 /** "the police declaration", for a sentence about what is still to come. */
+/** What the customer still has to provide, in their words, declaration as the fallback. */
+function customerGaps(missing: Question[]): string[] {
+  const kinds = new Set(missing.map((question) => question.photoKind));
+  const lines: string[] = [];
+  for (const question of missing) {
+    if (question.kind === 'photo') {
+      if (question.photoKind === 'police-declaration' && kinds.has('ownership')) continue;
+      if (question.photoKind === 'ownership' && kinds.has('police-declaration')) {
+        lines.push('your proof of ownership (receipt, invoice or proof of payment) — or, only if you have none, a police declaration');
+        continue;
+      }
+      lines.push(documentName(question));
+    } else {
+      lines.push(`an answer to: ${question.ask.split('\n')[0]!.replace(/\s*Reply.*$/i, '').trim()}`);
+    }
+  }
+  return lines;
+}
+
+/** Days since an ISO time, or null. */
+function idleDays(at: string | null): number | null {
+  if (!at) return null;
+  const ms = Date.now() - Date.parse(at);
+  return Number.isFinite(ms) ? Math.floor(ms / 86_400_000) : null;
+}
+
+/**
+ * After this many days, an unfinished conversation is confirmed before it is
+ * carried on — the item may be sold, the phone lent to somebody else.
+ */
+const STALE_DAYS = 3;
+
+const REPLACE_WORDS = /\b(instead|replace|rather|only the|not the|forget|swap|change (it|to)|just the)\b/i;
+const ALSO_WORDS = /\b(both|as well|also|too|and the|another|second|separate)\b/i;
+const CONTINUE_WORDS = /^\s*(yes|yeah|yep|ja|sure|ok(ay)?|carry on|continue|same|that one|the same|go ahead)\b/i;
+const NEW_WORDS = /\b(something else|new|different|another|no\b|not that)/i;
+
+/** "Sorry about that, James — noted." before whatever comes next. */
+function withOpener(opener: string | null, outcome: IntakeOutcome): IntakeOutcome {
+  return opener ? { ...outcome, replies: [opener, ...outcome.replies] } : outcome;
+}
+
+function firstName(name: string, keepCase = false): string {
+  const first = name.trim().split(/\s+/)[0] ?? '';
+  return keepCase ? first : first.toLowerCase();
+}
+
+/** "Toyota Hilux 2016 2.4 GD-6, 182,000 km, small dent" → "Toyota Hilux 2016 2.4 GD-6". */
+function shortItem(description: string): string {
+  const first = description.split(/[,;\n]/)[0]!.trim();
+  return (first.length > 60 ? `${first.slice(0, 57)}…` : first) || 'item';
+}
+
 function documentName(question: Question): string {
   const names: Record<string, string> = {
     item: 'a photo of the item',

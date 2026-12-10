@@ -17,7 +17,18 @@ export type TurnIntent =
   | 'question'
   | 'price_question'
   | 'smalltalk'
+  | 'correction'
+  | 'frustration'
   | 'other';
+
+/**
+ * How the item in this message relates to the one already in the
+ * application. A different item must never be merged into the old one:
+ * that is how a Golf 7 was submitted to Lukas as a Polo Vivo.
+ */
+export type ItemChange = 'none' | 'correction' | 'replace' | 'additional' | 'unclear';
+
+export type PersonReason = 'asked-for-a-person' | 'existing-loan' | 'ownership' | 'negotiating' | 'frustrated';
 
 export type Confirmation = 'yes' | 'no' | 'unsure';
 
@@ -57,6 +68,9 @@ export interface Understanding {
   photo: PhotoReading | null;
   /** What they say they hope to borrow, in whole NAD. Theirs, never ours. */
   requestedAmountNad: number | null;
+  itemChange: ItemChange;
+  /** Only when a person genuinely has to take over — never for ordinary business. */
+  needsPerson: { reason: PersonReason; why: string } | null;
   /** The reply to send, or null if the guard refused it. */
   reply: string | null;
   /** The step the reply ends by asking about — see `IntakeAgent.stepKey`. */

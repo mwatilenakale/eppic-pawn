@@ -143,7 +143,7 @@ export function landingPage(rules: Rules): string {
         <li>Tell us what the item is and answer a few questions.</li>
         <li>We work out an estimate from what the item is worth second-hand.</li>
         <li>${escapeHtml(capitalise(rules.playbook.ownerLabel))} reviews a preliminary best-case estimate based on the available second-hand market data.</li>
-        <li>Continue on this website, or choose WhatsApp if you prefer.</li><li>Bring the item in, or arrange a confirmed visit. Staff check ownership and inspect it before the manager approves the final amount.</li>
+        <li>Continue on this website, or choose WhatsApp if you prefer.</li><li>Bring the item in, or arrange a confirmed visit. Staff check ownership and inspect it before ${escapeHtml(rules.playbook.ownerLabel)} approves the final amount.</li>
         <li>Once it is checked and accepted, you sign on your phone and take the cash.</li>
       </ul>
     </div>
@@ -160,7 +160,7 @@ export function visitPage(rules: Rules, home: boolean): string {
   // No <header><h1> of its own: the stage above carries the page's heading,
   // and two h1s saying the same words is a duplicate for a screen reader as
   // well as on the screen.
-  return page('Visit or collection — Eppic Pawn Shop', `<div class="card"><p>${escapeHtml(rules.playbook.website.homeAssistance)}</p><p>Our business is in ${escapeHtml(BUSINESS.place)}. Please confirm the store address, opening hours and directions with staff before travelling. Service areas, appointment availability and collection arrangements must also be confirmed.</p><p><a href="tel:${escapeHtml(rules.playbook.whatsapp.replace(/[^+0-9]/g, ''))}">Call the shop: ${escapeHtml(rules.playbook.whatsapp)}</a>. WhatsApp is optional.</p></div><div class="card"><h2>Continue on this website</h2><p>Check your item's value, choose Pawn or Sell, then select a store visit or request home assistance in your private application. A request does not approve the item, loan, visit or collection. Signing remains subject to receipt, inspection and the manager's release.</p><a class="btn btn-primary" href="/apply">Check my item’s value</a></div>
+  return page('Visit or collection — Eppic Pawn Shop', `<div class="card"><p>${escapeHtml(rules.playbook.website.homeAssistance)}</p><p>Our business is in ${escapeHtml(BUSINESS.place)}. Please confirm the store address, opening hours and directions with staff before travelling. Service areas, appointment availability and collection arrangements must also be confirmed.</p><p><a href="tel:${escapeHtml(rules.playbook.whatsapp.replace(/[^+0-9]/g, ''))}">Call the shop: ${escapeHtml(rules.playbook.whatsapp)}</a>. WhatsApp is optional.</p></div><div class="card"><h2>Continue on this website</h2><p>Check your item's value, choose Pawn or Sell, then select a store visit or request home assistance in your private application. A request does not approve the item, loan, visit or collection. Signing remains subject to receipt, inspection and release by ${escapeHtml(rules.playbook.ownerLabel)}.</p><a class="btn btn-primary" href="/apply">Check my item’s value</a></div>
     <p class="muted" style="text-align:center">Want the fee and the size limit for collection?
     <a href="/collection">See the collection service</a>.</p>`,
     rules.playbook.whatsapp, undefined,
@@ -336,7 +336,7 @@ export function outcomePage(
        */ ''}
     ${chooseOrMessage(outcome, link, whatsapp, precheckId)}
 
-    <div class="card"><h2>What happens next?</h2><p>Choose pawn or sell to upload documents and answer detailed checks on this website. Staff verify ownership and inspect the item before the manager approves a final amount.</p></div>
+    <div class="card"><h2>What happens next?</h2><p>Choose pawn or sell to upload documents and answer detailed checks on this website. Staff verify ownership and inspect the item before ${escapeHtml(ownerLabel)} approves a final amount.</p></div>
 
     ${/*
        * Somebody who read to the bottom needs an action there too, but not a

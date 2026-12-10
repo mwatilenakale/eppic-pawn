@@ -172,6 +172,11 @@ export class AgentRouter {
     });
   }
 
+  /** A notice for the owner from elsewhere in the system (spend alerts). Never throws. */
+  async notifyOwner(body: string): Promise<void> {
+    await this.#safeSend(this.#ownerPhone, body);
+  }
+
   async handle(event: InboundEvent): Promise<void> {
     try {
       // Meta's 24-hour window, for every number without exception.
@@ -222,7 +227,7 @@ export class AgentRouter {
     // fires, the agent says nothing. Deciding a figure, an argument about an
     // existing loan, or a question about the police are not its to answer, and
     // guessing at those costs far more than waiting does.
-    if (await this.#handedToAPerson(event)) return;
+    if (await this.#whileHeldIfHeld(event)) return;
 
     // A voice note is transcribed and then treated as what it is — the
     // customer talking. Without transcription it is refused in words, never
@@ -258,6 +263,16 @@ export class AgentRouter {
 
     // Read the message with the AI, in the context of the whole conversation.
     const reading = await this.#understand(event, text, via, media ?? null);
+
+    // Does a person need to take this? Decided after the message has been
+    // understood, not by a keyword before it: "can you do a loan on my
+    // iPhone?" is a customer, not a negotiation.
+    if (await this.#handOverIfNeeded(event, text ?? '', note, reading?.understanding ?? null)) {
+      if (this.#brain && reading) {
+        this.#brain.recordTurn({ ...reading.record, replySource: 'script', fallbackReason: 'handed to a person' });
+      }
+      return;
+    }
     if (media && reading?.understanding?.photo) {
       note = `[photo] ${reading.understanding.photo.shows}${text ? ` — caption: ${text}` : ''}`;
     }
@@ -522,12 +537,41 @@ export class AgentRouter {
    * when the agent steps back, so they are not left staring at silence, and
    * nothing more until a human types BACK.
    */
-  async #handedToAPerson(event: InboundEvent): Promise<boolean> {
+  /** A conversation a person already has: the agent keeps them company (see #whileHeld). */
+  async #whileHeldIfHeld(event: InboundEvent): Promise<boolean> {
+    const customer = this.#store.customerByPhone(event.from);
+    const conversation = customer ? this.#store.activeConversation(customer.id) : null;
+    if (!customer || !conversation?.held_reason) return false;
+    await this.#whileHeld(event, customer, conversation);
+    return true;
+  }
+
+  /**
+   * Whether this message needs a person, and if so hands it over.
+   *
+   * With the AI: its judgement, which has read the whole conversation —
+   * plus two things that always go to a person whatever it thinks: theft or
+   * a claim on the item, and a customer typing an owner's command. Without
+   * the AI: the keyword triggers, exactly as before.
+   */
+  async #handOverIfNeeded(event: InboundEvent, text: string, note: string | undefined, understood: import('./brain/types.ts').Understanding | null): Promise<boolean> {
+    const keyword = detectHandover(text);
+    const always = keyword && (keyword.reason === 'ownership' || /owner-only decision command/.test(keyword.why)) ? keyword : null;
+    let handover: Handover | null;
+    if (understood) {
+      handover = always ?? (understood.needsPerson ? fromAi(understood.needsPerson) : null);
+      if (keyword && !handover) log('handover.not_needed', { from: redactPhone(event.from), keyword: keyword.reason });
+    } else {
+      handover = keyword;
+    }
+    if (!handover) return false;
+    return this.#handedToAPerson(event, handover, note);
+  }
+
+  async #handedToAPerson(event: InboundEvent, handover: Handover, note?: string): Promise<boolean> {
     let customer = this.#store.customerByPhone(event.from);
     let conversation = customer ? this.#store.activeConversation(customer.id) : null;
-    const handover = detectHandover(event.text ?? '');
     if (!conversation) {
-      if (!handover) return false;
       // Escalation must not depend on a preceding hello. Create the transcript
       // before processing this very first message, then let the normal desk
       // hold it. No approval, loan or owner-only decision is made here.
@@ -535,20 +579,10 @@ export class AgentRouter {
       conversation = this.#store.openConversation(customer.id, initialState(customer.name));
     }
 
-    // A person has it, or is being waited on. The agent no longer goes
-    // silent: it keeps the customer company, answers what needs no decision,
-    // and passes everything new to whoever has the thread.
-    if (conversation.held_reason) {
-      await this.#whileHeld(event, customer!, conversation);
-      return true;
-    }
-
-    if (!handover) return false;
-
     this.#store.recordInbound({
       conversationId: conversation.id,
       providerMessageId: event.messageId,
-      body: event.text ?? '',
+      body: note ?? event.text ?? '',
       at: metaTimestampToIso(event.timestamp),
     });
 
@@ -1049,6 +1083,18 @@ function holdingLine(handover: Handover): string {
     return "I'm not going to answer that one myself — I've passed it straight to a member of our team and they'll be in touch.";
   }
   return "Of course — I've asked a member of our team to pick this up with you. You'll get a reply here on this number.";
+}
+
+/** The AI's reason for a person, in the desk's terms. */
+function fromAi(need: { reason: string; why: string }): Handover {
+  const why = need.why.trim().replace(/\.$/, '');
+  switch (need.reason) {
+    case 'existing-loan': return { reason: 'existing-loan', why: why || 'About a loan they already have' };
+    case 'ownership': return { reason: 'ownership', why: why || 'Something about ownership or the police' };
+    case 'negotiating': return { reason: 'negotiating', why: why || 'Negotiating a figure' };
+    case 'frustrated': return { reason: 'asked-for-a-person', why: `Upset — ${why || 'needs a person'}` };
+    default: return { reason: 'asked-for-a-person', why: why || 'They asked for a person' };
+  }
 }
 
 /** The plain acknowledgement while a person has the thread, without the AI. */

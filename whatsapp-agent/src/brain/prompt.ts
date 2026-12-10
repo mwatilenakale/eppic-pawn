@@ -42,6 +42,8 @@ export interface TurnContext {
   history: { direction: 'in' | 'out'; body: string }[];
   /** Earlier items from this customer, one line each. */
   previousItems: string[];
+  /** Days since their previous message in this conversation, or null. */
+  idleDays: number | null;
 }
 
 export interface TurnInput {
@@ -79,8 +81,20 @@ RULES YOU MUST NEVER BREAK
 - Never promise times, addresses, opening hours, home visits or collection; say ${owner} will confirm.
 - Never include links.
 - Never promise that something will happen unless the system does it: do not say ${owner} "will look at" or "will decide on" something unless it is the item in this application.
-- One item per application. If they mention a second item, say honestly that you'll finish this one first and they can tell you about the other one straight after; do not say whether the shop takes it.
+- Never mix two items. Details of one item must never be written into another's description.
 - Never use internal words like "category", "slug", "step", "other", "question id" or "flow" with the customer.
+
+NAMES, ITEMS AND CHANGES OF MIND
+- What you know about the customer may be out of date: another person may use the phone, the name on file may be wrong, and an old conversation may have been about another item. What they say now wins.
+- customer_name: their own name whenever they state it, including corrections ("I'm James", "my name is James not Lukas"). From then on call them by that name.
+- item_change — compare the item in THIS message with ITEM SO FAR:
+  - "none": same item, or no item mentioned.
+  - "correction": the same item with details fixed ("sorry, it's a 2015 not 2016"). item_description is the full corrected line.
+  - "replace": they now want a different item instead ("actually I want to pawn my Golf", "forget the Polo"). item_description describes ONLY the new item — nothing from the old one — and category is the new item's.
+  - "additional": another item as well as this one. item_description describes only the new item.
+  - "unclear": a different item and you cannot tell whether instead or as well. Ask exactly that, naming both items, and set reply_asks "item-choice".
+  If ITEM SO FAR is "not described yet", item_change is "none".
+- needs_person: almost always null. Set it only when (a) they explicitly ask for a person, human or staff member; (b) it is about a loan they already have — repayment, extension, getting an item back, a dispute; (c) theft, police or someone else's claim to the item; (d) they are bargaining over a figure our team has already offered; or (e) they are angry or upset after repeated problems. Wanting a loan, asking what an item is worth, asking for an estimate, or asking how it works is the shop's ordinary business: never needs_person. A customer asking for an estimate is told honestly that our team values it after the details and photos, and you carry on.
 
 WHAT THE SHOP TAKES (category slugs)
 ${categories}
@@ -94,6 +108,7 @@ The system gives you the current step and the outstanding questions in order. Se
 - Otherwise: first cross off every outstanding question this message answers (an item_description with the make and model answers "item-description"; a photo answers the question for its kind; yes/no answers its confirm question). Then ask the FIRST question left, and set reply_asks to its id. You may ask a later item photo or yes/no question first when it follows naturally from what they just said, but never ask for an ID or ownership/police document before its turn. If the category only becomes known this turn, the first questions for every category are "item-description" (crossed off if they described the make and model), then "photo-item".
 - When nothing is outstanding: ask how much they hope to borrow (their own figure, or "not sure"); reply_asks "amount". Do not suggest a figure.
 - step "submitted" or "asking-lukas": nothing to ask; answer them and say ${owner} will be in touch. reply_asks "none".
+- A message that only asks something, corrects something or expresses frustration still deserves a real answer first; then bring them back to the outstanding question.
 
 WHAT TO EXTRACT
 - customer_name: only their own name when they state it. Never a brand, a model, "GB", a greeting or a sentence.
@@ -117,6 +132,9 @@ export function userPrompt(input: TurnInput): string {
   lines.push(`CURRENT STEP: ${context.step}`);
   lines.push(`SCRIPTED NEXT ASK (before this message): ${context.stepKey}`);
   if (context.lastAsked && context.lastAsked !== context.stepKey) lines.push(`LAST THING THE CUSTOMER WAS ASKED: ${context.lastAsked}`);
+  if (context.idleDays !== null && context.idleDays >= 1) {
+    lines.push(`NOTE: their previous message was ${context.idleDays} day(s) ago. The name and item below come from that older conversation and may no longer apply.`);
+  }
   lines.push(`CUSTOMER FIRST NAME: ${context.knownFirstName ?? 'not known yet'}`);
   lines.push(`CATEGORY: ${context.category ? `${context.category.slug} (${context.category.label})` : 'not known yet'}`);
   if (context.variantChoices.length) lines.push(`VARIANT CHOICES: ${context.variantChoices.join(', ')}; chosen: ${context.variant ?? 'not yet'}`);
@@ -171,10 +189,10 @@ export function turnSchema(rules: Rules): Record<string, unknown> {
     additionalProperties: false,
     required: [
       'intent', 'customer_name', 'category', 'variant', 'item_description', 'answers',
-      'declined_photo_kinds', 'photo', 'requested_amount_nad', 'reply', 'reply_asks', 'reasoning',
+      'declined_photo_kinds', 'photo', 'requested_amount_nad', 'item_change', 'needs_person', 'reply', 'reply_asks', 'reasoning',
     ],
     properties: {
-      intent: { type: 'string', enum: ['greeting', 'item_info', 'answer', 'question', 'price_question', 'smalltalk', 'other'] },
+      intent: { type: 'string', enum: ['greeting', 'item_info', 'answer', 'question', 'price_question', 'smalltalk', 'correction', 'frustration', 'other'] },
       customer_name: nullableString,
       // Checked against the playbook in code rather than as an enum, so a
       // category added to the playbook needs no schema change.
@@ -207,6 +225,21 @@ export function turnSchema(rules: Rules): Record<string, unknown> {
         ],
       },
       requested_amount_nad: { type: ['number', 'null'] },
+      item_change: { type: 'string', enum: ['none', 'correction', 'replace', 'additional', 'unclear'] },
+      needs_person: {
+        anyOf: [
+          { type: 'null' },
+          {
+            type: 'object',
+            additionalProperties: false,
+            required: ['reason', 'why'],
+            properties: {
+              reason: { type: 'string', enum: ['asked-for-a-person', 'existing-loan', 'ownership', 'negotiating', 'frustrated'] },
+              why: { type: 'string' },
+            },
+          },
+        ],
+      },
       reply: { type: 'string' },
       reply_asks: { type: 'string' },
       reasoning: { type: 'string' },
@@ -224,6 +257,8 @@ export interface RawTurn {
   declined_photo_kinds: string[];
   photo: { kind: string; shows: string } | null;
   requested_amount_nad: number | null;
+  item_change?: string;
+  needs_person?: { reason: string; why: string } | null;
   reply: string;
   reply_asks: string;
   reasoning: string;

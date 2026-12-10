@@ -58,6 +58,8 @@ export class OpenAiValuator implements Valuator {
   readonly #fetch: typeof globalThis.fetch;
   readonly #budget: Budget | null;
   readonly #onRefusal: (reason: string) => void;
+  /** A model named explicitly is used for everything; otherwise the playbook routes. */
+  readonly #pinned: boolean;
 
   constructor(apiKey: string, rules: Rules, options: OpenAiValuatorOptions = {}) {
     this.#apiKey = apiKey;
@@ -69,14 +71,29 @@ export class OpenAiValuator implements Valuator {
       ?? process.env['OPENAI_MODEL']
       ?? this.#budget?.modelFor('routine')
       ?? DEFAULT_MODEL;
+    this.#pinned = Boolean(options.model ?? process.env['OPENAI_MODEL']);
     this.#onError = options.onError ?? ((error) => console.error('[valuator:openai]', error));
     this.#onRefusal = options.onRefusal ?? ((reason) => console.warn('[valuator:budget]', reason));
     this.#memory = options.memory ?? null;
     this.#fetch = options.fetch ?? globalThis.fetch;
   }
 
+  /**
+   * Playbook section 9: the careful model "when an item is unfamiliar ... or
+   * the amount at stake is large", the routine model for the rest. Written
+   * down since December and never applied — every valuation used the routine
+   * model. Cars are where the money is; "other" is the unfamiliar.
+   */
+  modelFor(input: Pick<EstimateInput, 'categorySlug'>): string {
+    if (this.#pinned || !this.#budget) return this.#model;
+    return input.categorySlug === 'cars' || input.categorySlug === 'other'
+      ? this.#budget.modelFor('careful')
+      : this.#model;
+  }
+
   async estimate(input: EstimateInput): Promise<MarketEstimate[]> {
     if (!input.description.trim()) return [];
+    const model = this.modelFor(input);
 
     // The gate, before the money is spent. Returning an empty list is the
     // same answer this method gives when the model is unreachable, and the
@@ -85,7 +102,7 @@ export class OpenAiValuator implements Valuator {
     if (this.#budget) {
       const verdict = this.#budget.check('valuation');
       if (!verdict.allowed) {
-        this.#budget.recordRefusal('valuation', this.#model, verdict.reason);
+        this.#budget.recordRefusal('valuation', model, verdict.reason);
         this.#onRefusal(verdict.reason);
         return [];
       }
@@ -99,7 +116,7 @@ export class OpenAiValuator implements Valuator {
           'content-type': 'application/json',
         },
         body: JSON.stringify({
-          model: this.#model,
+          model,
           messages: [
             { role: 'system', content: systemPrompt(this.#rules) },
             { role: 'user', content: userPrompt(this.#rules, input, this.#memory) },
@@ -129,7 +146,7 @@ export class OpenAiValuator implements Valuator {
       // successful calls would undercount exactly when something is wrong.
       if (this.#budget) {
         this.#budget.record('valuation', {
-          model: this.#model,
+          model,
           promptTokens: payload.usage?.prompt_tokens ?? 0,
           completionTokens: payload.usage?.completion_tokens ?? 0,
         });
