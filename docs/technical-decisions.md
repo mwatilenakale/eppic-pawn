@@ -143,7 +143,18 @@ will be on my reading of a regulator's webpage.**
 
 ### D4 — The WhatsApp estimate policy conflict
 
-**Not resolved in this audit, per instruction.** Both positions, fairly:
+**Resolved by the owner, 10 December 2026 — the figure goes to him first.**
+
+> *"The agent can send us the figure, then I can either approve it or not, or
+> edit it, and then it can be sent to the person."*
+
+That keeps the documented rule: no figure reaches a WhatsApp customer before
+the owner has seen it. It needed no code — the three replies already exist:
+`APPROVE <ref>` sends the suggested figure, `APPROVE <ref> <amount>` sends his
+own, and `DECLINE <ref> <reason>` turns it down. Recorded in playbook
+section 3. The analysis below is kept for the reasoning.
+
+Both positions, as they stood:
 
 **The current documented rule** (root `CLAUDE.md`): the WhatsApp agent quotes
 nothing until the owner has replied. The website may show an estimate because
@@ -168,8 +179,8 @@ position means a customer may see a number nobody has reviewed, which is a
 different relationship with the shop's word.
 
 **This is a judgement about how the shop wants to be trusted, not a technical
-question.** It needs the owner's answer, and the answer belongs in the
-playbook once given.
+question.** He answered it: every WhatsApp figure is seen by him before the
+customer sees it.
 
 ### Others
 

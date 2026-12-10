@@ -117,8 +117,20 @@ On WhatsApp the agent shows **no figure at all** until Lukas has replied. The
 website's estimate was a deliberate decision of his (August 2026) about the
 website; it has never been extended to WhatsApp, and the agent asking for
 details then saying "Lukas sets every amount" is the behaviour that was asked
-for. Changing that is his call to make in this document, not an inference from
-the website's rule.
+for.
+
+**Confirmed 10 December 2026:** *"The agent can send us the figure, then I can
+either approve it or not, or edit it, and then it can be sent to the person."*
+The value check runs, the figure comes to Lukas with the item, and he replies:
+
+| Reply | What the customer gets |
+|---|---|
+| *APPROVE ref* | the suggested figure |
+| *APPROVE ref amount* | his figure instead |
+| *DECLINE ref reason* | a polite no |
+
+Only then does the customer see a number, labelled preliminary until the item
+has been inspected.
 
 Two things about remembering a price, which are about *matching*, not quoting:
 

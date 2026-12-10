@@ -214,7 +214,7 @@ The system suggests. Our team decides.
 | Decision | Who | How they answer | If nobody answers |
 |---|---|---|---|
 | An item we don't usually take | Our team | ACCEPT / REFUSE | the customer is told we are still checking; nothing proceeds |
-| The preliminary figure | Our team | approve / adjust / decline | the customer waits; the agent never sends a figure itself |
+| The preliminary figure | Our team | *APPROVE ref* · *APPROVE ref amount* · *DECLINE ref reason* | the customer waits; the agent never sends a figure itself |
 | A counter-offer | Our team | approve / decline | as above |
 | The final amount | Our team, at the shop, after inspection | process 02 | — |
 
@@ -274,11 +274,10 @@ All counted from stored conversations.
    (`src/contract/document.ts`). A contract the customer signs should carry
    the business's physical address — worth raising in the legal review (open
    question D7).
-2. **Does the customer get a figure on WhatsApp before our team has checked
-   it?** Today the playbook says no — our team checks every figure first
-   (open decision D4). This spec follows that. Instant figures, like the
-   website's estimate, would make step D faster, and would be the owner's
-   decision.
+2. ~~**Does the customer get a figure on WhatsApp before our team has
+   checked it?**~~ — **answered 10 December 2026: no.** *"The agent can send
+   us the figure, then I can either approve it or not, or edit it, and then it
+   can be sent to the person."* Steps D to F stand as written. D4 is closed.
 3. **Counter-offers** — does our team want to see every haggle, or should the
    agent simply say the final amount is set at the shop?
 4. **The reminder** — the evening before, or the morning of the visit?
