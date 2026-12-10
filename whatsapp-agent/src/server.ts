@@ -15,6 +15,7 @@ import { CloudApiTransport, type WhatsAppTransport } from './whatsapp/transport.
 import { parseWebhookPayload, samePhone, verifySignature, verifySubscription } from './whatsapp/webhook.ts';
 import { createValuator } from './valuator/index.ts';
 import { EvidenceValuator } from './valuator/evidence-valuator.ts';
+import { NightlyRefresh } from './valuator/nightly-refresh.ts';
 import { MarketResearcher } from './valuator/research.ts';
 import { pricesRequest } from './web/prices.ts';
 import { valueCheckerRequest } from './web/value-checker.ts';
@@ -143,10 +144,14 @@ export function buildServer(
   };
 
   const valuationService = valuator instanceof EvidenceValuator ? valuator.service : null;
+  // The overnight refresh (valuator/nightly-refresh.ts), only for the engine this
+  // server built itself: a test that passes its own valuator gets no timer.
+  const refresh = valuationService ? new NightlyRefresh(store, valuationService, budget) : null;
+  const stopRefresh = refresh && overrides.valuator === undefined ? refresh.start() : () => {};
   const inFlight = new Set<Promise<void>>();
   const mailer = overrides.verificationMailer ?? verificationMailer(config);
   const server = createServer((request, response) => {
-    const work = handleRequest(request, response, config, router, contracts, store, priceIt, twilioTransport, mailer, valuationService).catch((error) => {
+    const work = handleRequest(request, response, config, router, contracts, store, priceIt, twilioTransport, mailer, valuationService, refresh).catch((error) => {
       console.error('[server]', error);
       if (!response.headersSent) respond(response, 500, 'Internal error');
     });
@@ -155,6 +160,7 @@ export function buildServer(
   });
 
   const shutdown = async (): Promise<void> => {
+    stopRefresh();
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
     await Promise.allSettled([...inFlight]);
     if (ownsStore) store.close();
@@ -173,12 +179,13 @@ async function handleRequest(
   twilioTransport?: TwilioTransport,
   mailer?: VerificationMailer,
   valuationService: ValuationService | null = null,
+  refresh: NightlyRefresh | null = null,
 ): Promise<void> {
   const url = new URL(request.url ?? '/', `http://${request.headers.host ?? 'localhost'}`);
   const rules = getRules();
 
   if (await applicationRequest(request, response, url, store, rules, config.publicBaseUrl, mailer)) return;
-  if (await pricesRequest(request, response, url, store, rules, config.publicBaseUrl)) return;
+  if (await pricesRequest(request, response, url, store, rules, config.publicBaseUrl, refresh)) return;
   if (await valueCheckerRequest(request, response, url, {
     store, rules, publicBaseUrl: config.publicBaseUrl,
     service: valuationService,

@@ -418,3 +418,45 @@ That is most of the phones, consoles and cars the shop is ever asked about.
 **Public figures** are whole N$, rounded down: market value to the nearest
 N$100, loan and sale to N$50. The rounding is for display only. The engine,
 the approval message and the loan formula keep exact cents.
+
+---
+
+## Phase 3, step 1: overnight refresh (10 December 2026)
+
+Lukas: "Proceed with Phase 3, starting with the overnight refresh."
+
+Pricing services refresh their catalogue ahead of demand rather than when
+someone asks. Each night, in the last two hours of the budget day (00:00–02:00
+Windhoek; the AI budget day resets at midnight UTC), the server searches again
+for the products people ask about most whose prices are going stale. The next
+visitor then gets an instant answer instead of a 30-second wait, or no answer.
+
+- **Which products:**
+  - asked about at least twice;
+  - recognised exactly (a loose identity is never refreshed);
+  - the third-newest price is past 75% of the category's freshness window, or
+    there are fewer than 3 recent prices.
+  
+  Visitors count three times as much as other asks.
+- **Money:** only what the day left over, less 15% kept for a late WhatsApp
+  customer, never more than half the day (US$1), and only while the month is
+  on pace for US$60. A search is not started without US$0.08 left. Spending
+  is charged to its own purpose, `research-refresh`.
+- **Not twice:** the same 24-hour cooldown and database lock as any search. If
+  a visitor is already searching for a product, the refresh skips it. A
+  product whose last search found nothing waits a week. Once per night, at
+  most 25 products.
+- **No figures made:** a refresh only adds prices through the same search,
+  source checks and same-product test. In the live rehearsal it set aside
+  four PS5 Slim listings when refreshing the original PS5.
+- **Visible:** on the owner's Prices page (last night's run and tonight's
+  list), in the audit log (`evidence.refresh_run`), and in one log line:
+  `event=valuation.refresh`.
+
+**Live rehearsal:** PS5 Disc with ageing prices. One search, 39 s, US$0.061,
+one new South African dealer price kept, 4 Slim listings set aside, and the
+product no longer due.
+
+**Capacity:** on a quiet day, about US$1 a night, so about 12–20 products
+refreshed every night. That keeps about 700–1,200 popular phones and consoles
+fresh over a 60-day window without any visitor waiting.

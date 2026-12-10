@@ -101,5 +101,36 @@ export const RESEARCH_SHARE = 0.5;
 export const PUBLIC_RESEARCH_SHARE = 0.3;
 export const PUBLIC_LIMITS = { checksPerHour: 20, researchPerDay: 3 };
 
+/**
+ * The overnight refresh (phase 3, step 1): keep the prices of products people
+ * actually ask about fresh before they go stale, so the next visitor gets an
+ * instant answer instead of a 30-second search, or none.
+ *
+ * - When: the last two hours of the budget day. The day resets at midnight
+ *   UTC, 02:00 in Windhoek, so this is 00:00–02:00 Windhoek: the shop is
+ *   closed, and whatever is still unspent really is spare.
+ * - How much: only money the day did not use, less a reserve for a late
+ *   WhatsApp customer, and never more than half the day. The month is kept
+ *   on pace too: nothing is spent if the month has already used its share of
+ *   the US$60 to date, so a 31st customer is never refused.
+ * - Which products: asked about at least twice, with a recognisable identity,
+ *   whose third-newest price passes 75% of its category's freshness window
+ *   (or that already have fewer than three fresh). Most demand first.
+ * - Not twice: the 24-hour cooldown and the database lock apply as for any
+ *   search, and a product whose last search found nothing waits a week.
+ */
+export const REFRESH = {
+  windowStartHourUtc: 22,
+  maxShareOfDay: 0.5,
+  reserveShareOfDay: 0.15,
+  /** The most one search has cost in tests (gpt-5-mini, 6 searches); a search is not started without this much left. */
+  searchCostMicroUsd: 80_000,
+  minChecks: 2,
+  refreshAtShareOfWindow: 0.75,
+  demandDays: 30,
+  emptyRetryDays: 7,
+  maxProductsPerNight: 25,
+};
+
 /** A research lock older than this is from a request that died; it may be taken over. */
 export const RESEARCH_LOCK_MINUTES = 3;

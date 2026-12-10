@@ -81,7 +81,7 @@ export function costOf(model: string, promptTokens: number, completionTokens: nu
  * change it, and a runaway conversation loop is caught by the same hourly
  * guard as a runaway valuation loop.
  */
-export type Purpose = 'valuation' | 'studio' | 'research' | 'research-public' | 'conversation' | 'transcription';
+export type Purpose = 'valuation' | 'studio' | 'research' | 'research-public' | 'research-refresh' | 'conversation' | 'transcription';
 
 export interface Verdict {
   allowed: boolean;

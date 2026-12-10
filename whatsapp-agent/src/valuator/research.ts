@@ -79,6 +79,9 @@ interface RawListing {
   year?: number | null;
 }
 
+/** Who the search is for, so each has its own share of the day (standards.ts). */
+export type ResearchPurpose = 'research' | 'research-public' | 'research-refresh';
+
 export interface ResearchResult {
   evidence: NewEvidence[];
   /** Everything dropped, and why — kept for the log, so a bad search is visible. */
@@ -124,7 +127,7 @@ export class MarketResearcher {
     return this.#pinned ?? this.#budget?.modelFor('routine') ?? 'gpt-5-mini';
   }
 
-  async research(input: EstimateInput, product: ProductIdentity | string, purpose: 'research' | 'research-public' = 'research'): Promise<ResearchResult | null> {
+  async research(input: EstimateInput, product: ProductIdentity | string, purpose: ResearchPurpose = 'research'): Promise<ResearchResult | null> {
     const model = this.modelFor(input.categorySlug);
     const identity = typeof product === 'string' ? null : product;
     const key = typeof product === 'string' ? product : product.key;

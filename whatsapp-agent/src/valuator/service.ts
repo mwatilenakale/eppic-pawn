@@ -23,7 +23,7 @@ import type { Rules } from '../playbook/index.ts';
 import type { Store } from '../store/index.ts';
 import type { Budget } from '../ai/budget.ts';
 import type { EstimateInput } from './prompt.ts';
-import type { MarketResearcher } from './research.ts';
+import type { MarketResearcher, ResearchPurpose } from './research.ts';
 import { Evidence } from './evidence.ts';
 import { identify, KEY_FIELDS, type ProductIdentity } from './identity.ts';
 import { readAttributes, type ItemAttributes } from './condition.ts';
@@ -125,6 +125,30 @@ export class ValuationService {
     return Boolean(this.#store.db.prepare('SELECT 1 FROM public_range_categories WHERE category_slug = ?').get(categorySlug));
   }
 
+  /**
+   * The overnight refresh's way in (nightly-refresh.ts): search for a product whose
+   * prices are ageing, though it may still have enough. The cooldown and the
+   * lock hold exactly as for a visitor's search; the money is the refresh's
+   * own, checked by the caller against what the day left over.
+   */
+  async refresh(product: ProductIdentity): Promise<ResearchState> {
+    if (!this.#researcher) return 'unavailable';
+    const last = this.#lastResearched(product.key);
+    if (last && this.#now().getTime() - last <= RESEARCH_COOLDOWN_HOURS * 3_600_000) return 'cooldown';
+    this.#ensure(product);
+    // 'background': if someone else holds the lock this answers 'running' at
+    // once instead of waiting on them — their search refreshes it anyway.
+    // The refresh still awaits its own search to the end.
+    const request: ValuationRequest = { categorySlug: product.categorySlug, variant: null, description: product.label, origin: 'staff', research: 'background', count: false };
+    return this.#startResearch(request, product, 'research-refresh');
+  }
+
+  /** When this product was last searched, from either record. */
+  lastResearched(key: string): Date | null {
+    const at = this.#lastResearched(key);
+    return at ? new Date(at) : null;
+  }
+
   /** Is research running for this product right now (another request's, perhaps in another process)? */
   researching(productKey: string): boolean {
     const row = this.#store.db.prepare('SELECT research_started_at FROM products WHERE key = ?').get(productKey) as { research_started_at: string | null } | undefined;
@@ -162,12 +186,11 @@ export class ValuationService {
   }
 
   /** One search per product at a time — in this process by promise, across processes by the row lock. */
-  #startResearch(request: ValuationRequest, product: ProductIdentity): Promise<ResearchState> {
+  #startResearch(request: ValuationRequest, product: ProductIdentity, purpose: ResearchPurpose = request.origin === 'public' ? 'research-public' : 'research'): Promise<ResearchState> {
     const running = this.#running.get(product.key);
     if (running) return running;
 
-    const purpose = request.origin === 'public' ? 'research-public' : 'research';
-    if (!this.#withinShare(purpose)) return Promise.resolve('over-budget');
+    if (purpose !== 'research-refresh' && !this.#withinShare(purpose)) return Promise.resolve('over-budget');
 
     const now = this.#now();
     const lock = this.#store.db.prepare(

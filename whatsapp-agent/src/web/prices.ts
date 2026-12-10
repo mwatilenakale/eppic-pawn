@@ -22,6 +22,7 @@ import { sameOrigin } from './origin.ts';
 import { page } from './pages.ts';
 import { Evidence, itemKey, type NewEvidence } from '../valuator/evidence.ts';
 import { TIER } from '../valuator/standards.ts';
+import type { NightlyRefresh } from '../valuator/nightly-refresh.ts';
 import { Sales, SaleError } from '../book/sale.ts';
 import { businessDate } from '../business-date.ts';
 import { formatAmount } from '../money.ts';
@@ -35,6 +36,7 @@ const SOURCES: Record<string, { label: string; tier: 2 | 3; country: 'NA' | 'ZA'
 
 export async function pricesRequest(
   req: IncomingMessage, res: ServerResponse, url: URL, store: Store, rules: Rules, publicBaseUrl: string,
+  refresh: NightlyRefresh | null = null,
 ): Promise<boolean> {
   const match = /^\/staff\/([A-Za-z0-9_-]{20,64})\/prices(?:\/(add|sold|clear))?$/.exec(url.pathname);
   if (!match) return false;
@@ -47,7 +49,7 @@ export async function pricesRequest(
 
   if (req.method === 'GET') {
     if (match[2]) { send(res, 404, 'Not found'); return true; }
-    send(res, 200, render(store, rules, user, token, url.searchParams.get('done') ?? ''), true);
+    send(res, 200, render(store, rules, user, token, url.searchParams.get('done') ?? '', refresh), true);
     return true;
   }
 
@@ -154,7 +156,27 @@ function demand(store: Store): string {
 <ul class="plain">${top.map((row) => `<li>${esc(row.label)} — ${row.n}</li>`).join('')}</ul>`;
 }
 
-function render(store: Store, rules: Rules, user: User, token: string, done: string): string {
+/** What last night's refresh did, and what is lined up for tonight. Read-only. */
+function refreshCard(refresh: NightlyRefresh | null): string {
+  if (!refresh) return '<div class="card"><h2>Overnight price refresh</h2><p>Off: there is no AI key, so nothing can be searched.</p></div>';
+  const last = refresh.lastRun();
+  const due = refresh.candidates();
+  const usd = (micro: number) => `US$${(micro / 1e6).toFixed(2)}`;
+  const why: Record<string, string> = {
+    done: 'everything due was searched', 'no-money': 'the money the day left over ran out', limit: 'the nightly limit was reached', 'no-researcher': 'search is unavailable',
+  };
+  const lastText = !last ? '<p>It has not run yet. It runs each night between midnight and 02:00 (Windhoek), with money the day did not use.</p>'
+    : `<p>Last run ${esc(last.day)}: ${last.searched.length} of ${last.due} due product${last.due === 1 ? '' : 's'} searched,
+${last.searched.reduce((sum, row) => sum + row.kept, 0)} new prices, ${usd(last.spentMicroUsd)} of ${usd(last.allowanceMicroUsd)} available. Stopped because ${esc(why[last.stoppedBecause] ?? last.stoppedBecause)}.</p>
+${last.searched.length ? `<ul class="plain">${last.searched.map((row) => `<li>${esc(row.label)} — ${row.kept} new price${row.kept === 1 ? '' : 's'}${row.outcome === 'done' ? '' : ` (${esc(row.outcome)})`}</li>`).join('')}</ul>` : ''}`;
+  const dueText = due.length === 0 ? '<p class="muted">Nothing is due tonight: every product asked about twice or more has recent prices, or was searched too recently to search again.</p>'
+    : `<p class="muted">Due tonight, most asked about first${due.length > 10 ? ` (first 10 of ${due.length})` : ''}:</p><ul class="plain">${due.slice(0, 10).map((row) =>
+      `<li>${esc(row.product.label)} — ${row.freshPrices} recent price${row.freshPrices === 1 ? '' : 's'}${row.daysLeft ? `, stale in ${row.daysLeft} day${row.daysLeft === 1 ? '' : 's'}` : ''}</li>`).join('')}</ul>
+<p class="muted">Money available tonight if nothing more is spent today: ${usd(refresh.allowance())}.</p>`;
+  return `<div class="card"><h2>Overnight price refresh</h2>${lastText}${dueText}</div>`;
+}
+
+function render(store: Store, rules: Rules, user: User, token: string, done: string, refresh: NightlyRefresh | null = null): string {
   const owner = can(user, 'approvals.decide');
   const hidden = `<input type="hidden" name="csrf" value="${esc(token)}">`;
   const onSale = owner ? new Sales(store, rules).onSale() : [];
@@ -193,7 +215,8 @@ ${cleared ? '<input type="hidden" name="action" value="withdraw"><button class="
       : '<label class="choice"><input type="checkbox" name="confirm" value="yes"> This category passed its accuracy test</label><button class="btn btn-secondary">Show ranges</button>'}
 </form>`;
   }).join('')}</div>
-<div class="card"><h2>Value Checker, last 7 days</h2>${demand(store)}</div>` : ''}
+<div class="card"><h2>Value Checker, last 7 days</h2>${demand(store)}</div>
+${refreshCard(refresh)}` : ''}
 
 ${owner ? `<div class="card"><h2>Record a sale</h2>${onSale.length === 0 ? '<p>Nothing is listed for sale.</p>' : onSale.map((sale) => `
 <form method="post" action="/staff/${esc(token)}/prices/sold">${hidden}<input type="hidden" name="sale" value="${esc(sale.id)}">
