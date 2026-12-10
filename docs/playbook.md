@@ -670,6 +670,25 @@ the rest (`whatsapp-agent/src/valuator/standards.ts`). Valuations already in
 the market database cost nothing and stay available when the day's money is
 spent.
 
+### Pictures and voice notes
+
+Lukas, 10 December 2026: *"It doesn't need the picture of the item. They must
+just describe, and then the pictures, we'll use them when we review the item
+later."*
+
+| Kind of picture | What the agent does |
+|---|---|
+| **Evidence** — battery-health screen, settings screen, odometer, IMEI, VIN, serial plate | Reads the figure out of it, so the customer does not have to type it |
+| **Appearance** — what the item looks like, damage, the car itself | Stores it and shows it to the manager. The agent does not judge condition from a photograph |
+
+Condition is decided by a person holding the item, not from a picture. A
+guess that reads like a fact is worse than no answer.
+
+**Voice notes are transcribed, never forwarded.** A transcript is read in
+seconds; a voice note takes as long to hear as it took to record. The
+transcript is the information and is kept; the audio is discarded with the
+pictures when an enquiry ends.
+
 ### What we keep from an enquiry
 
 Lukas, 10 December 2026: *"Some pictures are just used in the inquiries, but

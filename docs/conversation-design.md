@@ -102,33 +102,82 @@ get the same few questions in either channel.
 
 ---
 
-## 3. Photos — **this now exists** (corrected)
+## 3. Photos and voice notes — what to read, what to forward
 
-An earlier draft said photo analysis did not exist. **That was wrong by the
-time it was written.** `main` includes *"Let the AI read the WhatsApp
-conversation: text, photos and voice notes"* (`a108c9a`), with
-`src/whatsapp/media.ts` and `src/store/media.ts`.
+### First, the cost, because an earlier draft of this was misleading
 
-So the remaining questions are not *whether* but *how much*:
+That draft said vision calls "cost several times a text call" and warned they
+could eat the valuation budget. Several times a very small number is still a
+very small number, and framing it as a risk was wrong. The real figures, from
+the prices configured in `src/ai/budget.ts`:
 
-- **Extraction vs. confirmation.** Reading the model off a settings
-  screenshot, the mileage off a dashboard, the battery health off the iOS
-  screen — this removes typing, which is the single biggest cause of
-  drop-off. Worth measuring how often it succeeds.
-- **Contradiction.** Description says "no cracks", photo shows a cracked
-  screen. Worth flagging to the owner; never worth accusing the customer of.
-- **Cost.** Vision calls cost several times a text call. The hourly ceiling
-  went from 40 to 300 on 10 December, and the monthly from US$25 to US$60,
-  while the daily stayed at US$2.00. With photos *and* voice now being read,
-  the daily figure is the one to watch — a busy morning of image-heavy
-  enquiries is a different spend profile from the one those numbers were
-  set against.
+| | Cost |
+|---|---|
+| Reading one downscaled photo on the routine model (gpt-5-mini) | **US$0.0008** — eight hundredths of a cent |
+| 50 photos a day | US$0.04/day · **US$1.20/month** |
+| 200 photos a day | US$0.16/day · **US$4.80/month** |
+| 1,000 photos a day | US$0.80/day · US$24/month |
+| The same photo on the big model | US$0.004 — still under half a cent |
 
-**Recommendation:** a separate ceiling for vision in playbook section 9, so
-reading pictures cannot quietly consume the valuation budget. One extraction
-per item, not per photo.
+The US$2.00 daily ceiling buys about **2,500 photo reads**. Reading pictures
+is not what will cost this business money.
 
----
+On the owner's comparison with a US$20/month ChatGPT subscription: that is a
+flat-rate consumer plan for one person, rate-limited, and the same price
+whether it is used once or a thousand times. The API bills per use instead.
+At this shop's volumes, per-use is the cheaper side of that trade — a hundred
+enquiries a day with two photos each is under five dollars a month.
+
+**So cost should not drive this decision.** What should drive it is whether
+the answer can be trusted.
+
+### What to read, and what not to
+
+The owner's instinct is right, and it sharpens into a rule once you split
+photos by what they are *for*:
+
+| Kind | Example | Read it? | Why |
+|---|---|---|---|
+| **Evidence** | battery-health screen, settings screen, odometer, IMEI, VIN, serial plate | **Yes** | This is OCR. The answer is printed in the image, the model is reliable at it, and it saves the customer typing "89%" and the shop a wrong digit. This is where drop-off happens. |
+| **Appearance** | what the item looks like, scratches, the car in the driveway | **No** | Judging condition from a photo is a guess. A confident wrong "good condition" costs real money, and nobody can tell from the message that it was a guess. |
+
+Appearance photos are stored, shown to the owner, and judged by a person at
+inspection — which is where they were always going to be judged.
+
+This also matches the owner's point that the customer should simply describe
+the item. Year, model, mileage and ownership carry a car's price (section 2);
+the photographs are corroboration, not the source.
+
+### Forward them to the owner — **which does not happen today**
+
+> *"should the agent forward the pictures to us? … they can just upload them,
+> we'll review them."*
+
+Right, and worth knowing it does not currently work that way. The approval
+message lists photographs as a line of text —
+
+```
+Photos received: id, item
+```
+
+— and the transport has no method for sending an image at all. The owner is
+told pictures exist and has nowhere to look at them.
+
+**Recommendation:** the approval message should carry the actual images, so
+the decision is made looking at the item rather than at a list of filenames.
+This is a small, high-value change and it is the one the owner asked for.
+
+### Voice notes: transcribe, never forward
+
+Transcription is cheap — fractions of a cent a minute — and a transcript is
+read in seconds where the voice note takes as long as it took to record.
+Forwarding audio to the owner moves work to the most expensive person in the
+business.
+
+It also fits the retention rule in section 4 exactly: the transcript is the
+information, so keep it; the audio file is the envelope, so discard it when
+the enquiry ends. Keep a note that a voice message was received, as with
+photographs.
 
 ## 4. Storage — **answered by the owner, and it solves the problem**
 
@@ -267,12 +316,13 @@ leads; everyone else is money spent annoying strangers.
 | 3 | WhatsApp agent uses the website's short question set | small | no |
 | 4 | Confirm price memory short-circuits before the evidence valuator | small | no |
 | 5 | Privacy policy updated to match (2) — *after* (2) ships, not before | small | no |
-| 6 | Separate vision ceiling in playbook §9 | small | **yes** — the number |
-| 7 | Demand/liquidity signal, so fast-selling items are pushed harder | medium | **yes** — what sells fast |
-| 8 | Dormant re-engagement via approved template | medium | **yes** — budget, opt-out policy |
+| 6 | Approval message carries the photographs, not a list of filenames | small | no |
+| 7 | Read evidence photos only; transcribe voice notes | medium | no |
+| 8 | Demand/liquidity signal, so fast-selling items are pushed harder | medium | **yes** — what sells fast |
+| 9 | Dormant re-engagement via approved template | medium | **yes** — budget, opt-out policy |
 
-1 to 5 are agreed and can start. 6 needs a number. 7 and 8 are real
-investments; take them one at a time.
+1 to 7 are agreed and can start. 8 and 9 are real investments; take them one
+at a time.
 
 ---
 
@@ -288,8 +338,10 @@ investments; take them one at a time.
 3. **What actually sells fast in Windhoek?** The system can only prioritise
    demand if it is told what demand looks like. Even a rough ranking by
    category would do.
-4. **Vision budget** — what daily ceiling for reading photos and voice notes,
-   separate from valuation?
+4. ~~**Vision budget**~~ — **not needed.** The arithmetic in section 3 shows
+   reading photographs costs well under a dollar a day at any volume this
+   shop will see. A separate ceiling would be ceremony. The existing US$2.00
+   daily cap already covers about 2,500 photo reads.
 5. **Re-engagement** — worth paying Meta per message to revive cold leads,
    and after how long?
 
