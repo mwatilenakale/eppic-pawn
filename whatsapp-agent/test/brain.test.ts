@@ -221,6 +221,28 @@ describe('photographs are looked at', () => {
     assert.ok(messages.some((m) => m.body.startsWith('[photo] Dashboard showing 182,431 km')));
   });
 
+  // conversation-design.md item 7 and playbook section 9: evidence is read;
+  // a picture of the item is not judged.
+  test('a picture of the item itself cannot add condition to the description, and what it showed is kept', async () => {
+    await hiluxOpening();
+    openai.turns.push({
+      intent: 'item_info', category: 'cars', photo: { kind: 'item', shows: 'a white Hilux double cab' },
+      item_description: 'Toyota Hilux 2016 2.4 GD-6 double cab, excellent condition, no dents',
+      reply: 'Thanks for the photo!', reply_asks: 'photo-odometer',
+    });
+    await photo();
+    assert.equal(state().answers['item-description']?.response, 'Toyota Hilux 2016 2.4 GD-6 double cab', 'no condition from a picture');
+    assert.ok(state().answers['photo-item'], 'still filed as the item photo');
+    const [stored] = store.photos(state().itemId!);
+    assert.equal(stored!.read_as, 'a white Hilux double cab', 'what it showed is kept with the record');
+  });
+
+  test('the prompt tells the AI to read printed facts and never judge condition from a photo', async () => {
+    await hiluxOpening();
+    assert.match(openai.lastPrompt(), /Never add condition or damage from a photo/);
+    assert.match(openai.lastPrompt(), /never how good it looks/);
+  });
+
   test('the wrong picture is not refused forever: the third goes in, flagged', async () => {
     await hiluxOpening();
     for (let i = 0; i < 3; i += 1) {

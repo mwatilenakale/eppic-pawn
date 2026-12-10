@@ -31,7 +31,21 @@ export interface DownloadedMedia {
 export interface WhatsAppTransport {
   sendText(message: OutboundMessage): Promise<string>;
   sendTemplate?(message: TemplateMessage): Promise<string>;
+  /**
+   * A picture, to the owner or staff only (conversation-design.md item 6).
+   * Optional: a transport that cannot send one leaves the message's text
+   * list of photos as the only mention.
+   */
+  sendImage?(message: OutboundImage): Promise<string>;
   downloadMedia(mediaId: string): Promise<DownloadedMedia>;
+}
+
+export interface OutboundImage {
+  to: string;
+  content: Buffer;
+  mimeType: string;
+  caption: string;
+  about?: string | null;
 }
 
 export class WhatsAppError extends Error {
@@ -96,6 +110,29 @@ export class CloudApiTransport implements WhatsAppTransport {
       accepted: Boolean(messageId),
       messageId: messageId ? `${messageId.slice(0, 12)}…` : '(none returned)',
     });
+    return messageId;
+  }
+
+  /** Upload the bytes to Meta, then send them as an image message. */
+  async sendImage({ to, content, mimeType, caption }: OutboundImage): Promise<string> {
+    const { baseUrl, apiVersion, phoneNumberId, token } = this.#options;
+    const form = new FormData();
+    form.append('messaging_product', 'whatsapp');
+    form.append('type', mimeType);
+    form.append('file', new Blob([new Uint8Array(content)], { type: mimeType }), `photo.${extensionFor(mimeType)}`);
+    const upload = await this.#withRetry(() => this.#options.fetch(`${baseUrl}/${apiVersion}/${phoneNumberId}/media`, {
+      method: 'POST', headers: { authorization: `Bearer ${token}` }, body: form,
+    }));
+    const { id: mediaId } = (await upload.json()) as { id?: string };
+    if (!mediaId) throw new WhatsAppError('Meta returned no media id for the upload');
+    const response = await this.#withRetry(() => this.#options.fetch(`${baseUrl}/${apiVersion}/${phoneNumberId}/messages`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ messaging_product: 'whatsapp', recipient_type: 'individual', to, type: 'image', image: { id: mediaId, caption: caption.slice(0, 1000) } }),
+    }), 1);
+    const payload = (await response.json()) as { messages?: { id: string }[] };
+    const messageId = payload.messages?.[0]?.id ?? '';
+    log('whatsapp.image_sent', { to: redactPhone(to), bytes: content.length, accepted: Boolean(messageId) });
     return messageId;
   }
 
@@ -187,6 +224,12 @@ export class CloudApiTransport implements WhatsAppTransport {
 export class MemoryTransport implements WhatsAppTransport {
   readonly sent: OutboundMessage[] = [];
   readonly templates: TemplateMessage[] = [];
+  readonly images: OutboundImage[] = [];
+
+  async sendImage(message: OutboundImage): Promise<string> {
+    this.images.push(message);
+    return `local.image.${this.images.length}`;
+  }
   readonly media = new Map<string, DownloadedMedia>();
 
   async sendText(message: OutboundMessage): Promise<string> {
@@ -258,6 +301,21 @@ export class WindowAwareTransport implements WhatsAppTransport {
       await this.#onFailure(message, error);
       throw error;
     }
+  }
+
+  /**
+   * Only inside the 24-hour window: outside it Meta delivers templates
+   * alone, and a picture cannot be one. Refused rather than attempted, so
+   * the caller knows the text list is all that went.
+   */
+  async sendImage(message: OutboundImage): Promise<string> {
+    if (!this.#raw.sendImage) throw new WhatsAppError('This transport cannot send images');
+    const inbound = this.#lastInbound(message.to);
+    const age = inbound ? this.#clock().getTime() - Date.parse(inbound.at) : NaN;
+    if (!(inbound?.source === 'meta' && age >= 0 && age < META_CUSTOMER_SERVICE_WINDOW_MS)) {
+      throw new WhatsAppError('Outside the 24-hour window: images cannot be sent');
+    }
+    return this.#raw.sendImage(message);
   }
 
   downloadMedia(mediaId: string): Promise<DownloadedMedia> { return this.#raw.downloadMedia(mediaId); }

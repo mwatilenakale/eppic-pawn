@@ -139,6 +139,27 @@ describe('cloud api transport', () => {
     });
   });
 
+  test('sends an image: upload to Meta first, then an image message carrying the media id', async () => {
+    const calls: { url: string; init: RequestInit }[] = [];
+    const transport = new CloudApiTransport({
+      token: 'token-abc', phoneNumberId: 'phone-123', retryDelayMs: 1,
+      fetch: async (url, init) => {
+        calls.push({ url: String(url), init: init! });
+        return Response.json(String(url).endsWith('/media') ? { id: 'media-9' } : { messages: [{ id: 'wamid.img' }] });
+      },
+    });
+    const id = await transport.sendImage({ to: CUSTOMER, content: Buffer.from([0xff, 0xd8, 0xff, 0xe0]), mimeType: 'image/jpeg', caption: 'EPP-1 — item' });
+    assert.equal(id, 'wamid.img');
+    assert.match(calls[0]!.url, /\/phone-123\/media$/);
+    const form = calls[0]!.init.body as FormData;
+    assert.equal(form.get('messaging_product'), 'whatsapp');
+    assert.equal(form.get('type'), 'image/jpeg');
+    assert.equal((form.get('file') as Blob).size, 4);
+    assert.deepEqual(JSON.parse(calls[1]!.init.body as string), {
+      messaging_product: 'whatsapp', recipient_type: 'individual', to: CUSTOMER, type: 'image', image: { id: 'media-9', caption: 'EPP-1 — item' },
+    });
+  });
+
   test('retries a rate limit, gives up on a bad request', async () => {
     let attempts = 0;
     const retrying = new CloudApiTransport({

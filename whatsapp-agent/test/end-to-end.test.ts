@@ -126,6 +126,44 @@ describe('end to end: message to decision', () => {
     assert.match(transcript.at(-1)!.body, /N\$3,750\.00/);
   });
 
+  // conversation-design.md item 6: the owner sees the pictures, not a list
+  // of their names. Identity documents stay on the server.
+  test('the approval message is followed by the item photos themselves — never the ID', async () => {
+    // Lukas wrote to the shop an hour ago: his 24-hour window is open.
+    store.noteInbound(OWNER, new Date(Date.now() - 3_600_000).toISOString());
+    await completeIntake();
+    const item = store.pendingApprovals()[0]!.item_id;
+    const stored = store.photos(item);
+    assert.ok(stored.some((photo) => photo.kind === 'id'), 'the ID was collected');
+    const reference = referenceFor(store.pendingApprovals()[0]!.id);
+
+    assert.ok(transport.images.length >= 1);
+    assert.ok(transport.images.length <= 6, 'not a flood');
+    assert.ok(transport.images.every((image) => image.to === OWNER));
+    assert.ok(transport.images.every((image) => image.caption.startsWith(`${reference} — `)));
+    const kinds = transport.images.map((image) => image.caption.split(' — ')[1]!.split(':')[0]);
+    for (const document of ['id', 'ownership', 'police-declaration']) assert.ok(!kinds.includes(document), `${document} is not sent`);
+    assert.ok(kinds.includes('item'));
+    assert.equal(transport.images[0]!.mimeType, 'image/png');
+  });
+
+  test('outside his 24-hour window no picture is attempted past the first refusal, and the approval still stands', async () => {
+    await completeIntake();
+    assert.equal(transport.images.length, 0, 'Meta would refuse a free-form image');
+    assert.match(transport.to(OWNER).at(-1)!, /Photos received:/);
+    assert.equal(store.pendingApprovals().length, 1);
+  });
+
+  test('without a transport that can send images, the text list is all he gets, and nothing fails', async () => {
+    const textOnly = new MemoryTransport();
+    (textOnly as { sendImage?: unknown }).sendImage = undefined;
+    transport = textOnly;
+    router = new AgentRouter({ store, rules, transport, ownerPhone: OWNER, valuator });
+    await completeIntake();
+    assert.match(transport.to(OWNER).at(-1)!, /Photos received:.*item/);
+    assert.equal(textOnly.images.length, 0);
+  });
+
   test('the amount offered comes from the playbook, not from the code', async () => {
     await completeIntake();
     const approval = store.pendingApprovals()[0]!;

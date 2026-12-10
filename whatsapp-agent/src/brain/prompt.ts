@@ -13,6 +13,25 @@ import { redactForAi } from './guard.ts';
 /** Kinds of photograph that are personal documents and never sent to the AI. */
 export const DOCUMENT_PHOTO_KINDS = new Set(['id', 'ownership', 'police-declaration']);
 
+/**
+ * Detail photos that show the item's condition rather than a printed fact:
+ * a TV's screen switched on is judged by a person, like the item itself.
+ */
+const APPEARANCE_DETAIL_KINDS = new Set(['screen-on']);
+
+/**
+ * Evidence: a photo whose answer is printed in it — battery health, the
+ * settings screen, an odometer, an IMEI, a VIN or label plate (playbook
+ * section 9, "Pictures and voice notes", Lukas, 10 December 2026). These are
+ * read. Everything else — the item itself, the box, any extra picture — is
+ * appearance: stored and shown to the owner, never judged by the AI.
+ */
+export function isEvidencePhoto(kind: string, detailPhotos: Map<string, { kind: string }[]>): boolean {
+  if (APPEARANCE_DETAIL_KINDS.has(kind)) return false;
+  for (const photos of detailPhotos.values()) if (photos.some((photo) => photo.kind === kind)) return true;
+  return false;
+}
+
 export interface OutstandingQuestion {
   id: string;
   kind: 'text' | 'confirm' | 'photo';
@@ -113,12 +132,12 @@ The system gives you the current step and the outstanding questions in order. Se
 WHAT TO EXTRACT
 - customer_name: only their own name when they state it. Never a brand, a model, "GB", a greeting or a sentence.
 - category / variant: from the item they describe.
-- item_description: the whole item as described so far in this conversation, merged into one line (make, model, year, storage or size, mileage, condition, damage, accessories). Keep it about the same item: a later message like "it has 182 000 km" or "the white one" adds to it, and so do details you can read in a photo (the mileage on a dashboard, battery health, storage size, the model on a label). Always return the full merged line, not just the new part. Null if nothing describes the item yet.
+- item_description: the whole item as described so far in this conversation, merged into one line (make, model, year, storage or size, mileage, condition, damage, accessories). Keep it about the same item: a later message like "it has 182 000 km" or "the white one" adds to it, and so do details printed or displayed in a photo (the mileage on a dashboard, battery health, storage size, the model on a label). Never add condition or damage from a photo — "good condition", "no scratches", "cracked" — because condition is judged by a person holding the item; only the customer's own words about condition go in. Always return the full merged line, not just the new part. Null if nothing describes the item yet.
 - answers: for outstanding "confirm" questions this message clearly answers (yes, no, or unsure), including ones further down the list. Do not guess; leave a question out if the message does not answer it.
 - Ownership, finance, account and lock questions are fraud checks: record one only when the customer has said that exact thing. "It's paid off" answers "paid off" and nothing else — it does NOT answer "bought outright, not on an account or payment plan" (something can be paid off after years on an account), nor "registered in your name", nor any finance-settlement question.
 - declined_photo_kinds: the photo kinds (from the outstanding list) they say they do not have or cannot send now. "I don't have the VIN photo" is ["vin-plate"]. Empty if none.
 - requested_amount_nad: only if they say what they hope to borrow, as a plain number of Namibian dollars. Read it the way people type it: "50k" = 50000, "1.5k" = 1500, "R50 000" = 50000, "50 thousand" = 50000. At the amount step a bare figure is their answer. Once given, never ask for it again.
-- photo: if an image is attached, say what it shows and pick the kind from the list given, "extra" for another picture of the item, "unrelated" for something else, or "document" for an ID, licence, bank card, receipt or other personal paper. For a document, do not repeat any personal details from it.
+- photo: if an image is attached, say what it shows and pick the kind from the list given. Say what it is ("the phone, front and back", "a dashboard showing 182 000 km"), never how good it looks: no condition, damage or quality judgement. Pick "extra" for another picture of the item, "unrelated" for something else, or "document" for an ID, licence, bank card, receipt or other personal paper. For a document, do not repeat any personal details from it.
 
 HOW TO HELP SOMEONE CHECK (from the shop's playbook)
 ${hints}`;

@@ -9,7 +9,7 @@
  */
 
 import type { Store } from '../store/index.ts';
-import type { DownloadedMedia, OutboundMessage, WhatsAppTransport } from '../whatsapp/transport.ts';
+import type { DownloadedMedia, OutboundImage, OutboundMessage, WhatsAppTransport } from '../whatsapp/transport.ts';
 import type { TemplateMessage } from '../whatsapp/templates.ts';
 import { logError } from '../log.ts';
 
@@ -17,11 +17,13 @@ export class StaffMemoryTransport implements WhatsAppTransport {
   readonly #inner: WhatsAppTransport;
   readonly #store: Store;
   readonly sendTemplate?: (message: TemplateMessage) => Promise<string>;
+  readonly sendImage?: (message: OutboundImage) => Promise<string>;
 
   constructor(inner: WhatsAppTransport, store: Store) {
     this.#inner = inner;
     this.#store = store;
     if (inner.sendTemplate) this.sendTemplate = (message) => inner.sendTemplate!(message);
+    if (inner.sendImage) this.sendImage = (message) => inner.sendImage!(message);
   }
 
   async sendText(message: OutboundMessage): Promise<string> {

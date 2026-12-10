@@ -41,10 +41,10 @@ import { WindowAwareTransport, type WhatsAppTransport, type OutboundMessage } fr
 import { Collections } from './book/collections.ts';
 import { QuoteService } from './valuator/quotes.ts';
 import type { EstimateInput } from './valuator/prompt.ts';
-import { validateDownloadedEvidence, validateVoiceNote, VOICE_FALLBACK, VOICE_UNCLEAR, MEDIA_FALLBACK } from './whatsapp/media.ts';
+import { evidenceFormat, validateDownloadedEvidence, validateVoiceNote, VOICE_FALLBACK, VOICE_UNCLEAR, MEDIA_FALLBACK } from './whatsapp/media.ts';
 import type { ConversationBrain, TurnRecord } from './brain/index.ts';
-import { DOCUMENT_PHOTO_KINDS } from './brain/prompt.ts';
-import { log, redactPhone } from './log.ts';
+import { DOCUMENT_PHOTO_KINDS, isEvidencePhoto } from './brain/prompt.ts';
+import { log, logError, redactPhone } from './log.ts';
 import { StaffAssistant, HUMAN_ACTIVE_MS } from './staff/assistant.ts';
 import { StaffMemoryTransport } from './staff/memory.ts';
 import { isNaturalSentence } from './staff/natural.ts';
@@ -111,6 +111,8 @@ export class AgentRouter {
   readonly #brain: ConversationBrain | null;
   readonly #assistant: StaffAssistant;
   readonly #clock: () => Date;
+  /** The kinds of detail photo the playbook asks for, to tell evidence from appearance. */
+  readonly #detailPhotos: Map<string, { kind: string }[]>;
 
   constructor(options: RouterOptions) {
     this.#store = options.store;
@@ -158,6 +160,7 @@ export class AgentRouter {
     this.#onError = options.onError ?? ((error) => console.error('[agent]', error));
     this.#brain = options.brain ?? null;
     this.#clock = options.clock ?? (() => new Date());
+    this.#detailPhotos = options.rules.playbook.detailPhotos;
     this.#assistant = new StaffAssistant({
       store: options.store,
       rules: options.rules,
@@ -275,6 +278,15 @@ export class AgentRouter {
     }
     if (media && reading?.understanding?.photo) {
       note = `[photo] ${reading.understanding.photo.shows}${text ? ` — caption: ${text}` : ''}`;
+      // Only evidence is read (conversation-design.md item 7). A picture of
+      // the item, with nothing written under it, may say which photo it is
+      // but may not add to the description or answer a check: anything the
+      // AI took from it would be a judgement of condition, and condition is
+      // judged by a person holding the item. A caption is the customer's own
+      // words, and is read as usual.
+      if (!text && !isEvidencePhoto(reading.understanding.photo.kind, this.#detailPhotos)) {
+        reading.understanding = { ...reading.understanding, itemDescription: null, answers: [] };
+      }
     }
 
     const outcome = this.#intake.handle(event.from, {
@@ -390,6 +402,44 @@ export class AgentRouter {
 
     const request = this.#approvals.request(submission, [], quote?.valuation);
     await this.#transport.sendText({ to: this.#ownerPhone, body: request.ownerMessage, about: submission.conversationId, kind: 'approval' });
+    await this.#sendItemPhotos(submission.item.id, request.reference, submission.conversationId);
+  }
+
+  /**
+   * The pictures themselves, after the approval message (conversation-design.md
+   * item 6): "Photos received: item, battery" told the owner pictures existed
+   * and gave him nowhere to look at them.
+   *
+   * Item and evidence photos only. Identity documents, proof of ownership
+   * and police declarations stay encrypted on the server and are checked in
+   * person: a copy in a phone's gallery is a copy nobody controls.
+   *
+   * Best effort. Outside the owner's 24-hour window, or on a transport that
+   * cannot send images, the text list is what he gets, as before, and the
+   * decision does not wait on a picture.
+   */
+  async #sendItemPhotos(itemId: string, reference: string, conversationId: string): Promise<void> {
+    if (!this.#transport.sendImage || !this.#store.media) return;
+    const photos = this.#store.photos(itemId)
+      .filter((photo) => !photo.discarded_at && !DOCUMENT_PHOTO_KINDS.has(photo.kind) && photo.kind !== 'device-secret')
+      .slice(0, MOST_APPROVAL_PHOTOS);
+    let sent = 0;
+    for (const photo of photos) {
+      try {
+        const content = this.#store.media.get(photo.media_path);
+        const format = evidenceFormat(content);
+        if (!format || format.type !== 'image') continue;
+        await this.#transport.sendImage({
+          to: this.#ownerPhone, content, mimeType: format.mimeType, about: conversationId,
+          caption: `${reference} — ${photo.kind}${photo.read_as ? `: ${photo.read_as}` : ''}`,
+        });
+        sent += 1;
+      } catch (error) {
+        logError('approval.photo_not_sent', error, { kind: photo.kind });
+        break; // outside the window, every other one fails the same way
+      }
+    }
+    log('approval.photos_sent', { sent, of: photos.length });
   }
 
 
@@ -1104,7 +1154,10 @@ function fromAi(need: { reason: string; why: string }): Handover {
 }
 
 /** The plain acknowledgement while a person has the thread, without the AI. */
-const HELD_ACK = "Thanks — I've passed that on to the team member helping you. They'll reply here.";
+/** Enough to see the item and its evidence screens; not a flood on his phone. */
+const MOST_APPROVAL_PHOTOS = 6;
+
+const HELD_ACK ="Thanks — I've passed that on to the team member helping you. They'll reply here.";
 
 
 /**
