@@ -7,8 +7,12 @@ case-management work, not before it. An earlier draft of this document was
 written against an older branch and was wrong about two things; both are
 corrected here and noted where they were.
 
+**The development team has the owner's go-ahead to act on this.** Items 1 to
+5 in section 6 are agreed and need no further sign-off; the rest need a
+decision from him first, and section 7 lists exactly which.
+
 Nothing here changes a rule. Every number that matters is the owner's and
-lives in `docs/playbook.md`.
+lives in `docs/playbook.md` — including the ones this document asks for.
 
 ---
 
@@ -126,11 +130,12 @@ per item, not per photo.
 
 ---
 
-## 4. Will it fill the database? Text, no. **Photos, yes — and fast.**
+## 4. Storage — **answered by the owner, and it solves the problem**
 
-This is the most important finding and it is not what the owner asked about.
-He expects *"a lot of inquiries"*, which is exactly the condition that makes
-this bite.
+This was the most pressing item in the first draft: photos would have filled
+the disk in under two weeks. The owner's answer on 10 December removes the
+problem almost entirely, so the section now records a decision rather than
+raising an alarm.
 
 ### Text is negligible
 
@@ -163,19 +168,60 @@ to this.
 full in **under two weeks**. When a disk fills, writes fail — and the SQLite
 database is on the same disk, so it is not only photos that stop.
 
-### What to do, cheapest first
+### The owner's decision, 10 December 2026
 
-1. **Downscale on receipt.** 3 MB re-encoded to 1600px long edge at q80 is
-   ~300 KB and still legible for a serial number or a crack. **6–10× saving,
-   costs only CPU.** Do this first.
-2. **Keep photos only for items that became loans.** An enquiry that went
-   nowhere does not need its pictures months later. This is also the honest
-   thing to put in the privacy policy, which currently promises nothing about
-   photo retention because nothing deletes anything.
-3. **Then size the disk** for the loans actually kept.
+> *"Some pictures are just used in the inquiries, but we can just extract the
+> information. The only pictures we need are like the IDs. If somebody
+> graduates to that level, where they come to the office and the contract is
+> signed, then we save those. But if the contract is never signed, we will
+> not need those pictures. We just extract the information, we store the
+> information, keep track of conversations."*
 
-The retention period in (2) is the owner's decision and belongs in the
-playbook. **This is the single most urgent item in this document.**
+As a rule:
+
+| What | Kept? |
+|---|---|
+| Conversation text, both directions | **Forever** — it is negligible, and it is the business record |
+| Facts extracted from a photo (model, storage, mileage, battery health, condition) | **Forever** — this is what the photo was for |
+| The photo itself, during a live enquiry | Yes, while the enquiry is live |
+| The photo, once the enquiry dies without a contract | **Deleted** |
+| Identity documents, once a contract is signed | **Kept** — they are part of the loan record |
+
+### What that does to the numbers
+
+Enquiry photos stop accumulating, so steady-state storage is conversations
+plus the identity documents of actual loans. Even at a thousand loans a year
+with downscaling, that is a couple of hundred megabytes — the 1 GB disk is
+comfortable for years rather than for twelve days.
+
+**Downscaling on receipt is still worth doing** (3 MB → ~300 KB, 6–10×, costs
+only CPU): it cuts what is held during the live enquiry, and it cuts the
+identity documents that are kept permanently.
+
+### Three things the team must get right
+
+1. **Extract before deleting, and keep proof the photo existed.** If
+   extraction is wrong and the image is gone, nothing can be re-checked.
+   Store the extracted facts, a hash, the type and the timestamp — so the
+   record can always say *a photo was provided on this date and this is what
+   was read from it*, even once the image itself is gone.
+2. **Define when an enquiry "dies".** The rule needs a trigger. Suggested:
+   no reply for N days, or an explicit decline, whichever comes first. **N is
+   the owner's number and belongs in the playbook.** Note the fraud angle in
+   setting it — photos are what lets staff compare what was sent against what
+   is carried through the door, so deleting too early loses that check.
+   Something like 30 days keeps it useful without accumulating.
+3. **Make the privacy policy match.** It currently promises nothing about
+   photo retention, because until now nothing deleted anything. Once this is
+   built, `/privacy` and `/data-deletion` should say plainly that enquiry
+   photos are discarded and only the extracted details are kept. That is a
+   better promise than the one on the page today, and it should not be made
+   until the code actually does it.
+
+Worth a line to the owner's legal review (open question D7): records of goods
+actually pawned are kept either way, because those are the ones with a signed
+contract. What is being discarded is imagery from enquiries that never became
+a transaction.
 
 ---
 
@@ -217,22 +263,26 @@ leads; everyone else is money spent annoying strangers.
 | # | Change | Size | Decision needed |
 |---|---|---|---|
 | 1 | Downscale photos on receipt | small | no |
-| 2 | Photo retention for enquiries that never became loans | small | **yes** — how long |
+| 2 | Extract-then-discard: keep facts and a hash, drop the image when an enquiry dies | medium | **only** how many days |
 | 3 | WhatsApp agent uses the website's short question set | small | no |
 | 4 | Confirm price memory short-circuits before the evidence valuator | small | no |
-| 5 | Separate vision ceiling in playbook §9 | small | **yes** — the number |
-| 6 | Demand/liquidity signal, so fast-selling items are pushed harder | medium | **yes** — what sells fast |
-| 7 | Dormant re-engagement via approved template | medium | **yes** — budget, opt-out policy |
+| 5 | Privacy policy updated to match (2) — *after* (2) ships, not before | small | no |
+| 6 | Separate vision ceiling in playbook §9 | small | **yes** — the number |
+| 7 | Demand/liquidity signal, so fast-selling items are pushed harder | medium | **yes** — what sells fast |
+| 8 | Dormant re-engagement via approved template | medium | **yes** — budget, opt-out policy |
 
-1, 3 and 4 need no discussion. 2 and 5 need a number. 6 and 7 are real
+1 to 5 are agreed and can start. 6 needs a number. 7 and 8 are real
 investments; take them one at a time.
 
 ---
 
 ## 7. Questions only the owner can answer
 
-1. **Photo retention** — how long are photos kept from an enquiry that never
-   became a loan? (90 days is a common answer.)
+1. ~~**Photo retention**~~ — **answered 10 December 2026**: extract the
+   details, keep those and the conversation, discard the image when the
+   enquiry dies without a contract; identity documents are kept once a
+   contract is signed. See section 4. The one number still outstanding is how
+   many days of silence counts as dead.
 2. **Hard model cutoff** — do you want one despite section 1, now that the
    floor is N$500 and filters less?
 3. **What actually sells fast in Windhoek?** The system can only prioritise

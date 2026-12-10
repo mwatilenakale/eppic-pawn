@@ -670,6 +670,38 @@ the rest (`whatsapp-agent/src/valuator/standards.ts`). Valuations already in
 the market database cost nothing and stay available when the day's money is
 spent.
 
+### What we keep from an enquiry
+
+Lukas, 10 December 2026: *"Some pictures are just used in the inquiries, but
+we can just extract the information. The only pictures we need are like the
+IDs. If somebody graduates to that level, where they come to the office and
+the contract is signed, then we save those. But if the contract is never
+signed, we will not need those pictures. We just extract the information, we
+store the information, keep track of conversations."*
+
+| | |
+|---|---|
+| Conversation, both directions | **Kept** |
+| Details read out of a photo — model, storage, mileage, battery health, condition | **Kept** |
+| The photo itself, while the enquiry is live | Kept |
+| The photo, once the enquiry ends with no signed contract | **Deleted** |
+| Identity documents, once a contract is signed | **Kept**, as part of the loan record |
+
+**[decide]** — how many days of silence end an enquiry. Thirty is the
+proposal: long enough that a customer who takes a fortnight to come in still
+has their photos on file for staff to compare against the item carried
+through the door, short enough that nothing accumulates. Change the number
+here.
+
+A record that a photo existed is always kept — what kind, when it arrived,
+and what was read from it — even after the image itself is gone. Deleting
+the picture must never make the file look as though nothing was sent.
+
+This is why the picture is taken at all: to learn the item's details without
+the customer typing them. Once those details are recorded the picture has
+done its work, unless there is a loan, in which case the identity documents
+are part of the record the shop has to hold.
+
 ### Collecting an item from a customer
 
 Lukas, 6 December 2026. The shop has **no truck**, so this is limited by what
