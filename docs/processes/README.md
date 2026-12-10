@@ -76,10 +76,14 @@ Each can be a person or an AI agent with a narrow brief.
 
 | # | Process | Status |
 |---|---|---|
+| 00 | [End to end](00-end-to-end.md) — every stage, every actor, both channels, on one page | Draft |
 | 01 | [Enquiry to visit](01-enquiry-to-visit.md) — first message until the customer walks in with the item | Draft |
-| 02 | Visit to signed contract — arrival, inspection, final figure, signing, payout | To write |
-| 03 | Loan running — reminders, repay, extend | To write |
-| 04 | Forfeit to sale — grace ends, sale authorised, photographed, listed | To write |
-| 05 | Collection — we fetch the item | To write |
+| 02 | [Visit to signed contract](02-visit-to-signed-contract.md) — arrival, inspection, final figure, signing, payout | Draft |
+| 03 | [Loan running](03-loan-running.md) — reminders, repay, extend | Draft |
+| 04 | [Forfeit to sale](04-forfeit-to-sale.md) — grace ends, sale authorised, photographed, listed | Draft |
+| 05 | [Collection](05-collection.md) — we fetch the item | Draft |
+
+The process review of 10 December 2026 (research, page review, efficiency
+audit, plan) is in [research/2026-12-process-review/](research/2026-12-process-review/).
 
 Start a new one from [TEMPLATE.md](TEMPLATE.md).
