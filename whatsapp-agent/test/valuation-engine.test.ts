@@ -327,6 +327,7 @@ describe('the public Value Checker', () => {
     assert.equal((web.db.prepare('SELECT next_step FROM value_checks WHERE id = ?').get(id) as { next_step: string }).next_step, 'pawn');
     const sell = await fetch(`${base}/value/${id}/go/sell`, { redirect: 'manual' });
     assert.match(sell.headers.get('location')!, /^https:\/\/wa\.me\/264818131462\?text=/);
+    assert.match(decodeURIComponent(sell.headers.get('location')!), /sell my Apple iPhone 13 Pro 256GB\./, 'the recognised name, not the typed one');
   });
 
   test('a cleared category still shows no range for an item that fails the gate', async () => {

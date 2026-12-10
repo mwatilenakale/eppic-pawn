@@ -83,7 +83,9 @@ export async function valueCheckerRequest(req: IncomingMessage, res: ServerRespo
     const check = load(options.store, go[1]!);
     if (!check) { send(res, 404, page('Not found', '<h1>That check has expired</h1><p><a href="/value">Check a value</a></p>', rules.playbook.whatsapp)); return true; }
     options.store.db.prepare('UPDATE value_checks SET next_step = ? WHERE id = ?').run(go[2]!, check.id);
-    res.writeHead(303, { location: nextStepLink(rules, check, go[2] as 'pawn' | 'sell' | 'team') });
+    // The recognised product name ("Apple iPhone 13 Pro 256GB"), not however the visitor typed it.
+    const product = options.store.db.prepare('SELECT label FROM products WHERE key = ?').get(check.product_key) as { label: string } | undefined;
+    res.writeHead(303, { location: nextStepLink(rules, check, go[2] as 'pawn' | 'sell' | 'team', product?.label) });
     res.end();
     return true;
   }
@@ -425,11 +427,11 @@ function nextSteps(check: CheckRow, answer: ValuationAnswer | null): string {
     <p class="muted">Pawn: you keep ownership and collect it when you repay. Sell: more cash now, and the item is ours.</p></div>`;
 }
 
-function nextStepLink(rules: Rules, check: CheckRow, step: 'pawn' | 'sell' | 'team'): string {
+function nextStepLink(rules: Rules, check: CheckRow, step: 'pawn' | 'sell' | 'team', label?: string): string {
   if (step === 'pawn') return `/apply?category=${encodeURIComponent(check.category_slug)}`;
   const number = rules.playbook.whatsapp.replace(/\D/g, '').replace(/^0/, '264');
   const wants = step === 'sell' ? "I'd like to sell" : "I'd like a valuation for";
-  return `https://wa.me/${number}?text=${encodeURIComponent(`Hi, ${wants} my ${check.description}. (Value check ${check.id.slice(0, 6).toUpperCase()})`)}`;
+  return `https://wa.me/${number}?text=${encodeURIComponent(`Hi, ${wants} my ${label || check.description}. (Value check ${check.id.slice(0, 6).toUpperCase()})`)}`;
 }
 
 function describeItem(attributes: Partial<ItemAttributes>): string {
