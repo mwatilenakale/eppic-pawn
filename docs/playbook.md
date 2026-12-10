@@ -605,15 +605,17 @@ remains his.
 
 ### What the AI is allowed to spend
 
-The valuation AI costs money per question asked. These are the ceilings.
-They are here, with every other limit, so they can be changed without a
-developer.
+The AI costs money per question asked — the valuation, and since December
+2026 the WhatsApp conversation as well: every customer message it reads,
+every photo it looks at and every voice note it transcribes. All of them
+count against the same ceilings. These are the ceilings. They are here,
+with every other limit, so they can be changed without a developer.
 
 | Limit | Value |
 |---|---|
 | Spend per day | US$2.00 |
 | Spend per month | US$25.00 |
-| Questions per hour | 40 |
+| Questions per hour | 300 |
 | Routine model | gpt-5-mini |
 | Careful model | gpt-5 |
 
@@ -640,6 +642,16 @@ point and not his instruction. US$2 a day is roughly 60 to 100 valuation
 questions on the routine model — far more than the shop will ask — and
 US$25 a month is a cap that cannot quietly become a surprise. Change any
 of them in this table.
+
+*Questions per hour raised from 40 to 300 by Lukas, 10 December 2026,* when
+the AI began reading the WhatsApp conversation. His words: "Proposal accepted.
+Increase the limit from 40 to 300 AI calls per hour while maintaining the US$2
+daily budget." One conversation message is one question (a voice note is two),
+so 40 an hour was reached by two or three customers chatting at once. The daily
+and monthly money ceilings are unchanged. And: "All AI-powered operations,
+including valuations, image analysis and voice note transcription, must count
+towards the daily AI budget." The proposal is in
+`docs/proposals/2026-12-10-ai-budget-for-conversation.md`.
 
 ### Collecting an item from a customer
 

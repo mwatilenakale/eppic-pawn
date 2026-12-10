@@ -49,8 +49,11 @@ export interface Understanding {
    */
   itemDescription: string | null;
   answers: ExtractedAnswer[];
-  /** They said they do not have, or cannot send now, the photo being asked for. */
-  declinesRequestedPhoto: boolean;
+  /**
+   * Photo kinds they said they do not have, or cannot send now — "I don't
+   * have the VIN photo" names the VIN plate, whatever was asked last.
+   */
+  declinedPhotoKinds: string[];
   photo: PhotoReading | null;
   /** What they say they hope to borrow, in whole NAD. Theirs, never ours. */
   requestedAmountNad: number | null;

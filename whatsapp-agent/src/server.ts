@@ -73,12 +73,16 @@ export function buildServer(
     new CloudApiTransport({ token: config.whatsapp.token, phoneNumberId: config.whatsapp.phoneNumberId });
 
   const memory = new PriceMemory(store, rules);
+  // One budget for every AI call this server makes — valuations, the
+  // conversation, photos and voice notes (playbook section 9).
+  const budget = new Budget(store, rules);
   const valuator =
     overrides.valuator === undefined
       ? createValuator(
           { openai: config.openaiApiKey, anthropic: config.anthropicApiKey, provider: config.valuatorProvider },
           rules,
           memory,
+          budget,
         )
       : overrides.valuator;
 
@@ -90,7 +94,7 @@ export function buildServer(
   // an OpenAI key, or with CONVERSATION_AI=off, replies are the scripted ones.
   const brain = overrides.brain !== undefined
     ? overrides.brain
-    : createBrain({ apiKey: config.openaiApiKey, rules, store, budget: new Budget(store, rules), ownerName: config.ownerName });
+    : createBrain({ apiKey: config.openaiApiKey, rules, store, budget, ownerName: config.ownerName });
 
   const router = new AgentRouter({
     brain,

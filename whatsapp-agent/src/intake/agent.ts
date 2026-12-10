@@ -82,6 +82,12 @@ export interface IntakeState {
   extraPhotos?: number;
   /** The last thing we asked, and how many times running we have asked it. */
   lastAsk?: string;
+  /**
+   * The question the customer was actually asked last. Usually the first
+   * outstanding one; with the AI it can be a later item question that
+   * followed naturally. An answer belongs to the question that was asked.
+   */
+  askedQuestionId?: string | null;
   repeatedAsk?: number;
   /**
    * Times we have failed to work out what the item is. The first time we ask
@@ -316,6 +322,7 @@ export class IntakeAgent {
         incoming.media.content.subarray(0, 4).toString('ascii') === 'OggS')) {
       return { replies: ['Please send those details as text, or send a clear photo. I have not counted this attachment as a document.'] };
     }
+    const before = progressMark(state);
     const outcome = this.#advance(customer, conversation.id, state, incoming);
     outcome.conversationId = conversation.id;
 
@@ -325,8 +332,16 @@ export class IntakeAgent {
     // matches neither used to be asked it again, and again, forever — the
     // conversation never reached Lukas and nobody knew. One counter here
     // covers every question rather than each step guarding itself.
+    //
+    // "Stuck" means asking the same thing while getting nowhere. A customer
+    // who sends the odometer when the general photo was asked for, or asks
+    // what we pay, has moved things on or been understood — the same
+    // question going out again is then a conversation, not a loop. That
+    // fired on a live run and handed a perfectly good customer to Lukas.
     const asked = outcome.replies.at(-1) ?? '';
-    state.repeatedAsk = asked && asked === state.lastAsk ? (state.repeatedAsk ?? 0) + 1 : 0;
+    const understood = incoming.understanding;
+    const progressed = progressMark(state) !== before || Boolean(understood?.reply && understood.intent !== 'other');
+    state.repeatedAsk = asked && asked === state.lastAsk && !progressed ? (state.repeatedAsk ?? 0) + 1 : 0;
     state.lastAsk = asked;
     if ((state.repeatedAsk ?? 0) >= 2) {
       outcome.stuck = true;
@@ -339,6 +354,8 @@ export class IntakeAgent {
     // machine is now waiting for. Anything that moves money or hands the
     // conversation to a person keeps its scripted wording — those lines have
     // been reviewed, and their exact words are part of the record.
+    if (state.step === 'questions') state.askedQuestionId = this.stepKey(state);
+    else state.askedQuestionId = null;
     outcome.provenance = this.#chooseReply(outcome, state, incoming.understanding ?? null);
 
     this.#store.saveConversationState(conversation.id, state);
@@ -364,7 +381,7 @@ export class IntakeAgent {
     const outstanding = state.categorySlug && state.step === 'questions'
       ? liveQuestions(this.#plan(state), this.#photoKinds(state)).filter((question) => !(question.id in state.answers))
       : [];
-    const current = outstanding[0] ?? null;
+    const current = (state.askedQuestionId ? outstanding.find((question) => question.id === state.askedQuestionId) : null) ?? outstanding[0] ?? null;
 
     const previousItems = customer
       ? (this.#store.db
@@ -380,6 +397,7 @@ export class IntakeAgent {
       context: {
         step: state.step,
         stepKey: this.stepKey(state),
+        lastAsked: state.step === 'questions' ? current?.id ?? null : null,
         knownFirstName: knownName ? knownName.split(/\s+/)[0]! : null,
         category: category ? { slug: category.slug, label: category.label } : null,
         variant: state.variant,
@@ -421,11 +439,28 @@ export class IntakeAgent {
     if (outcome.ownerMessages?.length) return { source: 'script', reason: 'manager asked' };
     if (outcome.stuck) return { source: 'script', reason: 'stuck' };
     const expected = this.stepKey(state);
-    if (understanding.replyAsks !== expected) {
+    if (understanding.replyAsks !== expected && !this.#mayAskOutOfTurn(state, understanding.replyAsks)) {
+      state.askedQuestionId = state.step === 'questions' ? expected : null;
       return { source: 'script', reason: `asked ${understanding.replyAsks}, next is ${expected}` };
     }
     outcome.replies = [understanding.reply];
+    state.askedQuestionId = state.step === 'questions' ? understanding.replyAsks : null;
     return { source: 'ai', reason: '' };
+  }
+
+  /**
+   * A later question the AI may ask before its turn: an item photo or a
+   * yes/no question that follows from what the customer just said ("a dent?
+   * send me the dent"). Never a document — the order there is the
+   * playbook's: the finance check comes before anyone is asked for their ID.
+   */
+  #mayAskOutOfTurn(state: IntakeState, questionId: string): boolean {
+    if (state.step !== 'questions' || !state.categorySlug) return false;
+    const question = liveQuestions(this.#plan(state), this.#photoKinds(state))
+      .find((known) => known.id === questionId && !(known.id in state.answers));
+    if (!question) return false;
+    if (question.source === 'documents' || DOCUMENT_PHOTO_KINDS.has(question.photoKind ?? '')) return false;
+    return question.kind === 'photo' || question.kind === 'confirm';
   }
 
   /**
@@ -520,6 +555,16 @@ export class IntakeAgent {
         this.#record(state, outstanding.get('item-description')!, description, null);
         this.#ensureItem(customer, conversationId, state, description);
       }
+    }
+
+    // Photos they have said they cannot send now: carried to Lukas as
+    // outstanding, the same as asking twice and moving on. The current
+    // question is left to the caller, which says "bring it with you".
+    for (const kind of understood.declinedPhotoKinds) {
+      const question = [...outstanding.values()].find((known) => known.kind === 'photo' && (known.photoKind ?? 'item') === kind);
+      if (!question || question.id === current.id) continue;
+      this.#record(state, question, `[not sent] ${kind}`, false);
+      state.unusableAnswers = [...(state.unusableAnswers ?? []), question.id];
     }
 
     // Yes and no, wherever they land. "Not sure" only for the question being
@@ -818,7 +863,7 @@ export class IntakeAgent {
     incoming: Incoming,
     text: string,
   ): IntakeOutcome {
-    const question = this.#nextQuestion(state);
+    const question = this.#currentQuestion(state);
     if (!question) return this.#askForAmount(state);
     const understood = incoming.understanding ?? null;
 
@@ -865,11 +910,16 @@ export class IntakeAgent {
       // The AI read the message as something other than "I don't have it" —
       // a question, more about the item. That is not a refusal to send the
       // picture, and it must not use up one of the two asks.
-      if (text && understood && !understood.declinesRequestedPhoto && !haventGotIt(text)) {
+      const declinesThis = Boolean(understood?.declinedPhotoKinds.includes(question.photoKind ?? 'item'));
+      if (text && understood && !declinesThis) {
+        // More about the item, a question, or "I don't have" some *other*
+        // photo: not a refusal of this one, and not one of its two asks.
         this.#applyUnderstanding(customer, conversationId, state, understood, question);
+        if (question.id in state.answers) return { replies: this.#nextPrompt(customer, conversationId, state) };
         return { replies: [copy.photoExpected(question.ask)] };
       }
-      if (text && understood?.declinesRequestedPhoto) {
+      if (text && understood && declinesThis) {
+        this.#applyUnderstanding(customer, conversationId, state, understood, question);
         this.#record(state, question, text, false);
         state.unusableAnswers = [...(state.unusableAnswers ?? []), question.id];
         return { replies: [copy.bringItLater(question), ...this.#nextPrompt(customer, conversationId, state)] };
@@ -1030,6 +1080,21 @@ export class IntakeAgent {
       return { replies: [copy.photoReceived, ...this.#nextPrompt(customer, conversationId, state)] };
     }
 
+    // The AI says this is not the picture being asked for. Twice is enough:
+    // the third goes in as that picture, flagged for Lukas with what the AI
+    // thought it showed. A customer who keeps sending the same picture of
+    // the phone when the box was asked for must not be told "that's not the
+    // box" forever — the item is inspected in person either way.
+    if (current.kind === 'photo') {
+      const asks = (state.photoAsks ??= {});
+      asks[current.id] = (asks[current.id] ?? 0) + 1;
+      if (asks[current.id]! >= 3) {
+        this.#storePhoto(customer, conversationId, state, current, media);
+        this.#record(state, current, `[photo received — the AI read it as: ${reading.shows}]`, null);
+        return { replies: [copy.photoReceived, ...this.#nextPrompt(customer, conversationId, state)] };
+      }
+    }
+
     if (reading.kind === 'unrelated' || reading.kind === 'extra' || reading.kind === 'item' || reading.kind === 'document') {
       // Kept for Lukas, not counted as the photo being asked for. A document
       // sent before it was asked for is kept the same way: the agent still
@@ -1069,6 +1134,16 @@ export class IntakeAgent {
 
   #plan(state: IntakeState): QuestionPlan {
     return buildQuestionPlan(this.#rules, state.categorySlug!, state.variant);
+  }
+
+  /** The question this message answers: the one actually asked, if still open. */
+  #currentQuestion(state: IntakeState): Question | null {
+    if (state.askedQuestionId) {
+      const asked = liveQuestions(this.#plan(state), this.#photoKinds(state))
+        .find((question) => question.id === state.askedQuestionId && !(question.id in state.answers));
+      if (asked) return asked;
+    }
+    return this.#nextQuestion(state);
   }
 
   /** First question with no answer yet — so a playbook edit mid-chat still lands. */
@@ -1211,6 +1286,14 @@ function matchVariant(variants: { variant: string | null }[], text: string): str
 function isAskingForAPrice(text: string, question: Question): boolean {
   if (!ASKING_PRICE.test(text)) return false;
   return text.trim().endsWith('?') || question.kind !== 'text';
+}
+
+/** Changes whenever the application moves: a step, an answer, the item, the name. */
+function progressMark(state: IntakeState): string {
+  return JSON.stringify([
+    state.step, state.knownName ?? null, state.categorySlug, state.variant, state.itemId,
+    Object.keys(state.answers).length, state.answers['item-description']?.response ?? null,
+  ]);
 }
 
 /**

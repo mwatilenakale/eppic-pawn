@@ -28,6 +28,7 @@ import {
   type EstimateResponse,
 } from './prompt.ts';
 import { OpenAiValuator } from './openai.ts';
+import type { Budget } from '../ai/budget.ts';
 
 const MODEL = process.env['ANTHROPIC_MODEL'] ?? 'claude-opus-5';
 
@@ -44,6 +45,8 @@ export interface ClaudeValuatorOptions {
   onError?: (error: unknown) => void;
   /** Recent owner corrections, given to the model as local evidence. */
   memory?: PriceMemory | null;
+  /** The playbook's AI budget (section 9). Every AI call counts against it. */
+  budget?: Budget | null;
 }
 
 export class ClaudeValuator implements Valuator {
@@ -54,6 +57,7 @@ export class ClaudeValuator implements Valuator {
     maxTokens: number;
     onError: (error: unknown) => void;
     memory: PriceMemory | null;
+    budget: Budget | null;
   };
 
   constructor(client: MessagesClient, rules: Rules, options: ClaudeValuatorOptions = {}) {
@@ -64,11 +68,23 @@ export class ClaudeValuator implements Valuator {
       maxTokens: options.maxTokens ?? 2048,
       onError: options.onError ?? ((error) => console.error('[valuator]', error)),
       memory: options.memory ?? null,
+      budget: options.budget ?? null,
     };
   }
 
   async estimate(input: EstimateInput): Promise<MarketEstimate[]> {
     if (!input.description.trim()) return [];
+
+    // The same gate as the OpenAI valuator: refused means no suggestion, and
+    // the owner is asked for the amount, as with no key at all.
+    const budget = this.#options.budget;
+    if (budget) {
+      const verdict = budget.check('valuation');
+      if (!verdict.allowed) {
+        budget.recordRefusal('valuation', this.#options.model, verdict.reason);
+        return [];
+      }
+    }
 
     try {
       const response = await this.#client.messages.create({
@@ -77,6 +93,13 @@ export class ClaudeValuator implements Valuator {
         system: systemPrompt(this.#rules),
         output_config: { format: { type: 'json_schema', schema: ESTIMATE_SCHEMA } },
         messages: [{ role: 'user', content: userPrompt(this.#rules, input, this.#options.memory) }],
+      });
+
+      const usage = (response as { usage?: { input_tokens?: number; output_tokens?: number } }).usage;
+      budget?.record('valuation', {
+        model: this.#options.model,
+        promptTokens: usage?.input_tokens ?? 0,
+        completionTokens: usage?.output_tokens ?? 0,
       });
 
       const text = response.content.find((block) => block.type === 'text')?.text;
@@ -110,17 +133,17 @@ export interface ValuatorKeys {
  * the same schema and the same sanity checks, and the playbook's arithmetic
  * runs in code either way — so switching cannot change what the shop lends.
  */
-export function createValuator(keys: ValuatorKeys, rules: Rules, memory?: PriceMemory): Valuator | null {
+export function createValuator(keys: ValuatorKeys, rules: Rules, memory?: PriceMemory, budget?: Budget | null): Valuator | null {
   const wanted = (keys.provider ?? '').trim().toLowerCase();
 
   if (wanted === 'openai' || (!wanted && keys.openai)) {
     if (!keys.openai) throw new Error('VALUATOR_PROVIDER is openai but OPENAI_API_KEY is not set');
-    return new OpenAiValuator(keys.openai, rules, { memory });
+    return new OpenAiValuator(keys.openai, rules, { memory, budget });
   }
 
   if (wanted === 'anthropic' || (!wanted && keys.anthropic)) {
     if (!keys.anthropic) throw new Error('VALUATOR_PROVIDER is anthropic but ANTHROPIC_API_KEY is not set');
-    return new ClaudeValuator(new Anthropic({ apiKey: keys.anthropic }) as unknown as MessagesClient, rules, { memory });
+    return new ClaudeValuator(new Anthropic({ apiKey: keys.anthropic }) as unknown as MessagesClient, rules, { memory, budget });
   }
 
   return null;

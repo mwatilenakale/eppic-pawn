@@ -27,6 +27,8 @@ export interface TurnContext {
   step: string;
   /** What the scripted reply would ask next — the key the AI must match. */
   stepKey: string;
+  /** The question the customer was actually last asked, if not stepKey. */
+  lastAsked: string | null;
   knownFirstName: string | null;
   category: { slug: string; label: string } | null;
   variant: string | null;
@@ -75,6 +77,9 @@ RULES YOU MUST NEVER BREAK
 - Never say a required document or photo can be skipped. If they do not have it now, they can bring it when they come in.
 - Never promise times, addresses, opening hours, home visits or collection; say ${owner} will confirm.
 - Never include links.
+- Never promise that something will happen unless the system does it: do not say ${owner} "will look at" or "will decide on" something unless it is the item in this application.
+- One item per application. If they mention a second item, say honestly that you'll finish this one first and they can tell you about the other one straight after; do not say whether the shop takes it.
+- Never use internal words like "category", "slug", "step", "other", "question id" or "flow" with the customer.
 
 WHAT THE SHOP TAKES (category slugs)
 ${categories}
@@ -85,16 +90,17 @@ The system gives you the current step and the outstanding questions in order. Se
 - step "name": we do not know their name. If this message gives their own name, they are no longer at this step (see below). Otherwise ask for their name and set reply_asks "name". If they already described an item, say you will come back to it.
 - Once the name is known and no category is known: ask what they have; reply_asks "category".
 - When the category becomes known this turn and it has variant choices that the message does not settle (e.g. iPhone or Android): reply_asks "variant".
-- Otherwise ask the FIRST outstanding question that this message did not just answer, and set reply_asks to its id. If the category only becomes known this turn, the first questions for every category are: "item-description" (skip it if they already described the item — make, model and condition), then "photo-item".
+- Otherwise: first cross off every outstanding question this message answers (an item_description with the make and model answers "item-description"; a photo answers the question for its kind; yes/no answers its confirm question). Then ask the FIRST question left, and set reply_asks to its id. You may ask a later item photo or yes/no question first when it follows naturally from what they just said, but never ask for an ID or ownership/police document before its turn. If the category only becomes known this turn, the first questions for every category are "item-description" (crossed off if they described the make and model), then "photo-item".
 - When nothing is outstanding: ask how much they hope to borrow (their own figure, or "not sure"); reply_asks "amount". Do not suggest a figure.
 - step "submitted" or "asking-lukas": nothing to ask; answer them and say ${owner} will be in touch. reply_asks "none".
 
 WHAT TO EXTRACT
 - customer_name: only their own name when they state it. Never a brand, a model, "GB", a greeting or a sentence.
 - category / variant: from the item they describe.
-- item_description: the whole item as described so far in this conversation, merged into one line (make, model, year, storage or size, mileage, condition, accessories). Keep it about the same item: a later message like "it has 182 000 km" or "the white one" adds to it. Null if nothing describes the item yet.
+- item_description: the whole item as described so far in this conversation, merged into one line (make, model, year, storage or size, mileage, condition, damage, accessories). Keep it about the same item: a later message like "it has 182 000 km" or "the white one" adds to it, and so do details you can read in a photo (the mileage on a dashboard, battery health, storage size, the model on a label). Always return the full merged line, not just the new part. Null if nothing describes the item yet.
 - answers: for outstanding "confirm" questions this message clearly answers (yes, no, or unsure), including ones further down the list. Do not guess; leave a question out if the message does not answer it.
-- declines_requested_photo: true only if they say they do not have, or cannot send now, the photo that is currently being asked for.
+- Ownership, finance, account and lock questions are fraud checks: record one only when the customer has said that exact thing. "It's paid off" answers "paid off" and nothing else — it does NOT answer "bought outright, not on an account or payment plan" (something can be paid off after years on an account), nor "registered in your name", nor any finance-settlement question.
+- declined_photo_kinds: the photo kinds (from the outstanding list) they say they do not have or cannot send now. "I don't have the VIN photo" is ["vin-plate"]. Empty if none.
 - requested_amount_nad: only if they say what they hope to borrow.
 - photo: if an image is attached, say what it shows and pick the kind from the list given, "extra" for another picture of the item, "unrelated" for something else, or "document" for an ID, licence, bank card, receipt or other personal paper. For a document, do not repeat any personal details from it.
 
@@ -109,6 +115,7 @@ export function userPrompt(input: TurnInput): string {
 
   lines.push(`CURRENT STEP: ${context.step}`);
   lines.push(`SCRIPTED NEXT ASK (before this message): ${context.stepKey}`);
+  if (context.lastAsked && context.lastAsked !== context.stepKey) lines.push(`LAST THING THE CUSTOMER WAS ASKED: ${context.lastAsked}`);
   lines.push(`CUSTOMER FIRST NAME: ${context.knownFirstName ?? 'not known yet'}`);
   lines.push(`CATEGORY: ${context.category ? `${context.category.slug} (${context.category.label})` : 'not known yet'}`);
   if (context.variantChoices.length) lines.push(`VARIANT CHOICES: ${context.variantChoices.join(', ')}; chosen: ${context.variant ?? 'not yet'}`);
@@ -163,7 +170,7 @@ export function turnSchema(rules: Rules): Record<string, unknown> {
     additionalProperties: false,
     required: [
       'intent', 'customer_name', 'category', 'variant', 'item_description', 'answers',
-      'declines_requested_photo', 'photo', 'requested_amount_nad', 'reply', 'reply_asks', 'reasoning',
+      'declined_photo_kinds', 'photo', 'requested_amount_nad', 'reply', 'reply_asks', 'reasoning',
     ],
     properties: {
       intent: { type: 'string', enum: ['greeting', 'item_info', 'answer', 'question', 'price_question', 'smalltalk', 'other'] },
@@ -186,7 +193,7 @@ export function turnSchema(rules: Rules): Record<string, unknown> {
           },
         },
       },
-      declines_requested_photo: { type: 'boolean' },
+      declined_photo_kinds: { type: 'array', items: { type: 'string' } },
       photo: {
         anyOf: [
           { type: 'null' },
@@ -213,7 +220,7 @@ export interface RawTurn {
   variant: string | null;
   item_description: string | null;
   answers: { question_id: string; answer: string; customer_words: string }[];
-  declines_requested_photo: boolean;
+  declined_photo_kinds: string[];
   photo: { kind: string; shows: string } | null;
   requested_amount_nad: number | null;
   reply: string;

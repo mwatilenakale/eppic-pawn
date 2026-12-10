@@ -235,7 +235,7 @@ export class ConversationBrain {
           description: understanding.itemDescription,
           answers: understanding.answers.map((answer) => `${answer.questionId}=${answer.answer}`),
           photo: understanding.photo,
-          declinesPhoto: understanding.declinesRequestedPhoto,
+          declinedPhotos: understanding.declinedPhotoKinds,
           asks: understanding.replyAsks,
           replyRejected: understanding.replyRejected ?? null,
         }
@@ -292,7 +292,7 @@ export class ConversationBrain {
       variant,
       itemDescription: raw.item_description?.trim() ? raw.item_description.trim().slice(0, 500) : null,
       answers,
-      declinesRequestedPhoto: Boolean(raw.declines_requested_photo),
+      declinedPhotoKinds: Array.isArray(raw.declined_photo_kinds) ? raw.declined_photo_kinds.map((kind) => String(kind).toLowerCase().trim()).slice(0, 10) : [],
       photo: raw.photo ? { kind: String(raw.photo.kind).toLowerCase().trim(), shows: String(raw.photo.shows ?? '').slice(0, 300) } : null,
       requestedAmountNad: amount,
       reply: guard.ok ? reply : null,

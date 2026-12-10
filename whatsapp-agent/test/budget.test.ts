@@ -127,7 +127,9 @@ describe('the ceilings hold', () => {
     let allowed = 0;
     let refused = 0;
     for (let i = 0; i < limit * 3; i += 1) {
-      clock = new Date(`2026-12-05T10:${String(Math.floor(i / 10)).padStart(2, '0')}:00.000Z`);
+      // One call a second, so the whole run stays inside one hour whatever
+      // the ceiling is set to.
+      clock = new Date(Date.parse('2026-12-05T10:00:00.000Z') + i * 1000);
       const verdict = gate.check('valuation');
       if (verdict.allowed) {
         allowed += 1;

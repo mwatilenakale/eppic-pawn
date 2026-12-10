@@ -47,6 +47,8 @@ async function main(): Promise<void> {
     mediaKey: randomBytes(32),
   });
   const transport = new MemoryTransport();
+  // One budget for every AI call, as on the live server.
+  const budget = new Budget(store, rules);
   const contracts = new ContractService(store, rules, { baseUrl: 'http://localhost:8080' });
   const directory = new CustomerDirectory(store);
   const router = new AgentRouter({
@@ -64,10 +66,12 @@ async function main(): Promise<void> {
           provider: process.env['VALUATOR_PROVIDER'] ?? null,
         },
         rules,
+        undefined,
+        budget,
       ) ?? undefined,
     // The conversation AI, when OPENAI_API_KEY is set — the same engine the
     // live agent uses, so the simulator shows what customers actually get.
-    brain: createBrain({ apiKey: process.env['OPENAI_API_KEY'] ?? null, rules, store, budget: new Budget(store, rules), ownerName: 'Lukas' }),
+    brain: createBrain({ apiKey: process.env['OPENAI_API_KEY'] ?? null, rules, store, budget, ownerName: 'Lukas' }),
   });
 
   console.log('Eppic Pawn Shop — WhatsApp agent simulator');

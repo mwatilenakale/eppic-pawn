@@ -52,7 +52,7 @@ class FakeOpenAi {
     if (next instanceof Error) return new Response(next.message, { status: 500 });
     const turn: RawTurn = {
       intent: 'item_info', customer_name: null, category: null, variant: null, item_description: null, answers: [],
-      declines_requested_photo: false, photo: null, requested_amount_nad: null, reply: '', reply_asks: '', reasoning: 'test',
+      declined_photo_kinds: [], photo: null, requested_amount_nad: null, reply: '', reply_asks: '', reasoning: 'test',
       ...next,
     };
     return new Response(JSON.stringify({
@@ -183,6 +183,22 @@ describe('the conversation is understood, not pattern-matched', () => {
   });
 });
 
+describe('a conversation that is moving is not "stuck"', () => {
+  test('asking about price, then sending a different photo, does not hand the customer to the manager', async () => {
+    await hiluxOpening();
+    openai.turns.push({ intent: 'price_question', reply: 'The manager sets every amount. Could you send a photo of the bakkie?', reply_asks: 'photo-item' });
+    await say('how much can I get?');
+    openai.turns.push({ intent: 'answer', category: 'cars', photo: { kind: 'odometer', shows: 'odometer 182,431 km' },
+      reply: 'Got the odometer, thanks. Now a photo of the whole bakkie please.', reply_asks: 'photo-item' });
+    await photo();
+    openai.turns.push({ intent: 'question', reply: 'Just the bakkie from the outside is perfect. Send it whenever you can.', reply_asks: 'photo-item' });
+    await say('from the front or the side?');
+
+    assert.equal(transport.to(OWNER).length, 0, 'nobody was asked to take over');
+    assert.equal(lastToCustomer(), 'Just the bakkie from the outside is perfect. Send it whenever you can.');
+  });
+});
+
 describe('photographs are looked at', () => {
   test('a photo is filed as what it shows, even when something else was asked for', async () => {
     await hiluxOpening();
@@ -203,6 +219,17 @@ describe('photographs are looked at', () => {
     // The transcript remembers what the photo showed, for the next turn.
     const messages = store.messages(state().itemId ? store.activeConversation(store.customerByPhone(CUSTOMER)!.id)!.id : '');
     assert.ok(messages.some((m) => m.body.startsWith('[photo] Dashboard showing 182,431 km')));
+  });
+
+  test('the wrong picture is not refused forever: the third goes in, flagged', async () => {
+    await hiluxOpening();
+    for (let i = 0; i < 3; i += 1) {
+      openai.turns.push({ intent: 'other', photo: { kind: 'unrelated', shows: 'a dog' }, reply: 'Cute dog! Could you send a photo of the bakkie?', reply_asks: 'photo-item' });
+      await photo();
+    }
+    const answer = state().answers['photo-item']!;
+    assert.equal(answer.confirmed, null, 'flagged, not confirmed');
+    assert.match(answer.response, /the AI read it as: a dog/);
   });
 
   test('a photo caption is heard', () => {
@@ -275,12 +302,36 @@ describe('the rules hold whatever the AI writes', () => {
     assert.doesNotMatch(lastToCustomer(), /Lukas/);
   });
 
-  test('a reply asking for the wrong next thing is replaced by the script', async () => {
+  test('a reply asking for a document before its turn is replaced by the script', async () => {
     await hiluxOpening();
-    openai.turns.push({ intent: 'answer', reply: 'What is the VIN?', reply_asks: 'photo-vin-plate' });
+    openai.turns.push({ intent: 'answer', reply: 'Please send me a photo of your ID.', reply_asks: 'document-id' });
     await say('ok');
-    assert.equal(turns().at(-1)!['fallback_reason'], 'asked photo-vin-plate, next is photo-item');
+    assert.equal(turns().at(-1)!['fallback_reason'], 'asked document-id, next is photo-item');
     assert.match(lastToCustomer(), /photo of the item/i);
+  });
+
+  test('a later item question may be asked first, and the answer lands on it', async () => {
+    await hiluxOpening();
+    openai.turns.push({ intent: 'question', reply: 'Is the bakkie fully paid off, with nothing owed to a bank?', reply_asks: 'cars-1.1' });
+    await say('what do you need to know about it?');
+    assert.equal(lastToCustomer(), 'Is the bakkie fully paid off, with nothing owed to a bank?');
+
+    // The AI is unavailable for the answer: the script must still file "yes"
+    // against the question that was asked, not the first one on its list.
+    openai.turns.push(new Error('down'));
+    await say('yes');
+    assert.equal(state().answers['cars-1.1']?.confirmed, true);
+    assert.ok(!state().answers['photo-item'], 'the photo is not marked as sent');
+  });
+
+  test('"I don\'t have the VIN photo" is recorded against the VIN plate, not what was asked', async () => {
+    await hiluxOpening();
+    openai.turns.push({ intent: 'answer', declined_photo_kinds: ['vin-plate'],
+      reply: "No problem, bring the car and we'll check the VIN then. Could you send a photo of the bakkie itself?", reply_asks: 'photo-item' });
+    await say("I don't have the vin photo now");
+    assert.equal(state().answers['photo-vin-plate']?.confirmed, false);
+    assert.ok(state().unusableAnswers?.includes('photo-vin-plate'), 'carried to the manager as outstanding');
+    assert.ok(!state().answers['photo-item'], 'the vehicle photo is still asked for');
   });
 
   test('an application is submitted only by the state machine, in its own words', async () => {
@@ -349,5 +400,38 @@ describe('the guard', () => {
     assert.equal(redactForAi('2016 Hilux, 182 000 km, 256GB'), '2016 Hilux, 182 000 km, 256GB');
     assert.equal(redactForAi('IMEI 356938035643809'), 'IMEI [number removed]');
     assert.equal(redactForAi('+264 81 123 4567'), '[number removed]');
+  });
+});
+
+describe('every AI call counts against the one budget (playbook section 9)', () => {
+  const estimates = JSON.stringify({ estimates: [{ source: 'Marketplace', amount_nad: 9000, condition: 'used' }], confidence: 'high', note: '' });
+  const openAiValuation: typeof globalThis.fetch = async () =>
+    new Response(JSON.stringify({ choices: [{ message: { content: estimates } }], usage: { prompt_tokens: 800, completion_tokens: 200 } }), { status: 200 });
+
+  test('an OpenAI valuation is recorded', async () => {
+    const { OpenAiValuator } = await import('../src/valuator/openai.ts');
+    const valuator = new OpenAiValuator('sk-test', rules, { budget: new Budget(store, rules), fetch: openAiValuation });
+    assert.equal((await valuator.estimate({ description: 'iPhone 13 Pro 256GB', categorySlug: 'phones', variant: 'iphone' })).length, 1);
+    const row = store.db.prepare("SELECT COUNT(*) AS n FROM ai_spend WHERE purpose = 'valuation' AND allowed = 1").get()!;
+    assert.equal(row['n'], 1);
+  });
+
+  test('an Anthropic valuation is recorded, and stopped at the ceiling', async () => {
+    const { ClaudeValuator } = await import('../src/valuator/index.ts');
+    let calls = 0;
+    const client = { messages: { create: async () => { calls += 1; return { content: [{ type: 'text', text: estimates }], usage: { input_tokens: 800, output_tokens: 200 } }; } } };
+    const valuator = new ClaudeValuator(client, rules, { budget: new Budget(store, rules) });
+    await valuator.estimate({ description: 'PS5 825GB', categorySlug: 'consoles', variant: null });
+    assert.equal(store.db.prepare("SELECT COUNT(*) AS n FROM ai_spend WHERE purpose = 'valuation' AND allowed = 1").get()!['n'], 1);
+
+    const insert = store.db.prepare("INSERT INTO ai_spend (id, at, purpose, model, cost_micro_usd) VALUES (?, ?, 'conversation', 'gpt-5-mini', 0)");
+    for (let i = 0; i < rules.playbook.aiBudget.callsPerHour; i += 1) insert.run(`busy-${i}`, new Date().toISOString());
+    assert.deepEqual(await valuator.estimate({ description: 'PS5 825GB', categorySlug: 'consoles', variant: null }), []);
+    assert.equal(calls, 1, 'conversation calls and valuations share one ceiling');
+  });
+
+  test('the hourly ceiling is the one Lukas set', () => {
+    assert.equal(rules.playbook.aiBudget.callsPerHour, 300);
+    assert.equal(rules.playbook.aiBudget.dailyMicroUsd, 2_000_000);
   });
 });
