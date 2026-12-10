@@ -202,7 +202,7 @@ At any step:
 | Sends a photo instead of answering | read what is printed in it; ask only what is still missing | continue |
 | Sends a voice note | transcribe it and treat it as text | continue |
 | Sends several items at once | *"Let's do one at a time — which one first?"* | step C |
-| Haggles over the figure | *"I'll pass that to our team."* Our team decides; the agent never agrees a number | step E |
+| Haggles over the figure | *"That's for a member of our team to decide, not me — I've passed it across and you'll hear back here."* The agent never agrees a number and never argues | the owner answers (section 6) |
 | Asks for a person | a person takes over the conversation | — |
 | Comes back after days | *"Welcome back — still about your iPhone, or something new?"* | where they left off, or step B |
 | Rude, spam, or clearly not a customer | one polite line, then stop replying | — |
@@ -215,7 +215,7 @@ The system suggests. Our team decides.
 |---|---|---|---|
 | An item we don't usually take | Our team | ACCEPT / REFUSE | the customer is told we are still checking; nothing proceeds |
 | The preliminary figure | Our team | *APPROVE ref* · *APPROVE ref amount* · *DECLINE ref reason* | the customer waits; the agent never sends a figure itself |
-| A counter-offer | Our team | approve / decline | as above |
+| A counter-offer | **The owner**, himself — confirmed 10 December 2026 | answers the customer with *SAY*, or takes the thread | the customer has been told a person will reply; the agent says nothing more on price |
 | The final amount | Our team, at the shop, after inspection | process 02 | — |
 
 ## 7. Ways it ends
@@ -263,6 +263,7 @@ All counted from stored conversations.
 | Step G — where and when | **no address or opening hours anywhere in the system** | the real address, hours and a map link |
 | Reminder before the visit | none | one reminder inside 24 hours |
 | Measures | conversations are stored | counts per step, visible to the owner |
+| An agreed counter-offer | can only be typed as a message, which changes no figure; *APPROVE* works only while pending | the owner can record the agreed figure, so the shop sees it when the customer arrives |
 
 ## 11. Open decisions
 
@@ -278,6 +279,7 @@ All counted from stored conversations.
    checked it?**~~ — **answered 10 December 2026: no.** *"The agent can send
    us the figure, then I can either approve it or not, or edit it, and then it
    can be sent to the person."* Steps D to F stand as written. D4 is closed.
-3. **Counter-offers** — does our team want to see every haggle, or should the
-   agent simply say the final amount is set at the shop?
+3. ~~**Counter-offers**~~ — **answered 10 December 2026:** *"Haggling should
+   come back to me."* Already built: the agent recognises a haggle and hands
+   the conversation to the owner. One gap remains — see section 10.
 4. **The reminder** — the evening before, or the morning of the visit?

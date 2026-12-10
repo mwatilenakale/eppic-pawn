@@ -132,6 +132,18 @@ The value check runs, the figure comes to Lukas with the item, and he replies:
 Only then does the customer see a number, labelled preliminary until the item
 has been inspected.
 
+**Haggling comes back to Lukas.** 10 December 2026: *"Haggling should come
+back to me."* When a customer pushes back on a figure, the agent never agrees
+a number and never argues. It tells them a member of our team will answer, and
+passes Lukas the conversation. He answers it himself, with *SAY* or by taking
+the thread.
+
+**[gap]** An agreed new figure has nowhere to be recorded today. *APPROVE*
+only works while a figure is still pending, and a number typed in a *SAY*
+message is deliberately just words — so a customer who agreed N$2,800 on
+WhatsApp arrives at the shop with N$2,500 still on file. The agreed figure
+must be recorded as the figure, by Lukas only, before this is relied on.
+
 Two things about remembering a price, which are about *matching*, not quoting:
 
 - A customer's stated name is recorded against their phone number and they are
