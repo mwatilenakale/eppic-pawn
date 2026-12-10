@@ -55,7 +55,11 @@ export class NightlyRefresh {
   readonly #evidence: Evidence;
   #running: Promise<RefreshReport | null> | null = null;
 
-  constructor(store: Store, service: ValuationService, budget: Budget | null, now: () => Date = () => new Date()) {
+  readonly #benchmarkKeys: () => string[];
+
+  /** `benchmarkKeys`: products the accuracy test still needs prices for (Benchmark.productsNeedingPrices). */
+  constructor(store: Store, service: ValuationService, budget: Budget | null, now: () => Date = () => new Date(), benchmarkKeys: () => string[] = () => []) {
+    this.#benchmarkKeys = benchmarkKeys;
     this.#store = store;
     this.#service = service;
     this.#budget = budget;
@@ -67,11 +71,15 @@ export class NightlyRefresh {
   candidates(): RefreshCandidate[] {
     const now = this.#now();
     const since = new Date(now.getTime() - REFRESH.demandDays * DAY_MS).toISOString();
-    const rows = this.#store.db.prepare(
+    // Products the accuracy test needs prices for count as asked about: a
+    // category cannot be tested, or cleared, on items nobody has priced.
+    const benchmark = new Set(this.#benchmarkKeys());
+    const rows = (this.#store.db.prepare(
       `SELECT p.key, p.category_slug, p.label, p.checks,
               (SELECT COUNT(DISTINCT client_hash) FROM value_checks v WHERE v.product_key = p.key AND v.at >= ?) AS visitors
-       FROM products p WHERE p.checks >= ?`,
-    ).all(since, REFRESH.minChecks) as { key: string; category_slug: string; label: string; checks: number; visitors: number }[];
+       FROM products p`,
+    ).all(since) as { key: string; category_slug: string; label: string; checks: number; visitors: number }[])
+      .filter((row) => row.checks >= REFRESH.minChecks || benchmark.has(row.key));
 
     const out: RefreshCandidate[] = [];
     for (const row of rows) {
@@ -99,7 +107,7 @@ export class NightlyRefresh {
       // Visitors count three times: they are the public demand this exists
       // for. Every ask (WhatsApp, website, staff) counts once, capped so one
       // old favourite cannot hold the top place forever.
-      out.push({ product, demand: row.visitors * 3 + Math.min(row.checks, 20), freshPrices: fresh.length, daysLeft });
+      out.push({ product, demand: row.visitors * 3 + Math.min(row.checks, 20) + (benchmark.has(row.key) ? REFRESH.benchmarkDemand : 0), freshPrices: fresh.length, daysLeft });
     }
     return out.sort((a, b) => b.demand - a.demand || a.daysLeft - b.daysLeft || a.product.key.localeCompare(b.product.key));
   }

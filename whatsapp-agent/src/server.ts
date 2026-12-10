@@ -16,6 +16,7 @@ import { parseWebhookPayload, samePhone, verifySignature, verifySubscription } f
 import { createValuator } from './valuator/index.ts';
 import { EvidenceValuator } from './valuator/evidence-valuator.ts';
 import { NightlyRefresh } from './valuator/nightly-refresh.ts';
+import { Benchmark } from './valuator/benchmark.ts';
 import { MarketResearcher } from './valuator/research.ts';
 import { pricesRequest } from './web/prices.ts';
 import { valueCheckerRequest } from './web/value-checker.ts';
@@ -146,7 +147,8 @@ export function buildServer(
   const valuationService = valuator instanceof EvidenceValuator ? valuator.service : null;
   // The overnight refresh (valuator/nightly-refresh.ts), only for the engine this
   // server built itself: a test that passes its own valuator gets no timer.
-  const refresh = valuationService ? new NightlyRefresh(store, valuationService, budget) : null;
+  const benchmark = new Benchmark(store, rules);
+  const refresh = valuationService ? new NightlyRefresh(store, valuationService, budget, undefined, () => benchmark.productsNeedingPrices()) : null;
   const stopRefresh = refresh && overrides.valuator === undefined ? refresh.start() : () => {};
   const inFlight = new Set<Promise<void>>();
   const mailer = overrides.verificationMailer ?? verificationMailer(config);

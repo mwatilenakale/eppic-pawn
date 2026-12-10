@@ -14,7 +14,7 @@ import { Store } from '../src/store/index.ts';
 import { MIGRATIONS } from '../src/store/schema.ts';
 
 /** The schema version production runs today. */
-const LIVE = 24;
+const LIVE = 26;
 
 /** A database as production has it: one migration behind, with real rows. */
 function productionLikeDatabase(): { path: string; customerId: string; conversationId: string } {
@@ -27,15 +27,11 @@ function productionLikeDatabase(): { path: string; customerId: string; conversat
   store.recordInbound({ conversationId: conversation.id, body: 'Samsung Galaxy S24, 256GB' });
   store.close();
 
-  // Back to the shape the live database has today: version 24, before the
-  // market evidence and the sale prices (25) and the market intelligence database (26).
+  // Back to the shape the live database has today: version 26 (deployed
+  // 10 December 2026), before the accuracy benchmark (27).
   const db = new DatabaseSync(path);
-  db.exec('DROP TABLE public_range_categories');
-  db.exec('DROP TABLE value_checks');
-  db.exec('DROP TABLE products');
-  db.exec('DROP TABLE market_evidence');
-  db.exec('ALTER TABLE sale_authorizations DROP COLUMN sold_at');
-  db.exec('ALTER TABLE sale_authorizations DROP COLUMN sold_price_cents');
+  db.exec('DROP TABLE benchmark_runs');
+  db.exec('DROP TABLE benchmark_cases');
   db.exec(`PRAGMA user_version = ${LIVE}`);
   db.close();
   return { path, customerId: customer.id, conversationId: conversation.id };
@@ -57,6 +53,8 @@ test('upgrading keeps every customer, conversation and message', () => {
   store.db.prepare('SELECT COUNT(*) FROM products').get();
   store.db.prepare('SELECT COUNT(*) FROM value_checks').get();
   store.db.prepare('SELECT sold_price_cents FROM sale_authorizations').all();
+  store.db.prepare('SELECT COUNT(*) FROM benchmark_cases').get();
+  store.db.prepare('SELECT COUNT(*) FROM benchmark_runs').get();
   store.close();
 });
 

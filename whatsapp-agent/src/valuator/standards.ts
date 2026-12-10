@@ -130,6 +130,30 @@ export const REFRESH = {
   demandDays: 30,
   emptyRetryDays: 7,
   maxProductsPerNight: 25,
+  /** A product the accuracy test needs prices for ranks as if five people had asked. */
+  benchmarkDemand: 5,
+};
+
+/**
+ * The accuracy benchmark — roadmap section 8, approved in full by Lukas on
+ * 10 December 2026. A category may show figures to the public only after
+ * its latest run passes all three thresholds on at least its sample size.
+ *
+ * - median error: the median of |engine fair market value − real price| / real price;
+ * - overvaluation: the share where the engine was more than 20% above the
+ *   real price — the error that loses money;
+ * - coverage: the share of real cases where the gate let a figure through.
+ *
+ * Errors are measured on the cases the gate let through, because those are
+ * the figures a visitor would have seen.
+ */
+export const BENCHMARK = {
+  sample: { phones: 20, laptops: 10, tvs: 10, consoles: 10, cars: 10 } as Record<string, number>,
+  maxMedianErrorPct: { phones: 12, consoles: 12, laptops: 15, tvs: 15, cars: 15 } as Record<string, number>,
+  overvaluedAbovePct: 20,
+  maxOvervaluationRatePct: 5,
+  minCoveragePct: 50,
+  withinPct: 15,
 };
 
 /** A research lock older than this is from a request that died; it may be taken over. */

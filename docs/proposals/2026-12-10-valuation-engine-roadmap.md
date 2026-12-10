@@ -505,3 +505,65 @@ Note for Lukas: the root `CLAUDE.md` still says "The website does show the
 customer an estimate (Lukas's decision, August 2026)". That is now true only
 for cleared categories. Agents may not edit that file, so the wording is
 yours to update if you want it to match.
+
+## Phase 3, step 3: the accuracy benchmark (delivered 10 December 2026)
+
+Section 8 is now built, as approved (`valuator/benchmark.ts`, migration 27).
+On the Prices page you'll find a new **Accuracy test** card. It is for the
+owner only and costs nothing to run, because it does no searching.
+
+**What the engine is tested against.** It uses every real price the shop
+has, one per item:
+
+- **Our own sales**: the sold price you record for a forfeited item.
+- **Your loan decisions**: approved loans, plus the loans imported from the
+  Ledger. Each is turned back into the value you put on the item, using the
+  playbook formula in reverse (loan × 2 ÷ 0.75). An approval where you took
+  the suggested figure unchanged is **left out and counted**, because it
+  would only test the engine against its own figure.
+- **Past sales you enter**: one at a time, or pasted as a list straight from
+  a spreadsheet, with the columns category, item, condition, price and date
+  sold. Every line is checked before anything is saved. An entry made in
+  error is withdrawn rather than deleted, so earlier runs can still be
+  explained.
+
+**How it stays blind and fair:**
+
+- While the engine values an item, it cannot see any price that came from
+  that same item: its own sale, its own approval, or the very listing.
+- A real price older than twice its category's freshness window (120 days
+  for consoles) is reported as too old. It is not compared with today's
+  market.
+
+**How a category is scored.** The thresholds are the ones you approved
+(`standards.ts`, `BENCHMARK`):
+
+| Measure | Required to pass |
+|---|---|
+| Real prices in the comparison window | at least 20 phones, or 10 for each other category |
+| Median error, on the figures the gate let through | phones and consoles 12% or less; laptops, TVs and cars 15% or less |
+| Overvalued by more than 20% | no more than 5% of cases |
+| Coverage (the share where the gate let a figure through) | at least 50% |
+
+Each category gets one of three results: **passed**, **not yet** (with the
+reasons), or **too few prices**. Every run is kept in `benchmark_runs` and
+recorded in the audit log.
+
+**Clearing now requires a pass.** The "Show ranges" button appears only
+for a category whose latest run passed, and the server refuses to clear any
+other category, even from a hand-made request. Withdrawing a category is
+still immediate.
+
+**The overnight refresh fills the gaps.** Products the test still needs
+prices for join tonight's search list, ranked as if five visitors had asked
+for them. They stay within the same US$2-a-day, spare-money-only rules.
+There is one limit: a product whose short name drops a detail (for example
+"Xbox Series S 512GB" becomes "Xbox Series S") is not searched
+automatically, because the search could not tell the two apart. A run
+still values it from prices you or the shop already hold.
+
+**What happens next is up to you.** No category can pass until it has
+enough real prices. The quickest route is the paste box: your past forfeit
+sales, as item, condition, the price it sold for and the date, for 20
+phones and 10 of each other category. After that, run the test. Each
+category that passes can then be cleared on the same page.

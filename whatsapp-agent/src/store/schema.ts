@@ -1084,6 +1084,40 @@ export const MIGRATIONS: string[] = [
     note          TEXT NOT NULL DEFAULT ''
   );
   `,
+
+  // 27 — the accuracy benchmark (valuation roadmap phase 3, section 8).
+  //
+  // Real prices the engine is tested against: past sales Lukas enters (the
+  // forfeit sales the roadmap asked him for), and listings later sold. Own
+  // sales and loans already in the book are read from their own tables at
+  // run time, not copied here. Each run's results are kept, so a category's
+  // clearance can always be traced to the run that justified it.
+  `
+  CREATE TABLE benchmark_cases (
+    id            TEXT PRIMARY KEY,
+    category_slug TEXT NOT NULL,
+    description   TEXT NOT NULL,
+    -- Condition, battery, mileage: what a customer would have said.
+    details       TEXT NOT NULL DEFAULT '',
+    product_key   TEXT NOT NULL,
+    real_cents    INTEGER NOT NULL CHECK (real_cents > 0),
+    kind          TEXT NOT NULL CHECK (kind IN ('past-sale', 'sold-listing')),
+    happened_on   TEXT NOT NULL,
+    source        TEXT NOT NULL DEFAULT '',
+    added_by      TEXT NOT NULL REFERENCES users(id),
+    created_at    TEXT NOT NULL,
+    withdrawn_at  TEXT
+  );
+  CREATE INDEX benchmark_cases_category ON benchmark_cases(category_slug, happened_on);
+
+  CREATE TABLE benchmark_runs (
+    id       TEXT PRIMARY KEY,
+    at       TEXT NOT NULL,
+    actor    TEXT NOT NULL,
+    results  TEXT NOT NULL
+  );
+  CREATE INDEX benchmark_runs_at ON benchmark_runs(at);
+  `,
 ];
 
 

@@ -23,6 +23,7 @@ import { page } from './pages.ts';
 import { Evidence, itemKey, type NewEvidence } from '../valuator/evidence.ts';
 import { TIER } from '../valuator/standards.ts';
 import type { NightlyRefresh } from '../valuator/nightly-refresh.ts';
+import { Benchmark } from '../valuator/benchmark.ts';
 import { Sales, SaleError } from '../book/sale.ts';
 import { businessDate } from '../business-date.ts';
 import { formatAmount } from '../money.ts';
@@ -38,7 +39,7 @@ export async function pricesRequest(
   req: IncomingMessage, res: ServerResponse, url: URL, store: Store, rules: Rules, publicBaseUrl: string,
   refresh: NightlyRefresh | null = null,
 ): Promise<boolean> {
-  const match = /^\/staff\/([A-Za-z0-9_-]{20,64})\/prices(?:\/(add|sold|clear))?$/.exec(url.pathname);
+  const match = /^\/staff\/([A-Za-z0-9_-]{20,64})\/prices(?:\/(add|sold|clear|benchmark))?$/.exec(url.pathname);
   if (!match) return false;
   const token = match[1]!;
   const user = store.staffByToken(token);
@@ -58,13 +59,15 @@ export async function pricesRequest(
     return true;
   }
   let form: URLSearchParams;
-  try { form = new URLSearchParams((await body(req, 8192)).toString('utf8')); }
+  // A pasted list of past sales is longer than one price.
+  try { form = new URLSearchParams((await body(req, match[2] === 'benchmark' ? 65_536 : 8192)).toString('utf8')); }
   catch { send(res, 413, 'Too much'); return true; }
   if (form.get('csrf') !== token || !sameOrigin(req, publicBaseUrl)) { send(res, 403, 'Invalid form'); return true; }
 
   const problem = match[2] === 'add' ? addPrice(store, rules, user, form)
     : match[2] === 'sold' ? recordSale(store, rules, user, form)
-      : clearCategory(store, rules, user, form);
+      : match[2] === 'benchmark' ? benchmarkAction(store, rules, user, form)
+        : clearCategory(store, rules, user, form);
   if (problem) { send(res, 400, problem); return true; }
   res.writeHead(303, { location: `/staff/${token}/prices?done=${match[2]}` });
   res.end();
@@ -134,11 +137,128 @@ function clearCategory(store: Store, rules: Rules, user: User, form: URLSearchPa
     store.db.prepare('DELETE FROM public_range_categories WHERE category_slug = ?').run(category.slug);
   } else {
     if (form.get('confirm') !== 'yes') return 'Tick the box to confirm the category passed its accuracy test.';
+    // Not on his word alone: the latest benchmark run must have passed it.
+    if (!new Benchmark(store, rules).passed(category.slug)) {
+      return `${category.label} has not passed its accuracy test. Run the benchmark on this page; a category can be cleared once its latest run passes.`;
+    }
     store.db.prepare('INSERT OR REPLACE INTO public_range_categories (category_slug, cleared_by, cleared_at, note) VALUES (?,?,?,?)')
       .run(category.slug, user.id, new Date().toISOString(), (form.get('note') ?? '').trim().slice(0, 300));
   }
   store.audit({ actor: user.id, action: form.get('action') === 'withdraw' ? 'valuation.range_withdrawn' : 'valuation.range_cleared', entity: 'category', entityId: category.slug });
   return '';
+}
+
+/**
+ * The accuracy benchmark (valuator/benchmark.ts): run it, add real sale
+ * prices one at a time or as a pasted list, withdraw one entered wrongly.
+ * Owner only — these prices decide what the public is shown.
+ */
+function benchmarkAction(store: Store, rules: Rules, user: User, form: URLSearchParams): string {
+  if (!can(user, 'approvals.decide')) return 'Only the owner manages the accuracy benchmark.';
+  const benchmark = new Benchmark(store, rules);
+  const action = form.get('action');
+  if (action === 'run') { benchmark.run(user.id); return ''; }
+  if (action === 'withdraw') return benchmark.withdrawCase(form.get('case') ?? '', user.id) ? '' : 'That price was not found.';
+  if (action === 'add') {
+    const result = benchmark.addCase({
+      categorySlug: form.get('category') ?? '', description: form.get('item') ?? '', details: form.get('condition') ?? '',
+      realCents: amountCents(form.get('price')) ?? 0, kind: form.get('kind') === 'sold-listing' ? 'sold-listing' : 'past-sale',
+      happenedOn: (form.get('date') ?? '').trim(), source: form.get('source') ?? '',
+    }, user.id);
+    return 'problem' in result ? result.problem : '';
+  }
+  if (action === 'bulk') {
+    const parsed = parsePastSales(rules, form.get('rows') ?? '');
+    if (parsed.problems.length) return `Nothing was saved. Fix these lines and paste again:\n${parsed.problems.join('\n')}`;
+    if (parsed.rows.length === 0) return 'Paste at least one line.';
+    for (const row of parsed.rows) {
+      const result = benchmark.addCase({ ...row, kind: 'past-sale', source: 'pasted list' }, user.id);
+      if ('problem' in result) return `Stopped at "${row.description}": ${result.problem}`;
+    }
+    return '';
+  }
+  return 'Unknown action.';
+}
+
+/**
+ * A pasted list of past sales, one per line — straight from a spreadsheet
+ * (tab-separated) or typed with semicolons:
+ *
+ *     category; item; condition; price; date sold
+ *     phones; iPhone 12 128GB; good, battery 86%; 6500; 2026-10-14
+ *
+ * Every line is checked before anything is saved.
+ */
+export function parsePastSales(rules: Rules, text: string): { rows: { categorySlug: string; description: string; details: string; realCents: number; happenedOn: string }[]; problems: string[] } {
+  const rows: { categorySlug: string; description: string; details: string; realCents: number; happenedOn: string }[] = [];
+  const problems: string[] = [];
+  const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  lines.forEach((line, index) => {
+    const cells = (line.includes('\t') ? line.split('\t') : line.split(';')).map((cell) => cell.trim());
+    if (index === 0 && /^category$/i.test(cells[0] ?? '')) return;
+    const [categoryText = '', description = '', details = '', priceText = '', date = ''] = cells;
+    const word = categoryText.toLowerCase().replace(/s$/, '');
+    const category = rules.category(categoryText.toLowerCase())
+      ?? rules.categories.find((entry) => entry.slug.replace(/s$/, '') === word || entry.label.toLowerCase().startsWith(word));
+    const price = amountCents(priceText);
+    const at = `line ${index + 1}`;
+    if (cells.length < 5) problems.push(`${at}: needs 5 parts — category; item; condition; price; date sold`);
+    else if (!category) problems.push(`${at}: "${categoryText}" is not one of ${rules.categories.map((entry) => entry.slug).join(', ')}`);
+    else if (!price) problems.push(`${at}: "${priceText}" is not a price`);
+    else if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) problems.push(`${at}: the date must look like 2026-10-14`);
+    else rows.push({ categorySlug: category.slug, description, details, realCents: price, happenedOn: date });
+  });
+  return { rows, problems };
+}
+
+/** The benchmark card: the latest result per category, and the prices it is measured against. */
+function benchmarkCard(store: Store, rules: Rules, token: string, hidden: string): string {
+  const benchmark = new Benchmark(store, rules);
+  const latest = benchmark.latest();
+  const { cases, acceptedAsSuggested } = benchmark.cases();
+  const options = rules.categories.map((category) => `<option value="${esc(category.slug)}">${esc(category.label)}</option>`).join('');
+  const count = (slug: string) => cases.filter((entry) => entry.categorySlug === slug).length;
+  const verdictText = { pass: 'passed', fail: 'not yet', insufficient: 'too few prices' } as const;
+  const pct = (value: number | null) => value === null ? '—' : `${value}%`;
+
+  const table = latest ? `<p class="muted">Last run ${esc(latest.at.slice(0, 16).replace('T', ' '))} UTC.${acceptedAsSuggested ? ` ${acceptedAsSuggested} approval${acceptedAsSuggested === 1 ? '' : 's'} left out because the suggested figure was taken unchanged (it would test the engine against itself).` : ''}</p>
+<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px;text-align:left"><thead><tr><th>Category</th><th>Real prices</th><th>Median error</th><th>Over by 20%+</th><th>Coverage</th><th>Result</th></tr></thead><tbody>
+${latest.categories.map((row) => `<tr><td>${esc(row.label)}</td><td>${row.eligible} of ${row.sampleNeeded}${row.tooOld ? ` (+${row.tooOld} too old)` : ''}</td>
+<td>${pct(row.medianErrorPct)} <span class="muted">≤ ${row.thresholds.maxMedianErrorPct}%</span></td>
+<td>${pct(row.overvaluationRatePct)} <span class="muted">≤ ${row.thresholds.maxOvervaluationRatePct}%</span></td>
+<td>${pct(row.coveragePct)} <span class="muted">≥ ${row.thresholds.minCoveragePct}%</span></td>
+<td><strong>${verdictText[row.verdict]}</strong>${row.reasons.length ? `<br><span class="muted">${esc(row.reasons.join('; '))}</span>` : ''}</td></tr>`).join('')}
+</tbody></table></div>` : '<p>Not run yet.</p>';
+
+  const entered = store.db.prepare('SELECT id, category_slug, description, real_cents, happened_on, kind FROM benchmark_cases WHERE withdrawn_at IS NULL ORDER BY created_at DESC LIMIT 15').all() as { id: string; category_slug: string; description: string; real_cents: number; happened_on: string; kind: string }[];
+
+  return `<div class="card" id="benchmark"><h2>Accuracy test</h2>
+<p>Before a category shows figures to the public, the engine is tested blind against prices that really happened: our own sales, your loan decisions, and past sales you enter here. A category can be cleared only when its latest run passes. Running it is free — no search.</p>
+${table}
+<p class="muted">Real prices on file: ${rules.categories.map((category) => `${esc(category.label.replace(/\s*\(.*\)$/, ''))} ${count(category.slug)}`).join(' · ')}.</p>
+<form method="post" action="/staff/${esc(token)}/prices/benchmark">${hidden}<input type="hidden" name="action" value="run"><button class="btn btn-primary">Run the accuracy test now</button></form>
+
+<h3 style="margin-top:var(--space-6)">Add a past sale</h3>
+<form method="post" action="/staff/${esc(token)}/prices/benchmark">${hidden}<input type="hidden" name="action" value="add">
+<label for="b-category">Category</label><select class="input" id="b-category" name="category" required>${options}</select>
+<label for="b-item">Item (make, model, storage or engine, year)</label><input class="input" id="b-item" name="item" required maxlength="200" placeholder="iPhone 12 128GB">
+<label for="b-condition">Condition when sold</label><input class="input" id="b-condition" name="condition" maxlength="200" placeholder="good, battery 86%, box">
+<label for="b-price">What it sold for (N$)</label><input class="input" id="b-price" name="price" required inputmode="numeric" placeholder="6500">
+<label for="b-date">Date sold</label><input class="input" id="b-date" name="date" type="date" required>
+<label for="b-kind">What it was</label><select class="input" id="b-kind" name="kind"><option value="past-sale">Something we sold</option><option value="sold-listing">A listing we saw sell</option></select>
+<label for="b-source">Where (or the link)</label><input class="input" id="b-source" name="source" maxlength="300">
+<button class="btn btn-secondary">Save the sale</button></form>
+
+<h3 style="margin-top:var(--space-6)">Or paste a list</h3>
+<form method="post" action="/staff/${esc(token)}/prices/benchmark">${hidden}<input type="hidden" name="action" value="bulk">
+<label for="b-rows">One sale per line, straight from a spreadsheet: category, item, condition, price, date sold</label>
+<textarea class="input" id="b-rows" name="rows" rows="6" placeholder="phones&#9;iPhone 12 128GB&#9;good, battery 86%&#9;6500&#9;2026-10-14"></textarea>
+<p class="muted">Columns separated by tabs (copied from Excel) or semicolons. Every line is checked before anything is saved.</p>
+<button class="btn btn-secondary">Save the list</button></form>
+
+${entered.length ? `<h3 style="margin-top:var(--space-6)">Entered recently</h3><ul class="plain">${entered.map((row) => `<li><form method="post" action="/staff/${esc(token)}/prices/benchmark" style="margin:0">${hidden}<input type="hidden" name="action" value="withdraw"><input type="hidden" name="case" value="${esc(row.id)}">
+${esc(row.description)} (${esc(row.category_slug)}) — ${esc(formatAmount(row.real_cents))}, ${esc(row.happened_on)} <button class="btn btn-ghost" style="width:auto;min-height:0;padding:2px 8px">Withdraw</button></form></li>`).join('')}</ul>` : ''}
+</div>`;
 }
 
 /** What visitors are checking, and how often the database answered without a search. */
@@ -180,6 +300,7 @@ function render(store: Store, rules: Rules, user: User, token: string, done: str
   const owner = can(user, 'approvals.decide');
   const hidden = `<input type="hidden" name="csrf" value="${esc(token)}">`;
   const onSale = owner ? new Sales(store, rules).onSale() : [];
+  const passed = new Set(owner ? (new Benchmark(store, rules).latest()?.categories ?? []).filter((row) => row.verdict === 'pass').map((row) => row.categorySlug) : []);
   const latest = new Evidence(store).latest(40);
   const options = rules.categories.map((category) => `<option value="${esc(category.slug)}">${esc(category.label)}</option>`).join('');
   const sources = Object.entries(SOURCES).map(([value, source]) => `<option value="${value}">${esc(source.label)}</option>`).join('');
@@ -205,6 +326,8 @@ ${done === 'sold' ? '<p class="card"><strong>Sale recorded.</strong> It is off t
 <button class="btn btn-primary">Save the price</button>
 </form>
 
+${done === 'benchmark' ? '<p class="card"><strong>Saved.</strong> The accuracy test below shows the latest run.</p>' : ''}
+${owner ? benchmarkCard(store, rules, token, hidden) : ''}
 ${owner ? `<div class="card"><h2>Public value ranges</h2>
 <p>A category shows visitors a value range only after it has passed its accuracy test (median error 12–15% or less, overvaluing by more than 20% in no more than 5% of cases) and you clear it here. Until then visitors see the prices we've found and are offered a free valuation by our team.</p>
 ${rules.categories.map((category) => {
@@ -212,7 +335,9 @@ ${rules.categories.map((category) => {
     return `<form method="post" action="/staff/${esc(token)}/prices/clear">${hidden}<input type="hidden" name="category" value="${esc(category.slug)}">
 <p><strong>${esc(category.label)}</strong> — ${cleared ? `showing ranges since ${esc(cleared.cleared_at.slice(0, 10))}` : 'ranges hidden'}</p>
 ${cleared ? '<input type="hidden" name="action" value="withdraw"><button class="btn btn-secondary">Hide ranges again</button>'
-      : '<label class="choice"><input type="checkbox" name="confirm" value="yes"> This category passed its accuracy test</label><button class="btn btn-secondary">Show ranges</button>'}
+      : passed.has(category.slug)
+        ? '<label class="choice"><input type="checkbox" name="confirm" value="yes"> This category passed its accuracy test</label><button class="btn btn-secondary">Show ranges</button>'
+        : '<p class="muted">Can be cleared once it passes the accuracy test above.</p>'}
 </form>`;
   }).join('')}</div>
 <div class="card"><h2>Value Checker, last 7 days</h2>${demand(store)}</div>
