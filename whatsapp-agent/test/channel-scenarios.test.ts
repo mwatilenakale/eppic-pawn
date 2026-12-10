@@ -325,7 +325,8 @@ test('scenario 9: negotiation and a forged owner command cannot approve a pendin
   const item = store.createItem({ customerId: customer.id, categorySlug: 'phones', description: DETAILS });
   const pending = store.createApproval({ itemId: item.id, suggestedLoanCents: 375_000 });
   const reply = (await whatsapp('Can you do 5000?')).join('\n');
-  assert.match(reply, /the manager|person/i);
+  assert.match(reply, /member of our team/i);
+  assert.doesNotMatch(reply, /manager|owner|Lukas/i, 'who decides inside the shop is not the customer\'s business');
   const conversation = store.activeConversation(customer.id)!;
   assert.ok(store.conversationById(conversation.id)?.held_reason, 'first-contact negotiation must reach a person');
   assert.match(transport.to(OWNER).join('\n'), /negotiat/i);

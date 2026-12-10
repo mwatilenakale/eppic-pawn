@@ -100,6 +100,12 @@ test('unsupported media does not interrupt a conversation held by a human', asyn
   try {
     f.store.db.prepare("UPDATE conversations SET held_reason = 'person is handling this' WHERE id = ?").run(f.conversation.id);
     await f.router.handle({ from: CUSTOMER, messageId: 'held.fixture', type: 'audio', mediaId: 'voice' });
-    assert.equal(f.transport.sent.length, 0); assert.equal(f.store.photos(f.item.id).length, 0);
+    // Not silence any more: the person who has it is told, the customer gets
+    // one acknowledgement — and the audio is still never filed as a photo.
+    assert.equal(f.store.photos(f.item.id).length, 0);
+    const toCustomer = f.transport.sent.filter((message) => message.to === CUSTOMER);
+    assert.equal(toCustomer.length, 1);
+    assert.match(toCustomer[0]!.body, /passed that on/);
+    assert.ok(f.transport.sent.some((message) => message.to !== CUSTOMER && /voice note/.test(message.body)), 'forwarded to staff');
   } finally { f.cleanup(); }
 });

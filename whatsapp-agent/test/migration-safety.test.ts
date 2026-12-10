@@ -13,6 +13,9 @@ import { DatabaseSync } from 'node:sqlite';
 import { Store } from '../src/store/index.ts';
 import { MIGRATIONS } from '../src/store/schema.ts';
 
+/** The schema version production runs today. */
+const LIVE = 22;
+
 /** A database as production has it: one migration behind, with real rows. */
 function productionLikeDatabase(): { path: string; customerId: string; conversationId: string } {
   const folder = mkdtempSync(join(tmpdir(), 'eppic-migrate-'));
@@ -24,10 +27,12 @@ function productionLikeDatabase(): { path: string; customerId: string; conversat
   store.recordInbound({ conversationId: conversation.id, body: 'Samsung Galaxy S24, 256GB' });
   store.close();
 
-  // Back to the shape the live database has today: before migration 23.
+  // Back to the shape the live database has today: version 22, before the
+  // conversation AI (23) and the staff memory (24).
   const db = new DatabaseSync(path);
+  db.exec('DROP TABLE staff_messages');
   db.exec('DROP TABLE ai_turns');
-  db.exec(`PRAGMA user_version = ${MIGRATIONS.length - 1}`);
+  db.exec(`PRAGMA user_version = ${LIVE}`);
   db.close();
   return { path, customerId: customer.id, conversationId: conversation.id };
 }
@@ -43,6 +48,7 @@ test('upgrading keeps every customer, conversation and message', () => {
   assert.deepEqual(store.messages(conversationId).map((m) => m.body), ['Samsung Galaxy S24, 256GB']);
   assert.equal((store.db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, MIGRATIONS.length);
   store.db.prepare('SELECT COUNT(*) FROM ai_turns').get();
+  store.db.prepare('SELECT COUNT(*) FROM staff_messages').get();
   store.close();
 });
 
@@ -51,11 +57,11 @@ test('a full copy is written before anything changes, and it opens on its own', 
   new Store(path).close();
 
   const folder = join(path, '..', 'backups');
-  const copies = readdirSync(folder).filter((name) => name.startsWith(`pre-migration-v${MIGRATIONS.length - 1}-to-v${MIGRATIONS.length}-`));
+  const copies = readdirSync(folder).filter((name) => name.startsWith(`pre-migration-v${LIVE}-to-v${MIGRATIONS.length}-`));
   assert.equal(copies.length, 1);
 
   const copy = new DatabaseSync(join(folder, copies[0]!));
-  assert.equal((copy.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, MIGRATIONS.length - 1, 'the copy is the database as it was');
+  assert.equal((copy.prepare('PRAGMA user_version').get() as { user_version: number }).user_version, LIVE, 'the copy is the database as it was');
   assert.equal((copy.prepare("SELECT name FROM customers WHERE phone LIKE '%811234567'").get() as { name: string }).name, 'Aina Shipanga');
   copy.close();
 });
@@ -76,7 +82,7 @@ test('a version of the code that predates the migration still opens the upgraded
   new Store(path).close();
   const db = new DatabaseSync(path);
   const { user_version: version } = db.prepare('PRAGMA user_version').get() as { user_version: number };
-  const olderCodeWouldRun = MIGRATIONS.slice(0, -1).slice(version);
+  const olderCodeWouldRun = MIGRATIONS.slice(0, LIVE).slice(version);
   assert.equal(olderCodeWouldRun.length, 0);
   db.close();
 });

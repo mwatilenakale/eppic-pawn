@@ -17,6 +17,7 @@ import { Forfeiture, parseForfeitCommand } from './book/forfeit.ts';
 import { Extensions, parseExtendCommand } from './book/extend.ts';
 import { Repayments, parseRepayCommand } from './book/repay.ts';
 import { ApprovalWorkflow } from './approval/index.ts';
+import type { Conversation, Customer } from './store/index.ts';
 import type { MarketEstimate } from './valuation.ts';
 import type { ContractService, SignedContract } from './contract/index.ts';
 import { parseDuplicateReply, type CustomerDirectory } from './customers/directory.ts';
@@ -44,6 +45,10 @@ import { validateDownloadedEvidence, validateVoiceNote, VOICE_FALLBACK, VOICE_UN
 import type { ConversationBrain, TurnRecord } from './brain/index.ts';
 import { DOCUMENT_PHOTO_KINDS } from './brain/prompt.ts';
 import { log, redactPhone } from './log.ts';
+import { StaffAssistant, HUMAN_ACTIVE_MS } from './staff/assistant.ts';
+import { StaffMemoryTransport } from './staff/memory.ts';
+import { isNaturalSentence } from './staff/natural.ts';
+import { parseOwnerReply } from './approval/index.ts';
 
 /**
  * Supplies market estimates for the valuation engine. Optional: with none
@@ -104,13 +109,17 @@ export class AgentRouter {
   readonly #repayments: Repayments;
   readonly #onError: (error: unknown, event: InboundEvent) => void;
   readonly #brain: ConversationBrain | null;
+  readonly #assistant: StaffAssistant;
+  readonly #clock: () => Date;
 
   constructor(options: RouterOptions) {
     this.#store = options.store;
     const onFailure = (message: OutboundMessage, error: Error) => this.#deliveryFailure(message, error);
-    this.#transport = new WindowAwareTransport(options.transport, {
+    // Every message to Lukas or staff is remembered, with the customer it was
+    // about, so their replies can be read against it (staff/memory.ts).
+    this.#transport = new StaffMemoryTransport(new WindowAwareTransport(options.transport, {
       lastInboundAt: (phone) => options.store.lastInboundAt(phone), clock: options.clock, onFailure,
-    });
+    }), options.store);
     this.collections = new Collections(options.store, options.rules, options.transport, { clock: options.clock, onFailure });
     this.#intake = new IntakeAgent(options.store, options.rules);
     this.#approvals = new ApprovalWorkflow(options.store, options.rules);
@@ -148,6 +157,19 @@ export class AgentRouter {
     this.#repayments = new Repayments(options.store, options.rules, this.#book);
     this.#onError = options.onError ?? ((error) => console.error('[agent]', error));
     this.#brain = options.brain ?? null;
+    this.#clock = options.clock ?? (() => new Date());
+    this.#assistant = new StaffAssistant({
+      store: options.store,
+      rules: options.rules,
+      brain: this.#brain,
+      resumePrompt: (phone) => this.#intake.resumePrompt(phone),
+      answerBook: (command, user) => {
+        const query = parseBookCommand(command);
+        return query ? this.#answer(query, user) : null;
+      },
+      ownerName: options.ownerName ?? 'Lukas',
+      clock: options.clock,
+    });
   }
 
   async handle(event: InboundEvent): Promise<void> {
@@ -162,6 +184,7 @@ export class AgentRouter {
       this.#store.noteInbound(event.from, metaTimestampToIso(event.timestamp));
 
       if (samePhone(event.from, this.#ownerPhone)) {
+        this.#rememberFromStaff(this.#owner, event);
         await this.#handleOwner(event);
         return;
       }
@@ -171,6 +194,7 @@ export class AgentRouter {
       // have?" — the agent started taking a pawn application from the hire.
       const staff = this.#store.userByPhone(event.from);
       if (staff) {
+        this.#rememberFromStaff(staff, event);
         await this.#handleStaff(event, staff);
         return;
       }
@@ -262,7 +286,7 @@ export class AgentRouter {
 
     // "Can we take a smartwatch?" — a question, not an approval request.
     for (const message of outcome.ownerMessages ?? []) {
-      await this.#transport.sendText({ to: this.#ownerPhone, body: message });
+      await this.#transport.sendText({ to: this.#ownerPhone, body: message, about: outcome.conversationId ?? null, kind: 'case' });
     }
 
     // Asked the same thing three times and getting nowhere. Hand it over
@@ -348,7 +372,7 @@ export class AgentRouter {
           });
 
     const request = this.#approvals.request(submission, [], quote?.valuation);
-    await this.#transport.sendText({ to: this.#ownerPhone, body: request.ownerMessage });
+    await this.#transport.sendText({ to: this.#ownerPhone, body: request.ownerMessage, about: submission.conversationId, kind: 'approval' });
   }
 
 
@@ -364,6 +388,10 @@ export class AgentRouter {
    * totals, who is due, who is past grace, and one customer's history.
    */
   async #handleStaff(event: InboundEvent, staff: User): Promise<void> {
+    // A sentence is not a command, even when it starts with a command's word
+    // ("got it", "take over again"). Read it as what it is.
+    if (isNaturalSentence(event.text ?? '') && await this.#runAssistant(event, staff)) return;
+
     // The hire is usually the one who takes the item in, so this comes first.
     if (await this.#runReceived(event, staff)) return;
 
@@ -387,6 +415,9 @@ export class AgentRouter {
     // changes no loan, approval or ledger row.
     if (await this.#runHandover(event, staff)) return;
 
+    // Anything else is read in plain words, against the open cases.
+    if (event.text?.trim() && await this.#runAssistant(event, staff)) return;
+
     await this.#transport.sendText({
       to: event.from,
       body:
@@ -406,13 +437,62 @@ export class AgentRouter {
     const command = parseHandoverCommand(event.text ?? '');
     if (!command) return false;
 
+    const customer = command.phone ? this.#store.customerByPhone(command.phone) : null;
+    const conversation = customer ? this.#store.activeConversation(customer.id) : null;
+    const wasHeld = Boolean(conversation?.held_reason);
     const result = this.#desk.run(command, user);
-    await this.#transport.sendText({ to: event.from, body: result.ownerMessage });
+    await this.#transport.sendText({ to: event.from, body: result.ownerMessage, about: conversation?.id ?? null, kind: 'reply' });
+    if (conversation) this.#store.tagLastStaffMessageIn(user.id, conversation.id);
 
     if (result.customerMessage && result.customerPhone) {
       await this.#transport.sendText({ to: result.customerPhone, body: result.customerMessage });
     }
+
+    // Handing back used to be silent: the agent could talk again, and said
+    // nothing until the customer wrote — which a customer told "someone will
+    // reply" does not do. It now picks up where it left off.
+    if (command.action === 'back' && wasHeld && customer && conversation) {
+      await this.#sayWeAreBack(customer, conversation.id);
+    }
     return true;
+  }
+
+  /** The agent carries on with a customer a person has handed back. */
+  async #sayWeAreBack(customer: Customer, conversationId: string): Promise<void> {
+    const next = this.#intake.resumePrompt(customer.phone);
+    const first = customer.name ? customer.name.split(/\s+/)[0] : null;
+    const line = `Thanks for waiting${first ? `, ${first}` : ''} — I can carry on helping you here now.${next ? `\n\n${next}` : ''}`;
+    await this.#safeSend(customer.phone, line);
+    this.#store.recordOutbound({ conversationId, body: line });
+  }
+
+  /**
+   * A message from Lukas or staff that is not a command, read in context by
+   * the assistant. Returns false only when it could not be read at all and
+   * the caller has something better to say (the staff help text).
+   */
+  async #runAssistant(event: InboundEvent, user: User, always = false): Promise<boolean> {
+    const result = await this.#assistant.handle(event.text ?? '', user);
+    if (result.action === 'unread' && !always) return false;
+    // Not understood: say what it can do, with the commands, which still work.
+    const body = result.action === 'unread' && can(user, 'approvals.decide')
+      ? `${result.staffMessage}\n\n${this.#approvals.handleOwnerReply('help', user).ownerMessage}`
+      : result.staffMessage;
+    await this.#transport.sendText({ to: event.from, body, about: result.conversationId ?? null, kind: 'reply' });
+    if (result.conversationId) this.#store.tagLastStaffMessageIn(user.id, result.conversationId);
+    if (result.customerPhone && result.customerMessage && result.conversationId) {
+      await this.#safeSend(result.customerPhone, result.customerMessage);
+      this.#store.recordOutbound({ conversationId: result.conversationId, body: result.customerMessage });
+    }
+    return true;
+  }
+
+  /** What Lukas or staff wrote, kept for the assistant's memory. */
+  #rememberFromStaff(user: User, event: InboundEvent): void {
+    const body = event.text?.trim() || (event.mediaId ? `[${event.type}]` : '');
+    if (!body) return;
+    try { this.#store.recordStaffMessage({ userId: user.id, direction: 'in', body }); }
+    catch (error) { this.#onError(error, event); }
   }
 
   /** The intake has stalled on one question. Put a person on it. */
@@ -425,11 +505,11 @@ export class AgentRouter {
     const message = this.#desk.escalate(conversation, handover, customer!.name, phone);
     if (!message) return;
 
-    await this.#transport.sendText({ to: this.#ownerPhone, body: message });
+    await this.#transport.sendText({ to: this.#ownerPhone, body: message, about: conversation.id, kind: 'handover' });
 
     const line =
-      `I'm not following you properly, sorry — rather than keep guessing I've asked ${this.#ownerLabel} to take this over. ` +
-      'Someone will reply here on this number.';
+      "I'm not following you properly, sorry — rather than keep guessing I've asked a member of our team to help. " +
+      "They'll reply here on this number, and I'll pass on anything you send in the meantime.";
     await this.#transport.sendText({ to: phone, body: line });
     this.#store.recordOutbound({ conversationId: conversation.id, body: line });
   }
@@ -455,15 +535,11 @@ export class AgentRouter {
       conversation = this.#store.openConversation(customer.id, initialState(customer.name));
     }
 
-    // A person has it, or is being waited on. Record what the customer said
-    // and say nothing.
+    // A person has it, or is being waited on. The agent no longer goes
+    // silent: it keeps the customer company, answers what needs no decision,
+    // and passes everything new to whoever has the thread.
     if (conversation.held_reason) {
-      this.#store.recordInbound({
-        conversationId: conversation.id,
-        providerMessageId: event.messageId,
-        body: event.text ?? (event.mediaId ? '[photo]' : ''),
-        at: metaTimestampToIso(event.timestamp),
-      });
+      await this.#whileHeld(event, customer!, conversation);
       return true;
     }
 
@@ -477,12 +553,115 @@ export class AgentRouter {
     });
 
     const message = this.#desk.escalate(conversation, handover, customer!.name, event.from);
-    if (message) await this.#transport.sendText({ to: this.#ownerPhone, body: message });
+    if (message) await this.#transport.sendText({ to: this.#ownerPhone, body: message, about: conversation.id, kind: 'handover' });
 
-    const holding = holdingLine(handover, this.#ownerLabel);
+    const holding = holdingLine(handover);
     await this.#transport.sendText({ to: event.from, body: holding });
     this.#store.recordOutbound({ conversationId: conversation.id, body: holding });
     return true;
+  }
+
+  /**
+   * A customer writes while a person has their conversation.
+   *
+   * It used to be recorded and met with silence until somebody typed BACK —
+   * so a customer who sent the photo they had been asked for, or asked what
+   * time the shop opens, heard nothing, and the person holding the thread
+   * never saw it either. Now:
+   *
+   *  - the message is read the same way as any other (voice notes heard,
+   *    item photos looked at; personal documents never sent to the AI);
+   *  - whoever has the thread — or Lukas, if nobody has picked it up — is
+   *    sent what is new, so nothing has to be fished out of the transcript;
+   *  - the customer gets a natural acknowledgement, and an answer to anything
+   *    that needs no decision. The handover is not announced again, and
+   *    nothing pending is decided or promised.
+   *
+   * While a person is actively writing to the customer (in the last half
+   * hour) the agent stays quiet and only passes things on: two voices in one
+   * conversation is worse than either alone.
+   */
+  async #whileHeld(event: InboundEvent, customer: Customer, conversation: Conversation): Promise<void> {
+    let text = event.text?.trim() ?? '';
+    let note = '';
+    let via: 'text' | 'image' | 'voice' = 'text';
+    let image: { content: Buffer; mimeType: string; extension: string } | null = null;
+
+    if (event.type === 'audio' && event.mediaId) {
+      if (this.#brain) {
+        try {
+          const heard = await this.#brain.transcribe(validateVoiceNote(await this.#transport.downloadMedia(event.mediaId)));
+          if (heard.text) { text = heard.text; via = 'voice'; note = `[voice note] ${heard.text}`; }
+        } catch { /* the note below says it could not be heard */ }
+      }
+      note ||= '[voice note — could not be transcribed; listen to it in WhatsApp Business]';
+    } else if (event.mediaId && (event.type === 'image' || event.type === 'document')) {
+      try {
+        const media = validateDownloadedEvidence(event, await this.#transport.downloadMedia(event.mediaId));
+        if (media.mimeType.startsWith('image/')) image = media;
+        note = media.mimeType === 'application/pdf' ? '[PDF document]' : '[photo]';
+        const itemId = this.#intake.itemFor(customer.phone);
+        if (itemId && this.#store.media) this.#store.addPhoto({ itemId, kind: 'extra', content: media.content, extension: media.extension });
+      } catch {
+        note = `[${event.type} that could not be opened]`;
+      }
+    } else if (event.type !== 'text') {
+      note = `[${event.type}]`;
+    }
+
+    // Documents are never shown to the AI, held thread or not.
+    const asking = this.#intake.snapshot(customer.phone).currentPhotoKind;
+    const showImage = image && !(asking && DOCUMENT_PHOTO_KINDS.has(asking)) ? image : null;
+    if (image && !showImage) log('ai.image_withheld', { from: redactPhone(customer.phone), asking, held: true });
+
+    const humanActive = this.#humanActive(conversation.id);
+    const snapshot = this.#intake.snapshot(customer.phone);
+    const reading = this.#brain
+      ? (await this.#brain.heldReply({
+          firstName: customer.name?.split(/\s+/)[0] ?? null,
+          item: snapshot.context.description,
+          heldReason: conversation.held_reason,
+          history: snapshot.context.history,
+          text, via, hasImage: Boolean(showImage),
+        }, showImage)).value
+      : null;
+
+    if (image && reading?.photo) note = `[photo] ${reading.photo.shows}${text ? ` — caption: ${text}` : ''}`;
+    const body = note && text && !note.includes(text) ? `${note} — ${text}` : note || text;
+    const recorded = this.#store.recordInbound({
+      conversationId: conversation.id, providerMessageId: event.messageId, body, at: metaTimestampToIso(event.timestamp),
+    });
+    if (recorded === null) return;
+
+    // To whoever has the thread, or to Lukas while nobody does.
+    const holder = conversation.held_by ? this.#store.user(conversation.held_by) : null;
+    const to = holder?.phone ?? this.#ownerPhone;
+    const first = customer.name?.split(/\s+/)[0] ?? 'The customer';
+    const summary = reading?.summaryForStaff && reading.summaryForStaff !== body ? `\n_${reading.summaryForStaff}_` : '';
+    await this.#safeSend(to, `*${first}* (${customer.phone}) sent:\n› ${body.slice(0, 600)}${summary}`, { about: conversation.id, kind: 'forward' });
+
+    if (humanActive) {
+      log('handover.forwarded', { from: redactPhone(customer.phone), replied: false, why: 'a person is talking to them' });
+      return;
+    }
+
+    let reply = reading?.reply ?? null;
+    if (!reading && !/^(ok|okay|k|thanks|thank you|thx|cool|alright|sure|👍|🙏)\W*$/i.test(text)) {
+      // Without the AI: one plain acknowledgement, never twice in a row.
+      const lastOut = [...this.#store.messages(conversation.id)].reverse().find((message) => message.direction === 'out');
+      if (lastOut?.body !== HELD_ACK) reply = HELD_ACK;
+    }
+    if (reply) {
+      await this.#safeSend(customer.phone, reply);
+      this.#store.recordOutbound({ conversationId: conversation.id, body: reply });
+    }
+    log('handover.forwarded', { from: redactPhone(customer.phone), replied: Boolean(reply), source: reading ? 'ai' : 'script' });
+  }
+
+  /** Has a person written to or about this customer in the last half hour? */
+  #humanActive(conversationId: string): boolean {
+    const at = this.#store.lastStaffWordAbout(conversationId);
+    return Boolean(at && this.#clock().getTime() - Date.parse(at) < HUMAN_ACTIVE_MS);
   }
 
   /**
@@ -516,6 +695,16 @@ export class AgentRouter {
   }
 
   async #handleOwner(event: InboundEvent): Promise<void> {
+    // A sentence is not a command, even when it starts with a command's word.
+    // "OK, you can reply to the customer" used to reach the approval parser as
+    // "OK" — and with one application pending, approve it. "Take over the
+    // conversation again" accepted a pending item category. Sentences go to
+    // the assistant, which can hand a conversation back but decides nothing.
+    if (isNaturalSentence(event.text ?? '')) {
+      await this.#runAssistant(event, this.#owner, true);
+      return;
+    }
+
     // Asking to see the book is not a decision. Checked first, and answered
     // without touching anything — these commands have no write path.
     const query = parseBookCommand(event.text ?? '');
@@ -623,8 +812,21 @@ export class AgentRouter {
       return;
     }
 
-    const result = this.#approvals.handleOwnerReply(event.text ?? '', this.#owner);
-    await this.#transport.sendText({ to: this.#ownerPhone, body: result.ownerMessage });
+    // A decision only when it is plainly one. A bare "ok" or "yes" approves
+    // only as the answer to an approval request — the last thing he was sent.
+    // After a handover message, "ok" is an acknowledgement, not a loan.
+    const text = event.text ?? '';
+    const reply = parseOwnerReply(text);
+    const bare = /^\s*(yes|ok|okay|no)\s*[.!]*\s*$/i.test(text);
+    const answeringAnApproval = this.#store.lastStaffMessageOut(this.#owner.id)?.kind === 'approval';
+    const decides = reply.action !== 'help' && (!bare || answeringAnApproval);
+    if (!decides && !/^\s*(help|commands|\?)\s*$/i.test(text) && text.trim()) {
+      await this.#runAssistant(event, this.#owner, true);
+      return;
+    }
+
+    const result = this.#approvals.handleOwnerReply(text, this.#owner);
+    await this.#transport.sendText({ to: this.#ownerPhone, body: result.ownerMessage, about: result.approval?.conversation_id ?? null, kind: 'reply' });
 
     if (result.customerMessage && result.customerPhone) {
       await this.#transport.sendText({ to: result.customerPhone, body: result.customerMessage });
@@ -730,9 +932,9 @@ export class AgentRouter {
     }
   }
 
-  async #safeSend(to: string, body: string): Promise<void> {
+  async #safeSend(to: string, body: string, tag: Pick<OutboundMessage, 'about' | 'kind'> = {}): Promise<void> {
     try {
-      await this.#transport.sendText({ to, body });
+      await this.#transport.sendText({ to, body, ...tag });
     } catch (error) {
       this.#onError(error, { from: to, messageId: '', type: 'text' });
     }
@@ -834,16 +1036,21 @@ export class AgentRouter {
  * they have been ignored. It promises a person, not a timeframe — Lukas has a
  * day job and an over-promise here is worse than none.
  */
-function holdingLine(handover: Handover, owner: string): string {
+function holdingLine(handover: Handover): string {
+  // "A member of our team", never the manager or the owner: who decides what
+  // inside the shop is not something the customer needs to know.
   if (handover.reason === 'negotiating') {
-    return `That's ${owner}'s to decide, not mine — I've passed it across and you'll hear back directly.`;
+    return "That's for a member of our team to decide, not me — I've passed it across and you'll hear back here.";
   }
   if (handover.reason === 'existing-loan') {
-    return `That's about a loan you already have, so I'd rather ${owner} answered it. I've sent it across now.`;
+    return "That's about a loan you already have, so I've asked a member of our team to answer it. You'll hear back here.";
   }
   if (handover.reason === 'ownership') {
-    return `I'm not going to answer that one myself — I've passed it straight to ${owner} and someone will be in touch.`;
+    return "I'm not going to answer that one myself — I've passed it straight to a member of our team and they'll be in touch.";
   }
-  return `Of course — I've asked ${owner} to pick this up with you directly. You'll get a reply here on this number.`;
+  return "Of course — I've asked a member of our team to pick this up with you. You'll get a reply here on this number.";
 }
+
+/** The plain acknowledgement while a person has the thread, without the AI. */
+const HELD_ACK = "Thanks — I've passed that on to the team member helping you. They'll reply here.";
 

@@ -11,7 +11,7 @@
 
 import type { Rules } from '../playbook/index.ts';
 import type { Customer, Item, Store } from '../store/index.ts';
-import { parseAmount } from '../money.ts';
+import { parseRequestedAmount } from '../money.ts';
 import { CategoryGate } from './unknown.ts';
 import { buildQuestionPlan, liveQuestions, readConfirmation, type Question, type QuestionPlan } from './questions.ts';
 import type { ReplyProvenance, Understanding } from '../brain/types.ts';
@@ -420,6 +420,45 @@ export class IntakeAgent {
    * What the conversation is waiting for, as one word the AI can be held to:
    * `name`, `category`, `variant`, a question id, `amount`, or `none`.
    */
+  /**
+   * What to say to carry on, when a member of staff hands a conversation back.
+   *
+   * Without this, handing back was silent: the agent was allowed to talk
+   * again but said nothing until the customer happened to write, and a
+   * customer who has just been told "someone will reply" does not write. The
+   * intake state was left untouched during the hold, so this is simply the
+   * question it was about to ask.
+   */
+  resumePrompt(fromPhone: string): string | null {
+    const customer = this.#store.customerByPhone(fromPhone);
+    const conversation = customer ? this.#store.activeConversation(customer.id) : null;
+    if (!conversation) return null;
+    const state = JSON.parse(conversation.state) as IntakeState;
+    switch (state.step) {
+      case 'name': return copy.askNameBody;
+      case 'category': return whichCategory(this.#categoryLabels());
+      case 'variant': {
+        const variants = state.categorySlug ? this.#rules.variantsFor(state.categorySlug) : [];
+        return variants.length > 0 ? copy.askVariant(variants.map((group) => group.label)) : whichCategory(this.#categoryLabels());
+      }
+      case 'questions': {
+        const question = this.#currentQuestion(state) ?? this.#nextQuestion(state);
+        return question ? question.ask : copy.askAmount(this.#owner);
+      }
+      case 'amount': return copy.askAmount(this.#owner);
+      case 'submitted': return copy.alreadySubmitted(this.#owner);
+      case 'asking-lukas': return copy.stillWaiting(this.#owner);
+      default: return null;
+    }
+  }
+
+  /** Where this conversation's item lives, if one exists yet. */
+  itemFor(fromPhone: string): string | null {
+    const customer = this.#store.customerByPhone(fromPhone);
+    const conversation = customer ? this.#store.activeConversation(customer.id) : null;
+    return conversation ? (JSON.parse(conversation.state) as IntakeState).itemId ?? null : null;
+  }
+
   stepKey(state: IntakeState): string {
     switch (state.step) {
       case 'name': return 'name';
@@ -1112,7 +1151,9 @@ export class IntakeAgent {
       state.requestedAmountCents = understood.requestedAmountNad * 100;
       return this.#submit(customer, conversationId, state);
     }
-    const amount = parseAmount(text);
+    // "50k" is N$50,000. Read the way customers type it — asking again after
+    // a clear answer is exactly what makes this feel like a form.
+    const amount = parseRequestedAmount(text);
     if (amount === null && readConfirmation(text) !== 'unsure') {
       if (ASKING_PRICE.test(text)) return { replies: [copy.noQuotes(this.#owner), copy.askAmount(this.#owner)] };
       return { replies: [copy.askAmount(this.#owner)] };

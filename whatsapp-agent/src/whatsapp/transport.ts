@@ -16,6 +16,10 @@ export interface OutboundMessage {
   template?: TemplateMessage;
   /** Collection notices must not retry a possibly accepted POST. */
   singleAttempt?: boolean;
+  /** For a message to staff: the customer conversation it is about. Not sent. */
+  about?: string | null;
+  /** For a message to staff: what sort of message it is. Not sent. */
+  kind?: 'approval' | 'handover' | 'forward' | 'case' | 'reply' | 'other';
 }
 
 export interface DownloadedMedia {

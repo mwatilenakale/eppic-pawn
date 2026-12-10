@@ -960,6 +960,31 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX ai_turns_at ON ai_turns(at);
   `,
+
+  // 24 — the shop's side of its conversations with Lukas and staff.
+  //
+  // Customer messages always had a transcript; the owner's never did. So
+  // "OK, you can reply to the customer", typed a minute after being told a
+  // customer needed him, reached a system with no memory of having told him
+  // anything — and it answered that nothing was waiting. Every message to
+  // and from a member of staff is kept here, with the customer conversation
+  // it was about where there was one, so a reply can be read against what
+  // it is replying to, across restarts.
+  `
+  CREATE TABLE staff_messages (
+    id              TEXT PRIMARY KEY,
+    at              TEXT NOT NULL,
+    user_id         TEXT NOT NULL REFERENCES users(id),
+    -- in: they wrote to the shop. out: the shop wrote to them.
+    direction       TEXT NOT NULL CHECK (direction IN ('in', 'out')),
+    body            TEXT NOT NULL,
+    -- The customer conversation this was about, if any.
+    conversation_id TEXT REFERENCES conversations(id),
+    -- approval, handover, forward, case, reply, other
+    kind            TEXT NOT NULL DEFAULT 'other'
+  );
+  CREATE INDEX staff_messages_user_at ON staff_messages(user_id, at);
+  `,
 ];
 
 

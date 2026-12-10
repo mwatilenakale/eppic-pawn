@@ -24,6 +24,16 @@ export type Role = 'owner' | 'inspector';
 export type ApprovalStatus = 'pending' | 'approved' | 'declined';
 
 export interface User { id: string; name: string; phone: string; role: Role }
+export type StaffMessageKind = 'approval' | 'handover' | 'forward' | 'case' | 'reply' | 'other';
+export interface StaffMessage {
+  id: string;
+  at: string;
+  user_id: string;
+  direction: 'in' | 'out';
+  body: string;
+  conversation_id: string | null;
+  kind: StaffMessageKind;
+}
 export interface Customer {
   id: string;
   phone: string;
@@ -703,7 +713,11 @@ export class Store {
 
   messages(conversationId: string): { direction: 'in' | 'out'; body: string; created_at: string }[] {
     return this.db
-      .prepare('SELECT direction, body, created_at FROM messages WHERE conversation_id = ? ORDER BY created_at, rowid')
+      // In the order they were handled. created_at is Meta's send time for a
+      // customer's message, which has whole seconds only; ordering by it put
+      // a reply before the message it answered whenever both fell in the same
+      // second — in handover alerts and in the history the AI reads.
+      .prepare('SELECT direction, body, created_at FROM messages WHERE conversation_id = ? ORDER BY rowid')
       .all(conversationId) as { direction: 'in' | 'out'; body: string; created_at: string }[];
   }
 
@@ -1775,6 +1789,72 @@ export class Store {
     this.audit({ actor, action: 'import.reverted', entity: 'import', entityId: importId, details: { note, entriesReversed, loansReverted: loans.length } });
 
     return { entriesReversed, loansReverted: loans.length };
+  }
+
+  // --- staff conversation memory ------------------------------------------
+
+  /** One line of the shop's conversation with Lukas or a member of staff. */
+  recordStaffMessage(message: {
+    userId: string;
+    direction: 'in' | 'out';
+    body: string;
+    conversationId?: string | null;
+    kind?: StaffMessageKind;
+  }): void {
+    this.db
+      .prepare('INSERT INTO staff_messages (id, at, user_id, direction, body, conversation_id, kind) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(randomUUID(), this.#now(), message.userId, message.direction, message.body, message.conversationId ?? null, message.kind ?? 'other');
+  }
+
+  /**
+   * Marks what this person last wrote as being about a customer — once the
+   * assistant or a command has worked out which one. It is what "a person is
+   * talking to this customer right now" is read from.
+   */
+  tagLastStaffMessageIn(userId: string, conversationId: string): void {
+    this.db
+      .prepare("UPDATE staff_messages SET conversation_id = ? WHERE id = (SELECT id FROM staff_messages WHERE user_id = ? AND direction = 'in' ORDER BY at DESC, rowid DESC LIMIT 1)")
+      .run(conversationId, userId);
+  }
+
+  /** When a member of staff last wrote anything about this customer. */
+  lastStaffWordAbout(conversationId: string): string | null {
+    const row = this.db
+      .prepare("SELECT MAX(at) AS at FROM staff_messages WHERE conversation_id = ? AND direction = 'in'")
+      .get(conversationId) as { at: string | null } | undefined;
+    return row?.at ?? null;
+  }
+
+  /** The most recent exchanges with one member of staff, oldest first. */
+  staffMessages(userId: string, limit = 12): StaffMessage[] {
+    return (this.db
+      .prepare('SELECT * FROM staff_messages WHERE user_id = ? ORDER BY at DESC, rowid DESC LIMIT ?')
+      .all(userId, limit) as unknown as StaffMessage[]).reverse();
+  }
+
+  /** The last thing the shop told this person about a particular customer. */
+  lastStaffMessageAboutACase(userId: string): StaffMessage | null {
+    return (this.db
+      .prepare("SELECT * FROM staff_messages WHERE user_id = ? AND direction = 'out' AND conversation_id IS NOT NULL ORDER BY at DESC, rowid DESC LIMIT 1")
+      .get(userId) as unknown as StaffMessage) ?? null;
+  }
+
+  /** The last thing the shop told this person, about anything. */
+  lastStaffMessageOut(userId: string): StaffMessage | null {
+    return (this.db
+      .prepare("SELECT * FROM staff_messages WHERE user_id = ? AND direction = 'out' ORDER BY at DESC, rowid DESC LIMIT 1")
+      .get(userId) as unknown as StaffMessage) ?? null;
+  }
+
+  /** Customer conversations with activity since `since`, newest first. */
+  recentConversations(since: string, limit = 10): (Conversation & { customer_name: string | null; customer_phone: string; last_at: string })[] {
+    return this.db
+      .prepare(
+        'SELECT c.*, cu.name AS customer_name, cu.phone AS customer_phone, MAX(m.created_at) AS last_at' +
+          ' FROM conversations c JOIN customers cu ON cu.id = c.customer_id JOIN messages m ON m.conversation_id = c.id' +
+          " WHERE c.status = 'active' GROUP BY c.id HAVING last_at >= ? ORDER BY last_at DESC LIMIT ?",
+      )
+      .all(since, limit) as unknown as (Conversation & { customer_name: string | null; customer_phone: string; last_at: string })[];
   }
 
   // --- audit -------------------------------------------------------------

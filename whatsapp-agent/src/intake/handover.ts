@@ -177,8 +177,9 @@ export class HandoverDesk {
       `${phone}\n\n` +
       `${trigger(handover)}\n\n` +
       `${recent}\n\n` +
-      `I've stopped replying to them. Use *SAY ${phone} <message>* to answer as the shop, ` +
-      `or *BACK ${phone}* to let me carry on.`
+      "I won't answer that part for you. I'll keep them company and send you anything new they say.\n\n" +
+      'Just reply in your own words — *carry on with them*, *ask them for…*, *tell them…*, or *what\'s happening?* ' +
+      `(*SAY ${phone} <message>* and *BACK ${phone}* still work).`
     );
   }
 
@@ -205,7 +206,7 @@ export class HandoverDesk {
       }
       this.#store.holdConversation(conversation.id, { reason: 'taken by hand', actor: user.id, by: user.id });
       return {
-        ownerMessage: `You have ${who}. I've stopped replying.\n\nUse *SAY ${command.phone} <message>*, then *BACK ${command.phone}* when you're done.`,
+        ownerMessage: `You have ${who}. I'll stay quiet with them and pass on anything they send.\n\nUse *SAY ${command.phone} <message>* or just tell me what to say, and *BACK ${command.phone}* (or "carry on") when you're done.`,
       };
     }
 

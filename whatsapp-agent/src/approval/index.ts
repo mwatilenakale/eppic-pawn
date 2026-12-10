@@ -385,6 +385,15 @@ export function parseOwnerReply(text: string): OwnerReply {
       : 'approve';
   let rest = match[2]!.trim();
 
+  // "Yes", "OK" and "No" decide only when they stand alone or carry nothing
+  // but a reference and a figure. "OK, you can reply to the customer" is an
+  // instruction, not an approval — and with one application pending it used
+  // to approve that application at the suggested figure.
+  const casual = /^(yes|ok|okay|no)$/.test(verb);
+  if (casual && rest && !/^([A-Za-z0-9]{4})?\s*((n\$\s?)?[\d][\d\s,.]*)?$/i.test(rest.replace(/^[\s,.:—-]+/, '').trim())) {
+    return { action: 'help', reference: null, amountCents: null, note: null, edits: {} };
+  }
+
   let reference: string | null = null;
   const referenceMatch = /^([A-Za-z0-9]{4})\b/.exec(rest);
   if (referenceMatch && !isAmount(referenceMatch[1]!)) {
@@ -409,7 +418,14 @@ export function parseOwnerReply(text: string): OwnerReply {
     rest = rest.slice(amountMatch[0].length).trim();
   }
 
-  return { action, reference, amountCents, note: rest.replace(/^[-—:]\s*/, '').trim() || null, edits: {} };
+  const note = rest.replace(/^[-—:]\s*/, '').trim() || null;
+  // A figure in the note of an approval is a figure he meant: "approve it at
+  // 3000" must not approve at the suggested amount with "it at 3000" as a
+  // remark. Ask instead.
+  if (action === 'approve' && note && /\d/.test(note)) {
+    return { action: 'help', reference, amountCents: null, note: null, edits: {} };
+  }
+  return { action, reference, amountCents, note, edits: {} };
 }
 
 function isAmount(token: string): boolean {

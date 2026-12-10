@@ -102,7 +102,7 @@ WHAT TO EXTRACT
 - answers: for outstanding "confirm" questions this message clearly answers (yes, no, or unsure), including ones further down the list. Do not guess; leave a question out if the message does not answer it.
 - Ownership, finance, account and lock questions are fraud checks: record one only when the customer has said that exact thing. "It's paid off" answers "paid off" and nothing else — it does NOT answer "bought outright, not on an account or payment plan" (something can be paid off after years on an account), nor "registered in your name", nor any finance-settlement question.
 - declined_photo_kinds: the photo kinds (from the outstanding list) they say they do not have or cannot send now. "I don't have the VIN photo" is ["vin-plate"]. Empty if none.
-- requested_amount_nad: only if they say what they hope to borrow.
+- requested_amount_nad: only if they say what they hope to borrow, as a plain number of Namibian dollars. Read it the way people type it: "50k" = 50000, "1.5k" = 1500, "R50 000" = 50000, "50 thousand" = 50000. At the amount step a bare figure is their answer. Once given, never ask for it again.
 - photo: if an image is attached, say what it shows and pick the kind from the list given, "extra" for another picture of the item, "unrelated" for something else, or "document" for an ID, licence, bank card, receipt or other personal paper. For a document, do not repeat any personal details from it.
 
 HOW TO HELP SOMEONE CHECK (from the shop's playbook)

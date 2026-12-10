@@ -101,7 +101,8 @@ describe('stepping back', () => {
     await midIntake();
     await router.handle(from(CUSTOMER, 'can you do 6000?'));
 
-    assert.match(transport.to(CUSTOMER).at(-1)!, /the manager's to decide/i);
+    assert.match(transport.to(CUSTOMER).at(-1)!, /for a member of our team to decide/i);
+    assert.doesNotMatch(transport.to(CUSTOMER).at(-1)!, /manager|owner|Lukas/i);
     assert.doesNotMatch(transport.to(CUSTOMER).join('\n'), /N\$\s?\d/, 'and still no figure');
   });
 
@@ -116,16 +117,25 @@ describe('stepping back', () => {
     assert.match(sent, /SAY \+264811000009/);
   });
 
-  test('then it says nothing at all until handed back', async () => {
+  test('then it keeps them company without announcing the handover again', async () => {
+    // It used to go silent until somebody typed BACK. Lukas, December 2026:
+    // the agent should not stop responding — acknowledge, pass things on,
+    // and not keep repeating that it has handed over.
     await midIntake();
     await router.handle(from(CUSTOMER, 'let me talk to a real person'));
-    const quietFrom = transport.to(CUSTOMER).length;
+    const before = transport.to(CUSTOMER).length;
+    const holding = transport.to(CUSTOMER).at(-1)!;
 
     await router.handle(from(CUSTOMER, 'hello?'));
     await router.handle(from(CUSTOMER, 'are you there'));
     await router.handle(from(CUSTOMER, 'iPhone 13'));
 
-    assert.equal(transport.to(CUSTOMER).length, quietFrom, 'the agent kept talking over a person');
+    const since = transport.to(CUSTOMER).slice(before);
+    assert.equal(since.length, 1, 'one acknowledgement, not one per message');
+    assert.match(since[0]!, /passed that on/);
+    assert.ok(!since.includes(holding), 'the handover is not announced again');
+    const forwarded = transport.to(OWNER).join('\n');
+    for (const said of ['hello?', 'are you there', 'iPhone 13']) assert.match(forwarded, new RegExp(said.replace('?', '\\?')), `${said} reached the person`);
   });
 
   test('but the transcript stays complete', async () => {
@@ -145,7 +155,10 @@ describe('stepping back', () => {
     const asked = transport.to(OWNER).length;
 
     await router.handle(from(CUSTOMER, 'can you do 6000?'));
-    assert.equal(transport.to(OWNER).length, asked);
+    const since = transport.to(OWNER).slice(asked);
+    assert.equal(since.filter((message) => /Someone needs you/.test(message)).length, 0, 'not escalated a second time');
+    assert.equal(since.length, 1, 'just passed on');
+    assert.match(since[0]!, /can you do 6000/);
   });
 });
 
@@ -268,7 +281,9 @@ describe('getting nowhere', () => {
 
     const quietFrom = transport.to(CUSTOMER).length;
     await router.handle(from(CUSTOMER, 'the blue one'));
-    assert.equal(transport.to(CUSTOMER).length, quietFrom);
+    const since = transport.to(CUSTOMER).slice(quietFrom);
+    assert.equal(since.length, 1);
+    assert.match(since[0]!, /passed that on/, 'acknowledged — the question is not asked a fourth time');
   });
 
   test('a conversation that is moving is never escalated', async () => {

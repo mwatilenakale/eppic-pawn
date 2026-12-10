@@ -31,6 +31,38 @@ import { log, logError } from '../log.ts';
 import { guardReply } from './guard.ts';
 import { systemPrompt, turnSchema, userPrompt, type RawTurn, type TurnContext } from './prompt.ts';
 import type { Confirmation, TurnIntent, Understanding } from './types.ts';
+import {
+  STAFF_ACTIONS, heldSystemPrompt, heldTurnSchema, heldUserPrompt, staffSystemPrompt, staffTurnSchema, staffUserPrompt,
+  type HeldTurnInput, type RawHeldTurn, type RawStaffTurn, type StaffAction, type StaffTurnInput,
+} from './staff.ts';
+
+/** What a message from Lukas or staff means. Checked again in code before anything is done. */
+export interface StaffReading {
+  action: StaffAction;
+  caseRef: string | null;
+  messageToCustomer: string | null;
+  verbatim: boolean;
+  decisionCommand: string | null;
+  bookCommand: string | null;
+  replyToStaff: string | null;
+  reasoning: string;
+}
+
+/** The AI's answer to a customer while a person has their conversation. */
+export interface HeldReading {
+  /** Already through the guard; null when there is nothing to say or it failed. */
+  reply: string | null;
+  summaryForStaff: string;
+  photo: { kind: string; shows: string } | null;
+  replyRejected?: string;
+}
+
+export interface JsonCallResult<T> {
+  value: T | null;
+  outcome: CallOutcome;
+  reason: string;
+  latencyMs: number;
+}
 
 const CHAT_ENDPOINT = 'https://api.openai.com/v1/chat/completions';
 const TRANSCRIBE_ENDPOINT = 'https://api.openai.com/v1/audio/transcriptions';
@@ -178,6 +210,89 @@ export class ConversationBrain {
       const timedOut = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
       logError('ai.understand_failed', error, { model: this.model, via: request.via, ms: latencyMs, timeout: timedOut });
       return { ...base, outcome: timedOut ? 'timeout' : 'error', reason: errorText(error), latencyMs };
+    }
+  }
+
+  /**
+   * Reads a message from Lukas or a member of staff against the open cases.
+   * Never throws; on any failure the caller falls back to plain-word rules.
+   */
+  async readStaff(input: StaffTurnInput): Promise<JsonCallResult<StaffReading>> {
+    const result = await this.#json<RawStaffTurn>('eppic_staff_turn', staffSystemPrompt(this.#options.rules), [{ type: 'text', text: staffUserPrompt(input) }], staffTurnSchema(), 'staff');
+    if (!result.value) return { ...result, value: null };
+    const raw = result.value;
+    const action = (STAFF_ACTIONS as readonly string[]).includes(raw.action) ? (raw.action as StaffAction) : 'clarify';
+    const reading: StaffReading = {
+      action,
+      caseRef: raw.case_ref && input.cases.some((entry) => entry.ref === raw.case_ref) ? raw.case_ref : null,
+      messageToCustomer: raw.message_to_customer?.trim() ? raw.message_to_customer.trim().slice(0, 1000) : null,
+      verbatim: Boolean(raw.verbatim),
+      decisionCommand: raw.decision_command?.trim() ? raw.decision_command.trim().slice(0, 120) : null,
+      bookCommand: raw.book_command?.trim() ? raw.book_command.trim().slice(0, 80) : null,
+      replyToStaff: raw.reply_to_staff?.trim() ? raw.reply_to_staff.trim().slice(0, 800) : null,
+      reasoning: (raw.reasoning ?? '').slice(0, 600),
+    };
+    log('ai.staff_understood', { role: input.role, action: reading.action, case: reading.caseRef ?? 'none', ms: result.latencyMs });
+    return { ...result, value: reading };
+  }
+
+  /** Talks to a customer while a person has their conversation. Never throws. */
+  async heldReply(input: HeldTurnInput, image: { content: Buffer; mimeType: string } | null): Promise<JsonCallResult<HeldReading>> {
+    const content: unknown[] = [{ type: 'text', text: heldUserPrompt({ ...input, hasImage: Boolean(image) }) }];
+    if (image) content.push({ type: 'image_url', image_url: { url: `data:${image.mimeType};base64,${image.content.toString('base64')}`, detail: 'high' } });
+    const result = await this.#json<RawHeldTurn>('eppic_held_turn', heldSystemPrompt(this.#options.rules), content, heldTurnSchema(), 'held');
+    if (!result.value) return { ...result, value: null };
+    const raw = result.value;
+    const reply = (raw.reply ?? '').trim();
+    const guard = reply ? guardReply(reply, { ownerName: this.#options.ownerName }) : { ok: true as const };
+    const manager = reply && /\bmanager\b/i.test(reply);
+    const rejected = !guard.ok ? (guard as { reason: string }).reason : manager ? 'names the manager during a handover' : undefined;
+    const reading: HeldReading = {
+      reply: reply && !rejected ? reply : null,
+      summaryForStaff: (raw.summary_for_staff ?? '').trim().slice(0, 400),
+      photo: raw.photo ? { kind: String(raw.photo.kind).toLowerCase().trim(), shows: String(raw.photo.shows ?? '').slice(0, 300) } : null,
+      ...(rejected ? { replyRejected: rejected } : {}),
+    };
+    log('ai.held_reply', { image: Boolean(image), replied: Boolean(reading.reply), rejected: rejected ?? undefined, ms: result.latencyMs });
+    return { ...result, value: reading };
+  }
+
+  /** One strict-JSON chat call, counted against the shared budget. */
+  async #json<T>(name: string, system: string, content: unknown[], schema: Record<string, unknown>, label: string): Promise<JsonCallResult<T>> {
+    const started = Date.now();
+    const refusal = this.#gate('conversation', this.model);
+    if (refusal) return { value: null, outcome: 'refused', reason: refusal, latencyMs: 0 };
+    const body: Record<string, unknown> = {
+      model: this.model,
+      messages: [{ role: 'system', content: system }, { role: 'user', content }],
+      response_format: { type: 'json_schema', json_schema: { name, strict: true, schema } },
+      store: false,
+    };
+    if (/^(gpt-5|o\d)/.test(this.model)) body['reasoning_effort'] = process.env['OPENAI_CHAT_REASONING'] ?? 'low';
+    try {
+      const response = await this.#fetch(CHAT_ENDPOINT, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${this.#options.apiKey}`, 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(this.#options.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+      });
+      if (!response.ok) throw new Error(`OpenAI returned ${response.status}: ${(await response.text()).slice(0, 300)}`);
+      const payload = (await response.json()) as {
+        choices?: { message?: { content?: string | null; refusal?: string | null } }[];
+        usage?: { prompt_tokens?: number; completion_tokens?: number };
+      };
+      this.#options.budget?.record('conversation', {
+        model: this.model, promptTokens: payload.usage?.prompt_tokens ?? 0, completionTokens: payload.usage?.completion_tokens ?? 0,
+      });
+      const message = payload.choices?.[0]?.message;
+      if (message?.refusal) throw new Error(`model refused: ${message.refusal.slice(0, 200)}`);
+      if (!message?.content) throw new Error('empty answer');
+      return { value: JSON.parse(message.content) as T, outcome: 'ok', reason: '', latencyMs: Date.now() - started };
+    } catch (error) {
+      const latencyMs = Date.now() - started;
+      const timedOut = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
+      logError(`ai.${label}_failed`, error, { model: this.model, ms: latencyMs, timeout: timedOut });
+      return { value: null, outcome: timedOut ? 'timeout' : 'error', reason: errorText(error), latencyMs };
     }
   }
 
