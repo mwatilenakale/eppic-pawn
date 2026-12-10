@@ -18,6 +18,7 @@ import { EvidenceValuator } from './valuator/evidence-valuator.ts';
 import { NightlyRefresh } from './valuator/nightly-refresh.ts';
 import { Benchmark } from './valuator/benchmark.ts';
 import { PhotoRetention } from './store/retention.ts';
+import { CollectionsScheduler } from './book/collections-scheduler.ts';
 import { MarketResearcher } from './valuator/research.ts';
 import { pricesRequest } from './web/prices.ts';
 import { valueCheckerRequest } from './web/value-checker.ts';
@@ -154,6 +155,10 @@ export function buildServer(
   // Enquiry photos deleted once the enquiry has ended (store/retention.ts) —
   // only on a database this server opened itself, never a test's.
   const stopRetention = ownsStore && store.media ? new PhotoRetention(store, rules).start() : () => {};
+  // Loan reminders and final notices (task 008, book/collections-scheduler.ts),
+  // through the router's delivery path so a failure reaches the owner. Only on a
+  // database this server opened itself: a test's store gets no timer.
+  const stopCollections = ownsStore ? new CollectionsScheduler(store, router.collections).start() : () => {};
   const inFlight = new Set<Promise<void>>();
   const mailer = overrides.verificationMailer ?? verificationMailer(config);
   const server = createServer((request, response) => {
@@ -168,6 +173,7 @@ export function buildServer(
   const shutdown = async (): Promise<void> => {
     stopRefresh();
     stopRetention();
+    stopCollections();
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
     await Promise.allSettled([...inFlight]);
     if (ownsStore) store.close();

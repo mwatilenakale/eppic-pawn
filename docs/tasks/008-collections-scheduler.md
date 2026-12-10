@@ -1,6 +1,13 @@
 # 008 — Firing the collections notices
 
-**Status:** OPEN — Claude's. Not for Codex.
+**Status:** DONE locally — Claude, 2026-12-10 (`src/book/collections-scheduler.ts`). Not pushed.
+Hosting is settled (one always-on Render process), so the scheduler runs in
+the server process every 15 minutes, sending only 09:00–18:00 Windhoek time.
+That window is a job setting, not a playbook rule; it should come from the
+playbook's opening hours once T4 parses them. Diagnostics card "Loan
+reminders" turns red on a missing day's run, a failed notice or a missed
+final notice. Meta templates `eppic_payment_reminder_v1` / `eppic_final_notice_v1`
+must be approved, or notices outside the 24 h window fail (visibly).
 **Depends on:** 004 (the `Collections` service it schedules).
 
 ## Why this is mine rather than Codex's

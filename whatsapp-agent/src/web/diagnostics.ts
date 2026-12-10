@@ -33,6 +33,9 @@ import { checkStorage, looksLikeMountedDisk } from '../storage-health.ts';
 import { Budget, dollars } from '../ai/budget.ts';
 import { escapeHtml } from '../html.ts';
 import { THEME } from './theme.ts';
+import { Collections } from '../book/collections.ts';
+import { CollectionsScheduler, SEND_FROM_HOUR, businessHour } from '../book/collections-scheduler.ts';
+import { addBusinessDays, businessDate } from '../business-date.ts';
 
 const GRAPH = 'https://graph.facebook.com/v21.0';
 
@@ -96,6 +99,7 @@ export async function runChecks(
   store: Store,
   rules: Rules,
   fetchImpl: typeof globalThis.fetch = fetch,
+  now: () => Date = () => new Date(),
 ): Promise<Check[]> {
   const checks: Check[] = [];
 
@@ -140,6 +144,9 @@ export async function runChecks(
 
   // --- is the AI actually reading the conversation? -----------------------
   checks.push(conversationCheck(config, store));
+
+  // --- are loan reminders and final notices going out? --------------------
+  checks.push(collectionsCheck(store, rules, now));
 
   // --- can it email an application link? ---------------------------------
   checks.push({
@@ -275,6 +282,43 @@ async function checkSubscription(config: Config, fetchImpl: typeof globalThis.fe
       detail: `${apps.length} app${apps.length === 1 ? '' : 's'} subscribed: ${apps.map((a) => a.whatsapp_business_api_data?.name ?? 'unnamed').join(', ')}` };
   } catch (error) {
     return { name: 'Webhook subscription', state: 'unknown', detail: `could not reach Meta: ${(error as Error).message}` };
+  }
+}
+
+/**
+ * Task 008: a scheduler that silently stops is worse than none, because the
+ * overdue list keeps looking handled. Red when the last expected day has no
+ * run, when a notice failed or was interrupted, or when a final notice's only
+ * day passed unsent.
+ */
+export function collectionsCheck(store: Store, rules: Rules, now: () => Date = () => new Date()): Check {
+  const name = 'Loan reminders';
+  try {
+    const at = now(), today = businessDate(at);
+    // Allow the first hour of sending for the first tick; before that, yesterday is the last expected run.
+    const expected = businessHour(at) >= SEND_FROM_HOUR + 1 ? today : addBusinessDays(today, -1);
+    const collections = new Collections(store, rules, null, { clock: now });
+    const scheduler = new CollectionsScheduler(store, collections, now);
+    const last = scheduler.lastRun(), ranExpected = scheduler.lastRun(expected);
+    const missed = collections.missedFinalNotices().length;
+    const review = store.collectionNoticesNeedingReview();
+    const problems = [
+      !last ? null : !ranExpected ? `no run on ${expected}` : null,
+      review ? `${review} notice${review === 1 ? '' : 's'} failed or interrupted` : null,
+      missed ? `${missed} final notice${missed === 1 ? '' : 's'} missed` : null,
+    ].filter(Boolean);
+    return {
+      name,
+      state: problems.length ? 'bad' : last ? 'ok' : 'unknown',
+      detail: last
+        ? `last run ${last.at} (${last.day}): ${last.sent} sent, ${last.failed} failed${problems.length ? ` · ${problems.join(' · ')}` : ''}`
+        : `no run recorded yet; the first one is after ${SEND_FROM_HOUR}:00 Windhoek time${problems.length ? ` · ${problems.join(' · ')}` : ''}`,
+      fix: problems.length
+        ? 'Check the Render logs for "collections". A failed notice is never retried automatically: contact the customer yourself. A missed final notice means the loan needs your decision before the item is sold.'
+        : undefined,
+    };
+  } catch (error) {
+    return { name, state: 'bad', detail: error instanceof Error ? error.message : String(error), fix: 'The playbook collections section changed; the scheduler needs review.' };
   }
 }
 
