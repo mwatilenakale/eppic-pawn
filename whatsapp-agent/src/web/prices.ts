@@ -273,7 +273,38 @@ function demand(store: Store): string {
   if (!totals.checks) return '<p>No Value Checker use in the last 7 days.</p>';
   const served = totals.checks - (totals.searched ?? 0);
   return `<p>${totals.checks} checks in 7 days · ${served} answered from the database without a search (${Math.round(100 * served / totals.checks)}%) · ${totals.converted ?? 0} went on to pawn, sell or ask.</p>
+${speed(store, since)}
 <ul class="plain">${top.map((row) => `<li>${esc(row.label)} — ${row.n}</li>`).join('')}</ul>`;
+}
+
+/**
+ * How long visitors waited for an answer, split by whether the database
+ * already knew the item (process review T1). Checks from before this was
+ * recorded have no `cache` and are left out rather than guessed.
+ */
+function speed(store: Store, since: string): string {
+  const rows = store.db.prepare(
+    'SELECT cache, duration_ms FROM value_checks WHERE at >= ? AND cache IS NOT NULL',
+  ).all(since) as { cache: 'hit' | 'miss'; duration_ms: number | null }[];
+  if (!rows.length) return '<p class="muted">Answer times: none recorded yet.</p>';
+  const hits = rows.filter((row) => row.cache === 'hit').length;
+  const line = (cache: 'hit' | 'miss', label: string): string => {
+    const times = rows.filter((row) => row.cache === cache && row.duration_ms !== null).map((row) => row.duration_ms!);
+    if (!times.length) return `<li>${label}: no answers seen yet</li>`;
+    return `<li>${label}: median ${seconds(percentile(times, 50))}, slowest 1 in 10 over ${seconds(percentile(times, 90))} (${times.length} answered)</li>`;
+  };
+  return `<p>Hit rate ${Math.round(100 * hits / rows.length)}% (${hits} of ${rows.length} checks the database already knew).</p>
+<ul class="plain">${line('hit', 'Known items')}${line('miss', 'Items that needed a search')}</ul>`;
+}
+
+/** Nearest-rank percentile of a non-empty list. */
+export function percentile(values: number[], p: number): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(p / 100 * sorted.length) - 1))]!;
+}
+
+function seconds(ms: number): string {
+  return ms < 10_000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms / 1000)} s`;
 }
 
 /** What last night's refresh did, and what is lined up for tonight. Read-only. */

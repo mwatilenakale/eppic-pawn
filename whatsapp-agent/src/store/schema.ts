@@ -1131,6 +1131,17 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE item_photos ADD COLUMN discarded_at TEXT;
   ALTER TABLE web_application_uploads ADD COLUMN discarded_at TEXT;
   `,
+
+  // 29 — how fast a value check answers (process review T1, 03 §2: measure
+  // before optimising). `cache` says whether the database already had enough
+  // fresh prices ('hit') or a search was needed or wanted ('miss').
+  // `duration_ms` runs from the form's submission to the first result page
+  // that shows an answer rather than "checking prices": what the visitor
+  // waited. It stays empty if they never saw an answer.
+  `
+  ALTER TABLE value_checks ADD COLUMN cache TEXT CHECK (cache IN ('hit', 'miss'));
+  ALTER TABLE value_checks ADD COLUMN duration_ms INTEGER CHECK (duration_ms >= 0);
+  `,
 ];
 
 

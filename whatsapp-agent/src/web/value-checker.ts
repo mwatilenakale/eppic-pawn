@@ -233,9 +233,10 @@ async function submit(req: IncomingMessage, res: ServerResponse, options: ValueC
     productKey = answer.product.key;
   }
   store.db.prepare(
-    `INSERT INTO value_checks (id, at, category_slug, description, attributes, product_key, client_hash, research, outcome)
-     VALUES (?,?,?,?,?,?,?,?,'pending')`,
-  ).run(id, now.toISOString(), category.slug, read.description, JSON.stringify(read.attributes), productKey, client, research);
+    `INSERT INTO value_checks (id, at, category_slug, description, attributes, product_key, client_hash, research, outcome, cache)
+     VALUES (?,?,?,?,?,?,?,?,'pending',?)`,
+  ).run(id, now.toISOString(), category.slug, read.description, JSON.stringify(read.attributes), productKey, client, research,
+    research === 'not-needed' ? 'hit' : 'miss');
   res.writeHead(303, { location: `/value/${id}` });
   res.end();
 }
@@ -327,6 +328,11 @@ async function resultPage(options: ValueCheckerOptions, check: CheckRow): Promis
     answer?.appraisal?.confidence ?? null,
     check.id,
   );
+  // The first answer the visitor sees ends the wait; later reloads don't move it.
+  if (outcome !== 'researching') {
+    store.db.prepare('UPDATE value_checks SET duration_ms = ? WHERE id = ? AND duration_ms IS NULL')
+      .run(Math.max(0, now.getTime() - Date.parse(check.at)), check.id);
+  }
 
   const label = answer?.product.label ?? check.description;
   const head = `<p><a href="/value?category=${esc(check.category_slug)}">← Check another ${esc(singular(category?.label ?? 'items'))}</a></p>

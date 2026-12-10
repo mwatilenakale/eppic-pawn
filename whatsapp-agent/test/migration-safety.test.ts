@@ -29,8 +29,11 @@ function productionLikeDatabase(): { path: string; customerId: string; conversat
 
   // Back to the shape the live database has today: version 26 (deployed
   // 10 December 2026), before the accuracy benchmark (27) and the photo
-  // retention record (28). Upgrading across both covers either case.
+  // retention record (28), and value check timing (29). Upgrading across all
+  // of them covers each case.
   const db = new DatabaseSync(path);
+  db.exec('ALTER TABLE value_checks DROP COLUMN cache');
+  db.exec('ALTER TABLE value_checks DROP COLUMN duration_ms');
   db.exec('DROP TABLE benchmark_runs');
   db.exec('DROP TABLE benchmark_cases');
   db.exec('ALTER TABLE item_photos DROP COLUMN bytes');

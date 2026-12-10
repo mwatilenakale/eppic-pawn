@@ -24,6 +24,7 @@ import { buildServer } from '../src/server.ts';
 import { MemoryTransport } from '../src/whatsapp/transport.ts';
 import { displayAmount, displayRange } from '../src/web/value-checker.ts';
 import { formatAmount } from '../src/money.ts';
+import { percentile } from '../src/web/prices.ts';
 
 const rules = loadRules();
 const NOW = new Date('2026-12-10T10:00:00Z');
@@ -299,8 +300,39 @@ describe('the public Value Checker', () => {
     assert.doesNotMatch(page, /Estimated value in Namibia/);
     assert.equal(calls.n, 1);
 
-    await follow(await check({ ...phone, grade: 'C' }));
+    const second = await check({ ...phone, grade: 'C' });
+    await follow(second);
     assert.equal(calls.n, 1, 'a second visitor, same product: no search');
+
+    // Process review T1: each check records whether the database knew the
+    // item, and how long the visitor waited for an answer.
+    const timing = (response: Response) => web.db.prepare('SELECT cache, duration_ms FROM value_checks WHERE id = ?')
+      .get(/\/value\/([a-z0-9]{12})/.exec(response.headers.get('location')!)![1]!) as { cache: string; duration_ms: number | null };
+    const miss = timing(first);
+    const hit = timing(second);
+    assert.equal(miss.cache, 'miss');
+    assert.equal(hit.cache, 'hit');
+    assert.ok(miss.duration_ms !== null && miss.duration_ms >= 0, 'the miss is timed once its answer is shown');
+    assert.ok(hit.duration_ms !== null && hit.duration_ms >= 0, 'the hit is timed on its first page');
+
+    // A reload later does not stretch the wait already recorded.
+    await fetch(base + second.headers.get('location')!);
+    assert.equal(timing(second).duration_ms, hit.duration_ms);
+  });
+
+  test("the owner's Prices page shows the hit rate and answer times", async () => {
+    const owner = web.ensureUser({ name: 'Lukas', phone: '+264811110000', role: 'owner' });
+    const page = await (await fetch(`${base}/staff/${web.issueStaffToken(owner.id).token}/prices`)).text();
+    assert.match(page, /Hit rate 50% \(1 of 2 checks the database already knew\)/);
+    assert.match(page, /Known items: median \d+\.\d s, slowest 1 in 10 over \d+\.\d s \(1 answered\)/);
+    assert.match(page, /Items that needed a search: median \d+\.\d s/);
+  });
+
+  test('percentile is nearest-rank', () => {
+    assert.equal(percentile([5], 90), 5);
+    assert.equal(percentile([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 50), 5);
+    assert.equal(percentile([10, 1, 9, 2, 8, 3, 7, 4, 6, 5], 90), 9);
+    assert.equal(percentile([100, 200], 90), 200);
   });
 
   test('once the category is cleared, a passing item shows a range — with borrow and sell options', async () => {
