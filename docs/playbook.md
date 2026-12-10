@@ -3,6 +3,36 @@
 Windhoek. WhatsApp: 081-813-1462. Run solo, alongside an FNB job (can't get
 FNB financing for this because of the conflict of interest).
 
+**Address: 11 Delius Street, Windhoek West, Windhoek.**
+
+**Opening hours:**
+
+| Day | Open |
+|---|---|
+| Monday to Friday | 08:00 – 17:00 |
+| Saturday | 09:00 – 15:00 |
+| Sunday | Closed |
+| Public holidays | Closed |
+
+Lukas, 10 December 2026. Kept here, not in code, like the WhatsApp number:
+the address goes on every loan agreement, the website and the message telling
+a customer where to come, and a copy typed into any of those goes stale the
+day the shop moves. The same goes for the hours, which decide what visit
+times a customer is offered and when reminders may be sent. Change them here.
+
+Saturdays are open: *"I really don't want to work on Saturdays. Okay, we are
+open on Saturdays actually, from 9 to 3."* Closing them is one line above.
+
+Public holidays are Namibia's, under the Public Holidays Act 26 of 1990. Two
+rules in it matter for booking: when a holiday falls on a **Sunday, the
+Monday after is a holiday too** (section 1(2)); and the **President can
+declare extra holidays by proclamation** (section 1(3)) — as for President
+Geingob's funeral in February 2024, which also made the following Monday a
+holiday. **[decide]** The year's dates still need to be listed somewhere the
+system can read, in a form Lukas can add a proclaimed day to on short notice.
+Until they are, nothing stops a customer being offered a visit on a day the
+shop is shut.
+
 **Customers are told "our team", never a name.** Every message a customer
 reads says the decision is our team's — not Lukas's. He is named freely in
 messages to him, on the staff screens, and in the records; he is not named to

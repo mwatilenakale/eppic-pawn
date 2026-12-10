@@ -172,13 +172,19 @@ be.
 
 > *"Great — we'll be expecting you. When suits you: today, or tomorrow?"*
 
+Offer the **next two days the shop is open**, not literally today and
+tomorrow — on a Saturday afternoon that is *"Monday or Tuesday?"* — and only
+times inside the opening hours in the playbook header. Never offer a public
+holiday.
+
 Then, once they answer:
 
 > *"Perfect — see you tomorrow at about 10.*
 >
 > *Bring: the phone, its charger if you have it, and your ID* (playbook
 > section 5).
-> *Where: [address] — [map link]. We're open [opening hours].*
+> *Where: [address — playbook header] — [map link]. We're open [hours for
+> that day — playbook header].*
 > *Your reference: **EP-1234**.*
 >
 > *I'll check in with you before you come. If anything changes, just reply
@@ -209,7 +215,9 @@ Rules the plan keeps:
 1. **One follow-up after a missed visit, then stop.** A customer who does not
    answer that has decided. More messages cost money and goodwill.
 2. **Never between 20:00 and 08:00**, Windhoek time. A reminder that wakes
-   someone up is not excellent communication.
+   someone up is not excellent communication. For a visit at opening time,
+   there is no "hour before" inside those hours — so the evening-before
+   message asks *"still coming at 8?"* instead.
 3. **Every message is answerable with one word or one time.** No customer
    should have to work out how to reply.
 4. **A reply always resets the plan** to whatever they now say.
@@ -313,7 +321,9 @@ All counted from stored conversations.
 | Questions | the long checklist on WhatsApp | the short pricing set the website already uses |
 | Screenshot shortcut | photos are read | say so in each question, so customers use it |
 | Our team sees photos | listed as text, not sent | the photos themselves, in the approval message |
-| Step G — where and when | **no address or opening hours anywhere in the system** | the real address, hours and a map link |
+| Step G — where and when | address and hours now in the playbook header; **nothing reads them yet** | the confirmation, the `/visit` page and the booking all read them from the playbook |
+| Loan agreement | pawnbroker shown as *"Windhoek, Namibia"*, hard-coded in `src/contract/document.ts` | the address from the playbook, as the WhatsApp number already is |
+| Public holidays | not known to the system | the year's dates, plus any day the President proclaims, so none is ever offered |
 | Agreeing a visit time | not asked | *"today, or tomorrow?"* before anything else |
 | Reminders | none | the plan in step G |
 | Check-in on arrival | none | staff mark the customer arrived; reminders stop |
@@ -323,10 +333,14 @@ All counted from stored conversations.
 
 ## 11. Open decisions
 
-1. **The shop's address and opening hours.** Step G cannot say *"we're
-   waiting for you"* without them, and the website currently tells customers
-   to confirm both with staff. They belong in the playbook header, next to the
-   WhatsApp number. The same gap reaches the loan agreement: the pawnbroker's
+1. ~~**The shop's address and opening hours.**~~ — **answered 10 December
+   2026**, and in the playbook header next to the WhatsApp number, not in code:
+   11 Delius Street, Windhoek West; weekdays 08:00–17:00, Saturdays
+   09:00–15:00, closed Sundays and public holidays. Still to do: the year's
+   public holiday dates, in a form the owner can add a proclaimed day to; and
+   the code reading all of this — see section 10. Previously: step G could not
+   say *"we're waiting for you"* without them, and the website told customers
+   to confirm both with staff. The same gap reaches the loan agreement: the pawnbroker's
    details on a signed contract read only *"Windhoek, Namibia"*
    (`src/contract/document.ts`). A contract the customer signs should carry
    the business's physical address — worth raising in the legal review (open
