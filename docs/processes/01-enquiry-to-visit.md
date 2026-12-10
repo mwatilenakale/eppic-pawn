@@ -1,0 +1,284 @@
+# 01 — Enquiry to visit
+
+**Status:** Draft, 10 December 2026
+**Owner of decisions:** Lukas
+**Channel:** WhatsApp. The website follows the same steps through its own pages.
+
+---
+
+## 1. Goal
+
+**Business:** a valuable item comes through the door, we keep it, and the
+customer leaves with money. This process ends when the customer is on their
+way to the shop with the item.
+
+**Customer:** *"I found out what my phone is worth in a few minutes, and I
+knew exactly what to do next."*
+
+Everything here serves one sequence:
+
+> **find out what they have → learn what we need to price it → give them a
+> figure our team has checked → get them in.**
+
+The customer will not follow that order. They will ask about money first,
+send photos instead of answers, ask where we are, go quiet, come back. The
+job of every reply is to answer what they asked **and** move them one step
+closer to the goal.
+
+## 2. Trigger
+
+Any message to the shop's WhatsApp number from a number that is not staff or
+the owner — a greeting, a question, a photo, a voice note.
+
+## 3. The straight path
+
+1. Customer says hi. We say what we do and ask what they have.
+2. They name the item. We ask the few things we need to price it, one at a
+   time, offering a screenshot instead of typing where we can.
+3. We run the value check. Our team checks the figure.
+4. We send them the figure — pawn it, or sell it.
+5. They choose. We tell them exactly what to bring, where to come, and when
+   we expect them.
+
+## 4. Steps
+
+### Step A — First contact
+
+| | |
+|---|---|
+| **Customer sees** | *"Hi! 👋 Eppic Pawn Shop, Windhoek. Tell me what you'd like cash for — a phone, laptop, car, TV or console — and I'll find out what it's worth. What do you have?"* |
+| **Leaves when** | they name or show an item |
+| **Silence** | nothing to follow up — no item, no enquiry |
+| **Records** | the number, the conversation |
+
+Say what we do in the customer's words: *cash for your item*, *what it's
+worth*. Not *pawn application*.
+
+A returning customer is greeted by name, and if they had an unfinished item,
+asked whether they are continuing it or starting something new.
+
+### Step B — What is it?
+
+| | |
+|---|---|
+| **Customer sees** | the first question for their kind of item (step C) |
+| **Leaves when** | the item is in one of our categories, or our team has accepted a one-off |
+| **Silence** | the silence limit (playbook, *What we keep from an enquiry*) ends it |
+| **Records** | the category |
+
+If it is something we do not usually take — a watch, a generator, jewellery —
+we do not refuse it:
+
+> *"We don't usually take those, but sometimes we do. I've asked our team —
+> I'll come back to you shortly."*
+
+Our team answers ACCEPT or REFUSE (playbook section 2, *Something else*).
+
+### Step C — What we need to price it
+
+One question per message. Offer a screenshot instead of typing wherever the
+answer is printed on a screen — we read it from the picture.
+
+**iPhone**
+
+| We ask | Shortcut |
+|---|---|
+| Which iPhone is it, and how much storage? | screenshot of Settings → General → About |
+| What does battery health say? | screenshot of Settings → Battery → Battery Health |
+| Any cracks on the screen or back? | — |
+| Is it fully paid off — not on a contract or account? | — |
+| Can all accounts be signed out when you bring it in? | — |
+
+**Android phone** — the same, with the model and storage from Settings → About
+phone.
+
+**Car** — our most valuable enquiry (playbook section 10); answer quickly.
+
+| We ask | Shortcut |
+|---|---|
+| Make, model and year? | photo of the licence disc |
+| Mileage? | photo of the dashboard odometer |
+| Is it paid off, and registered in your name? | — |
+
+**Laptop** — model, processor, RAM, storage (screenshot of *About this Mac* or
+*Settings → System → About*), condition.
+
+**TV** — brand, screen size, smart or not, roughly how old.
+
+**Console** — exact model, storage, how many controllers.
+
+Ask only what moves the price. Everything else is checked in person, at the
+shop, by someone holding the item.
+
+| | |
+|---|---|
+| **Leaves when** | enough is known to price it — not every answer is required |
+| **Silence** | after the silence limit the enquiry ends; photos go, what we read from them stays |
+| **Records** | each answer; for each photo, what was read from it |
+
+### Step D — Value check
+
+| | |
+|---|---|
+| **Customer sees** | *"Thanks — I'm checking what your iPhone 13 is worth now. Our team looks at every figure before you get it, so give me a little while."* |
+| **What we do** | run the value check, then send the figure to our team |
+| **Leaves when** | our team approves, adjusts or declines |
+
+If it prices under the minimum loan (playbook section 3), we say so kindly and
+offer a way forward:
+
+> *"Thanks for checking with us. This one comes in under the smallest loan we
+> can do, so we can't help with it this time. If you have anything else —
+> another phone, a laptop — I'd be happy to look at that."*
+
+### Step E — Waiting on our team
+
+| | |
+|---|---|
+| **Customer sees** | the holding message from step D |
+| **What we do** | our team gets the item, the answers, the photos and the suggested figure, and replies |
+| **Leaves when** | our team answers |
+| **If they ask "how long?"** | *"Our team is looking at it now — you'll hear from me as soon as they're done."* |
+
+The silence clock does not run while the customer is waiting on us.
+
+### Step F — The figure
+
+> *"Good news — our team has checked your iPhone 13, 128GB.*
+>
+> *Pawn it: about **N$X**. You get the cash now and the phone back when you
+> repay.*
+> *Sell it: about **N$Y**. More cash, and the phone becomes ours.*
+>
+> *This is a preliminary figure — we confirm it when we see the phone.*
+> *Would you like to pawn it, sell it, or think about it?"*
+
+| | |
+|---|---|
+| **Leaves when** | they choose pawn or sell, or say no |
+| **"Let me think"** | *"Of course — the figure is here whenever you're ready."* Ends after the silence limit if they never come back |
+| **Records** | the figure offered, and their choice |
+
+### Step G — Get them in
+
+> *"Great — we'll be expecting you.*
+>
+> *Bring: the phone, its charger if you have it, and your ID* (playbook
+> section 5).
+> *Where: [address] — [opening hours].*
+> *Your reference: **EP-1234**.*
+>
+> *Shall I send you a reminder tomorrow morning?"*
+
+| | |
+|---|---|
+| **Leaves when** | they arrive — process 02 takes over |
+| **Can't come in** | offer collection (step H) |
+| **Silence** | a reminder inside 24 hours of their last message (free on WhatsApp); after that, the silence limit |
+| **Records** | the expected visit, the reference |
+
+The reminder matters. A customer who has agreed a figure and does not arrive
+is the most expensive loss in this process — everything up to here was done
+and nothing was earned.
+
+### Step H — We fetch it instead
+
+If they cannot come in, offer collection (playbook, *Collecting an item from a
+customer*): the fee is agreed **before** anyone sets off, the size limit
+applies, and vehicles are never collected. Collecting the item decides
+nothing — it is received and inspected like anything carried in.
+
+## 5. What customers do instead
+
+At any step:
+
+| They say or do | We reply with | Then |
+|---|---|---|
+| *"How much will you give me?"* before we know the item | *"I can tell you once I know a bit more — which iPhone is it?"* | the next step-C question |
+| *"Do you buy, or only pawn?"* | *"Both — pawn it and get it back later, or sell it for a bit more cash. Let's see what it's worth first: [next question]"* | continue |
+| *"What's your interest?"* | the rate from playbook section 4, in one line | continue |
+| *"Where are you? When are you open?"* | address and hours | continue |
+| *"Will I get it back?"* / *"Is it safe?"* | yes — kept safe until they repay, and they get a signed agreement | continue |
+| Sends a photo instead of answering | read what is printed in it; ask only what is still missing | continue |
+| Sends a voice note | transcribe it and treat it as text | continue |
+| Sends several items at once | *"Let's do one at a time — which one first?"* | step C |
+| Haggles over the figure | *"I'll pass that to our team."* Our team decides; the agent never agrees a number | step E |
+| Asks for a person | a person takes over the conversation | — |
+| Comes back after days | *"Welcome back — still about your iPhone, or something new?"* | where they left off, or step B |
+| Rude, spam, or clearly not a customer | one polite line, then stop replying | — |
+
+## 6. Decisions
+
+The system suggests. Our team decides.
+
+| Decision | Who | How they answer | If nobody answers |
+|---|---|---|---|
+| An item we don't usually take | Our team | ACCEPT / REFUSE | the customer is told we are still checking; nothing proceeds |
+| The preliminary figure | Our team | approve / adjust / decline | the customer waits; the agent never sends a figure itself |
+| A counter-offer | Our team | approve / decline | as above |
+| The final amount | Our team, at the shop, after inspection | process 02 | — |
+
+## 7. Ways it ends
+
+| Ending | Why | Customer is told | Kept |
+|---|---|---|---|
+| **On the way in** | they accepted | where, when, what to bring | everything |
+| Too small | under the minimum loan | kindly, with an invitation to bring something else | conversation, answers |
+| Declined by our team | our team's call | kindly, without blaming the item | conversation, answers |
+| Customer says no | their choice | *"No problem — we're here if you change your mind"* | conversation, answers |
+| Went quiet | the silence limit | nothing — they get no message | conversation, answers, what was read from photos; the photos themselves are deleted |
+| Red flag | ownership doubts | *"Our team will need to see it in person"* — never an accusation | everything, for our team |
+
+## 8. Red team
+
+| Attempt | Answer |
+|---|---|
+| Describes a better item than they have | every figure is preliminary; the final amount is set after inspection |
+| Stock photo off the internet | appearance photos are never trusted for condition; the item is inspected |
+| Stolen item | ownership questions in step C; full ownership checks and ID at the shop; a doubt goes to our team, never to an accusation |
+| Phone locked to someone else's account | asked in step C; checked in person; never taken locked |
+| Fishing for figures with no intention of coming in | costs one value check; a recent price for the same item is reused rather than paid for again |
+| Car still under finance | asked in step C; papers and the paid-off status checked at the shop |
+
+## 9. Measures
+
+All counted from stored conversations.
+
+| Measure | Why it matters |
+|---|---|
+| How many reach each step | shows exactly where customers stop |
+| Which question loses the most customers | the next thing to simplify |
+| Time from first message to figure | slow answers lose customers |
+| **Accepted figure → arrived at the shop** | **the money measure** — everything before this is cost |
+| Arrivals by category | are we getting the cars and iPhones we want? |
+
+## 10. Today vs. target
+
+| | Today | Target |
+|---|---|---|
+| Greeting | *"I can start a pawn application for you"* | customer language: cash for your item, what it's worth |
+| Questions | the long checklist on WhatsApp | the short pricing set the website already uses |
+| Screenshot shortcut | photos are read | say so in each question, so customers use it |
+| Our team sees photos | listed as text, not sent | the photos themselves, in the approval message |
+| Step G — where and when | **no address or opening hours anywhere in the system** | the real address, hours and a map link |
+| Reminder before the visit | none | one reminder inside 24 hours |
+| Measures | conversations are stored | counts per step, visible to the owner |
+
+## 11. Open decisions
+
+1. **The shop's address and opening hours.** Step G cannot say *"we're
+   waiting for you"* without them, and the website currently tells customers
+   to confirm both with staff. They belong in the playbook header, next to the
+   WhatsApp number. The same gap reaches the loan agreement: the pawnbroker's
+   details on a signed contract read only *"Windhoek, Namibia"*
+   (`src/contract/document.ts`). A contract the customer signs should carry
+   the business's physical address — worth raising in the legal review (open
+   question D7).
+2. **Does the customer get a figure on WhatsApp before our team has checked
+   it?** Today the playbook says no — our team checks every figure first
+   (open decision D4). This spec follows that. Instant figures, like the
+   website's estimate, would make step D faster, and would be the owner's
+   decision.
+3. **Counter-offers** — does our team want to see every haggle, or should the
+   agent simply say the final amount is set at the shop?
+4. **The reminder** — the evening before, or the morning of the visit?
