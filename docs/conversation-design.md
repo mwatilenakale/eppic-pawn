@@ -385,13 +385,35 @@ Nothing on the branch is missing from production. The warning in
 |---|---|---|
 | 1 | Downscale photos on receipt | **Deferred by the owner.** WhatsApp already compresses photos, and with (2) enquiry photos no longer pile up. Every stored photo's size is now recorded (`item_photos.bytes`, log `media.photo_stored`), so this can be decided on real numbers. |
 | 2 | Extract-then-discard | **Built.** The owner set the number in the playbook, first 14 days and then **5 days**; the code reads whatever the playbook says. `store/retention.ts` runs every six hours and deletes the images of an enquiry when nothing has been said by either side for that many days, the item has no loan or signed contract, and no decision of ours is pending. Each photo's row stays, with kind, time, digest, size, what the AI read from it (`read_as`) and `discarded_at`. Website uploads follow the same rule and are kept if the applicant's phone number has a loan. With no number in the playbook, nothing is deleted. |
-| 3 | WhatsApp uses the website's short question set | **Not built: the premise needs a decision.** See below. |
+| 3 | WhatsApp uses the website's short question set | **Built: option (a), price first.** The owner chose it on 10 December 2026, with the rest collected on WhatsApp after acceptance. See below. |
 | 4 | Price memory short-circuits before the evidence engine | **Confirmed, and now tested** (`estimate-reuse.test.ts`). A recent owner correction answers first with no search. The evidence engine searches only when a product lacks enough fresh prices, and then at most once per cooldown. |
 | 5 | Privacy policy matches (2) | **Built, after (2).** `/privacy` and `/data-deletion` state the number of days, read from the playbook, and say nothing about automatic deletion if the number is ever removed. The page no longer claims that enquiries are "not deliberately retained", because conversations are kept by the owner's rule. |
 | 6 | The approval message carries the photographs | **Built.** After the approval text, the owner receives the item's photos as images (at most 6), each captioned with the reference, the kind and what was read from it (`router.ts` `#sendItemPhotos`; `sendImage` on the Cloud API transport uploads the bytes to Meta, then sends an image message). **Identity documents, proof of ownership and police declarations are never sent:** they stay encrypted on the server and are checked in person. Images go only inside the owner's 24-hour window, because outside it Meta delivers templates alone; there, the text list is what he gets, as before, and the approval never waits on a picture. |
 | 7 | Read evidence photos only | **Built.** The prompt tells the AI to take only printed or displayed facts from a photo, never condition or damage, and to say what a picture shows rather than how good it looks. The router enforces it: a picture of the item, or any other appearance photo, sent with no caption, may say which photo it is but cannot change the description or answer a check. Evidence kinds are the playbook's detail photos (battery, settings, odometer, IMEI, VIN, labels and system screens); the TV's `screen-on` counts as appearance. What the AI said a photo shows is still kept with its record. |
 
-### Why item 3 was not built
+### Item 3, as built
+
+The owner chose (a) below, and that the rest is collected on WhatsApp once
+the customer accepts (process spec 01, step C; screening in playbook section
+7 is unchanged: every check is still asked, just after the figure).
+
+- **Before the figure** (`questions.ts` `phaseOf`): the description, the
+  photos that price the item (battery, model or specs screen, storage,
+  odometer, labels), and the finance and accounts questions. An iPhone goes
+  from 18 questions to 7. The approval message says what is still to come.
+- **The figure** keeps the conversation open when anything is left, and ends
+  *"Would you like to go ahead? Reply YES … or NO"* instead of *"Reply here to
+  arrange a time"*. A decline, or nothing left to ask, closes it as before.
+- **YES**: the item photo, the lock and fraud checks and the documents, one at
+  a time. Then the customer gets the what-to-bring list (and anything still
+  needed, said plainly), and the owner gets *"the customer went ahead, and
+  the remaining details are in"*, with anything to look at first.
+- **NO**: thanked, nothing more asked, thread closed. *"Too low"* is a
+  counter-offer and goes to the owner, as before.
+- An open offer is never treated as a stale conversation: a YES a week later
+  is just a YES.
+
+### Why item 3 was not built at first
 
 The website did not shorten the checklist; it **moved** it. `/apply` asks
 the two or three details that set a price. Then the application page

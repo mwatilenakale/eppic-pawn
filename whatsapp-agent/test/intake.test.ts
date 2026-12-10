@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { defaultRulesPaths, loadRules } from '../src/playbook/index.ts';
 import { Store, generateMediaKey } from '../src/store/index.ts';
-import { IntakeAgent, type IntakeSubmission } from '../src/intake/agent.ts';
+import { IntakeAgent, type IntakeOutcome, type IntakeSubmission } from '../src/intake/agent.ts';
 import { buildQuestionPlan, readConfirmation, OTHER } from '../src/intake/questions.ts';
 
 test('mechanic context is one check rather than dependent sentence fragments', () => {
@@ -42,10 +42,16 @@ beforeEach(() => {
 
 afterEach(() => store.close());
 
-/** Drives the conversation to completion, answering everything positively. */
+/**
+ * Drives the conversation to completion, answering everything positively —
+ * both phases: the price questions, then (our team having approved, and the
+ * customer having said YES) the remaining checks and documents.
+ */
 function runFullIntake(opts: { category?: string; variant?: string; withoutDocument?: boolean } = {}): {
   transcript: { from: 'customer' | 'agent'; text: string }[];
   submission: IntakeSubmission;
+  final: IntakeOutcome;
+  photoKinds: string[];
 } {
   const transcript: { from: 'customer' | 'agent'; text: string }[] = [];
   const say = (text?: string, media?: Buffer) => {
@@ -54,16 +60,9 @@ function runFullIntake(opts: { category?: string; variant?: string; withoutDocum
     for (const reply of outcome.replies) transcript.push({ from: 'agent', text: reply });
     return outcome;
   };
-
-  say('hi');
-  say('Aina Shipanga');
-  say(opts.category ?? 'phone');
-  if (opts.variant) say(opts.variant);
-
-  let submission: IntakeSubmission | undefined;
-  for (let turn = 0; turn < 40 && !submission; turn += 1) {
+  const answer = () => {
     const last = transcript.filter((line) => line.from === 'agent').at(-1)!.text;
-    const outcome = /police declaration/i.test(last) && opts.withoutDocument
+    return /police declaration/i.test(last) && opts.withoutDocument
       ? say("I haven't been to the police station yet")
       // "screenshot" matters: the detail photos the playbook asks for by name
       // are screenshots of a battery-health or system-information screen, and
@@ -76,11 +75,25 @@ function runFullIntake(opts: { category?: string; variant?: string; withoutDocum
         : /Reply \*yes\*/.test(last)
           ? say('yes')
           : say('iPhone 13 Pro, 256GB, good condition, small scratch on the back');
-    submission = outcome.submission;
-  }
+  };
 
+  say('hi');
+  say('Aina Shipanga');
+  say(opts.category ?? 'phone');
+  if (opts.variant) say(opts.variant);
+
+  let submission: IntakeSubmission | undefined;
+  for (let turn = 0; turn < 40 && !submission; turn += 1) submission = answer().submission;
   assert.ok(submission, 'intake did not complete');
-  return { transcript, submission };
+
+  // Our team approves the figure; the customer goes ahead.
+  let final: IntakeOutcome = { replies: [] };
+  if (agent.offerMade(submission.conversationId)) {
+    final = say('yes');
+    for (let turn = 0; turn < 40 && !final.close; turn += 1) final = answer();
+    assert.ok(final.close, 'the after phase did not complete');
+  }
+  return { transcript, submission, final, photoKinds: store.photos(submission.item.id).map((row) => row.kind) };
 }
 
 /**
@@ -185,17 +198,82 @@ describe('intake conversation', () => {
   });
 
   test('runs a full iPhone intake end to end', () => {
-    const { submission, transcript } = runFullIntake({ category: 'phone', variant: 'iPhone' });
+    const { submission, transcript, final, photoKinds } = runFullIntake({ category: 'phone', variant: 'iPhone' });
 
     assert.equal(submission.item.category_slug, 'phones');
     assert.equal(submission.item.variant, 'iphone');
     assert.match(submission.item.description, /iPhone 13 Pro/);
     assert.equal(submission.missing.length, 0);
     assert.equal(submission.requestedAmountCents, 300_000);
-    assert.ok(submission.photoKinds.includes('id'), 'ID photo collected');
-    assert.ok(submission.photoKinds.includes('item'), 'item photo collected');
+    // Price first: no ID before the figure, and the rest is listed as to come.
+    assert.ok(!submission.photoKinds.includes('id'), 'no ID asked for before the figure');
+    assert.ok(submission.afterwards!.some((question) => question.photoKind === 'id'));
+    assert.ok(photoKinds.includes('id'), 'ID photo collected once they went ahead');
+    assert.ok(photoKinds.includes('item'), 'item photo collected');
+    assert.match(final.replies.join('\n'), /that's everything/i);
+    assert.match(final.ownerMessages!.join('\n'), /went ahead, and the remaining details are in/);
     assert.ok(submission.plan.inPersonChecks.length > 0, 'staff checks passed on to Lukas');
     assert.ok(transcript.length > 10);
+  });
+
+  // Lukas, 10 December 2026: price first, then the rest once they say yes.
+  test('before the figure, only what prices it: no item photo, no lock checks, no documents', () => {
+    const { submission, transcript } = runFullIntake({ category: 'phone', variant: 'iPhone' });
+    const beforeFigure = transcript.slice(0, transcript.findIndex((line) => /sent your application/i.test(line.text)) + 1)
+      .filter((line) => line.from === 'agent').map((line) => line.text).join('\n');
+    assert.match(beforeFigure, /battery health/i);
+    assert.match(beforeFigure, /under finance/i);
+    assert.doesNotMatch(beforeFigure, /photo of the item itself|Activation Lock|Find My|your ID|proof of ownership|police declaration|IMEI/i);
+    assert.ok(submission.afterwards!.length > 0);
+  });
+
+  test('a YES a week after the figure is just a YES, not "is this still about your phone?"', () => {
+    const { submission } = (() => {
+      agent.handle(CUSTOMER, { text: 'hi' });
+      introduce();
+      agent.handle(CUSTOMER, { text: 'phone' });
+      agent.handle(CUSTOMER, { text: 'iPhone' });
+      let outcome: IntakeOutcome = { replies: [] };
+      for (let turn = 0; turn < 30 && !outcome.submission; turn += 1) {
+        const last = store.messages(store.activeConversation(store.customerByPhone(CUSTOMER)!.id)!.id).filter((m) => m.direction === 'out').at(-1)!.body;
+        outcome = /screenshot|photo/i.test(last) ? agent.handle(CUSTOMER, { media: { content: photo() } })
+          : /how much/i.test(last) ? agent.handle(CUSTOMER, { text: '3000' })
+            : agent.handle(CUSTOMER, { text: /Reply \*yes\*/.test(last) ? 'yes' : 'iPhone 13 Pro, 256GB, good condition' });
+      }
+      return { submission: outcome.submission! };
+    })();
+    assert.ok(agent.offerMade(submission.conversationId));
+    const weekAgo = new Date(Date.now() - 7 * 86_400_000).toISOString();
+    store.db.prepare('UPDATE messages SET created_at = ? WHERE conversation_id = ?').run(weekAgo, submission.conversationId);
+
+    const reply = agent.handle(CUSTOMER, { text: 'yes' }).replies.join('\n');
+    assert.match(reply, /a few last details now/);
+    assert.doesNotMatch(reply, /still about/i);
+  });
+
+  test('a customer who says no to the figure is thanked, and asked nothing more', () => {
+    const { submission } = (() => {
+      agent.handle(CUSTOMER, { text: 'hi' });
+      introduce();
+      agent.handle(CUSTOMER, { text: 'phone' });
+      agent.handle(CUSTOMER, { text: 'iPhone' });
+      let outcome: IntakeOutcome = { replies: [] };
+      for (let turn = 0; turn < 30 && !outcome.submission; turn += 1) {
+        const last = store.messages(store.activeConversation(store.customerByPhone(CUSTOMER)!.id)!.id).filter((m) => m.direction === 'out').at(-1)!.body;
+        outcome = /screenshot|photo/i.test(last) ? agent.handle(CUSTOMER, { media: { content: photo() } })
+          : /how much/i.test(last) ? agent.handle(CUSTOMER, { text: '3000' })
+            : /Reply \*yes\*/.test(last) ? agent.handle(CUSTOMER, { text: 'yes' })
+              : agent.handle(CUSTOMER, { text: 'iPhone 13 Pro, 256GB, good condition' });
+      }
+      return { submission: outcome.submission! };
+    })();
+    assert.ok(agent.offerMade(submission.conversationId));
+    const unclear = agent.handle(CUSTOMER, { text: 'hmm let me think' });
+    assert.match(unclear.replies[0]!, /Reply \*YES\*/);
+    const no = agent.handle(CUSTOMER, { text: 'no thanks' });
+    assert.match(no.replies[0]!, /No problem/);
+    assert.equal(no.close, true);
+    assert.ok(!store.photos(submission.item.id).some((row) => row.kind === 'id'));
   });
 
   test('never quotes a number to the customer', () => {
@@ -286,11 +364,13 @@ describe('intake conversation', () => {
   });
 
   test('the gap reaches Lukas as outstanding', () => {
-    const { submission } = runFullIntake({ category: 'phone', variant: 'iPhone', withoutDocument: true });
+    const { final } = runFullIntake({ category: 'phone', variant: 'iPhone', withoutDocument: true });
 
+    // Documents come after the figure now, so the gap reaches him in the
+    // "details are in" message rather than the approval request.
     assert.match(
-      submission.missing.map((question) => question.photoKind ?? '').join(' '),
-      /police-declaration/,
+      final.ownerMessages!.join('\n'),
+      /Look at these first:[\s\S]*police declaration of ownership/,
       'he is told which document is missing, so he can decide about it',
     );
   });
@@ -608,9 +688,12 @@ describe('proof of ownership, and the declaration behind it', () => {
       const conversation = store.activeConversation(store.customerByPhone(CUSTOMER)!.id)!;
       const last = store.messages(conversation.id).filter((m) => m.direction === 'out').at(-1)!.body;
       if (/proof of ownership/i.test(last)) return;
-      if (/photo/i.test(last)) agent.handle(CUSTOMER, { media: { content: photo() } });
-      else if (/exactly what you have/i.test(last)) agent.handle(CUSTOMER, { text: 'iPhone 15, 128GB, good condition' });
-      else agent.handle(CUSTOMER, { text: 'yes' });
+      const outcome = /photo|screenshot/i.test(last) ? agent.handle(CUSTOMER, { media: { content: photo() } })
+        : /exactly what you have/i.test(last) ? agent.handle(CUSTOMER, { text: 'iPhone 15, 128GB, good condition' })
+          : /how much are you hoping/i.test(last) ? agent.handle(CUSTOMER, { text: '3000' })
+            : agent.handle(CUSTOMER, { text: 'yes' });
+      // Documents come after the figure: our team approves, and the next "yes" goes ahead.
+      if (outcome.submission) agent.offerMade(outcome.submission.conversationId);
     }
     assert.fail('never reached the proof-of-ownership request');
   };
@@ -664,24 +747,22 @@ describe('proof of ownership, and the declaration behind it', () => {
 
   test('a complete application needs only one of the two', () => {
     upToDocuments();
-    agent.handle(CUSTOMER, { media: { content: photo() } });
-
-    let submission: IntakeSubmission | undefined;
-    for (let turn = 0; turn < 20 && !submission; turn += 1) {
+    let final: IntakeOutcome = agent.handle(CUSTOMER, { media: { content: photo() } });
+    for (let turn = 0; turn < 20 && !final.close; turn += 1) {
       const conversation = store.activeConversation(store.customerByPhone(CUSTOMER)!.id)!;
       const last = store.messages(conversation.id).filter((m) => m.direction === 'out').at(-1)!.body;
-      submission = (/photo/i.test(last)
+      final = /photo/i.test(last)
         ? agent.handle(CUSTOMER, { media: { content: photo() } })
-        : /how much are you hoping/i.test(last)
-          ? agent.handle(CUSTOMER, { text: 'not sure' })
-          : agent.handle(CUSTOMER, { text: 'yes' })
-      ).submission;
+        : agent.handle(CUSTOMER, { text: 'yes' });
     }
 
-    assert.ok(submission, 'intake completes without a police declaration');
-    assert.deepEqual(submission.missing, [], 'and nothing is reported outstanding');
-    assert.ok(submission.photoKinds.includes('ownership'));
-    assert.ok(!submission.photoKinds.includes('police-declaration'));
+    const said = store.db.prepare("SELECT body FROM messages WHERE direction = 'out' ORDER BY created_at DESC, rowid DESC LIMIT 3").all() as { body: string }[];
+    assert.ok(final.close, `intake completes without a police declaration; last said: ${said.map((row) => row.body.slice(0, 80)).join(' | ')}`);
+    assert.doesNotMatch(final.ownerMessages!.join('\n'), /Still to come|Look at these first/, 'and nothing is reported outstanding');
+    const item = store.db.prepare('SELECT id FROM items ORDER BY created_at DESC LIMIT 1').get() as { id: string };
+    const kinds = store.photos(item.id).map((row) => row.kind);
+    assert.ok(kinds.includes('ownership'));
+    assert.ok(!kinds.includes('police-declaration'));
   });
 });
 
@@ -876,12 +957,13 @@ describe('several pictures in a row', () => {
 
   test('the back label is stored as the back label, not as the box', () => {
     startATv();
-    // Front, back label, screen. The agent asks for each by name in between,
-    // so these land where they belong.
+    // Before the figure only the back label is asked for (it carries the
+    // model). The first picture is filed as that; the two nobody asked for
+    // are kept as extras rather than guessed at.
     send(undefined, true);
     send(undefined, true);
     send(undefined, true);
-    assert.deepEqual(kinds(), ['item', 'back-label', 'screen-on']);
+    assert.deepEqual(kinds(), ['back-label', 'extra', 'extra']);
     // The bug this replaces: the second picture became the box photo, so an
     // item with no box looked like an item with one.
     assert.ok(!kinds().includes('box'), 'no box photo was sent, so none is recorded');
@@ -891,10 +973,10 @@ describe('several pictures in a row', () => {
     startATv();
     for (let i = 0; i < 6; i += 1) send(undefined, true);
     const stored = kinds();
-    // item, back-label, screen-on, box are real slots; the rest are extras.
-    assert.deepEqual(stored.slice(0, 4), ['item', 'back-label', 'screen-on', 'box']);
-    assert.ok(stored.slice(4).every((kind) => kind === 'extra'), stored.join(', '));
-    assert.equal(stored.filter((kind) => kind === 'item').length, 1, 'only the photo actually asked for is the item');
+    // The back label is the one slot asked for before the figure; the rest are extras.
+    assert.equal(stored[0], 'back-label');
+    assert.ok(stored.slice(1).every((kind) => kind === 'extra'), stored.join(', '));
+    assert.equal(stored.filter((kind) => kind === 'item').length, 0, 'nothing becomes the item photo unless it was asked for');
   });
 
   test('an extra picture never leaves the customer without a prompt', () => {
@@ -947,10 +1029,12 @@ describe('a customer who does not know', () => {
     send('Aina');
     send('iPhone');
     let last = send('iPhone 13 Pro, 256GB, good condition');
-    for (let turn = 0; turn < 20; turn += 1) {
+    for (let turn = 0; turn < 30; turn += 1) {
       const asked = last.replies.join(' ');
       if (pattern.test(asked)) return asked;
-      last = /send|screenshot|photo of/i.test(asked) ? send(undefined, true) : send('yes');
+      // Past the price phase: our team approves, and the "yes" below is the customer going ahead.
+      if (last.submission) agent.offerMade(last.submission.conversationId);
+      last = /send|screenshot|photo of/i.test(asked) ? send(undefined, true) : send(/how much are you hoping/i.test(asked) ? '3000' : 'yes');
     }
     throw new Error(`never reached ${pattern}`);
   }

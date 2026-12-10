@@ -157,7 +157,9 @@ describe('his answer', () => {
     assert.equal(store.pendingCategoryRequests().length, 0);
 
     await router.handle(from(CUSTOMER, 'Apple Watch Series 9, 45mm, steel, box and charger'));
-    assert.match(transport.to(CUSTOMER).at(-1)!, /photo of the item/i);
+    // On to the next thing that prices it (the item photo waits until they
+    // accept a figure — Lukas, 10 December 2026).
+    assert.match(transport.to(CUSTOMER).at(-1)!, /Bought outright/i);
   });
 
   test('REFUSE tells the customer, with his reason', async () => {
@@ -280,7 +282,7 @@ describe('not asking what we already know', () => {
     assert.doesNotMatch(replies.join('\n'), /iPhone or Android/i);
     // Nor the description: they have just given it, in full.
     assert.doesNotMatch(replies.join('\n'), /exactly what you have/i);
-    assert.match(replies.join('\n'), /photo of the item/i);
+    assert.match(replies.join('\n'), /battery health/i, 'straight on to what prices it');
     store.close();
   });
 });

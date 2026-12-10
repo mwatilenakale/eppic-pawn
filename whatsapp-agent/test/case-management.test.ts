@@ -249,16 +249,30 @@ describe('telling the customer the truth about what is outstanding', () => {
     await say('hi');
     await say('Aina Shipanga');
     await say('iPhone 15, 128GB, box included, battery health 95%');
-    for (let turn = 0; turn < 45; turn += 1) {
-      const asked = last();
-      if (/sent your application/i.test(asked)) break;
-      if (/proof of ownership/i.test(asked)) await say("I don't have it with me");
-      else if (/police declaration/i.test(asked)) await say('not yet');
-      else if (/photo/i.test(asked)) await photo();
-      else if (/how much are you hoping/i.test(asked)) await say('not sure');
-      else await say('yes');
-    }
+    const answerUntil = async (done: RegExp) => {
+      for (let turn = 0; turn < 45; turn += 1) {
+        const asked = last();
+        if (done.test(asked)) return;
+        if (/proof of ownership/i.test(asked)) await say("I don't have it with me");
+        else if (/police declaration/i.test(asked)) await say('not yet');
+        else if (/photo|screenshot/i.test(asked)) await photo();
+        else if (/how much are you hoping/i.test(asked)) await say('not sure');
+        else await say('yes');
+      }
+      assert.fail(`never reached ${done}`);
+    };
+
+    // Price first: enough to price it is not "everything".
+    await answerUntil(/sent your application/i);
     assert.doesNotMatch(last(), /everything I need/);
+    assert.match(last(), /what I need to price it/);
+    assert.match(last(), /last few details/);
+
+    // They go ahead, and cannot produce the proof: still not "everything".
+    await router.handle({ from: OWNER, messageId: `o${++counter}`, type: 'text', text: 'APPROVE' });
+    await say('yes');
+    await answerUntil(/our team has your details/i);
+    assert.doesNotMatch(last(), /that's everything/);
     assert.match(last(), /Still needed before anything can be agreed/);
     assert.match(last(), /proof of ownership \(receipt, invoice or proof of payment\) — or, only if you have none, a police declaration/);
   });

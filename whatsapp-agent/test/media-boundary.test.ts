@@ -8,7 +8,7 @@ import { Store } from '../src/store/index.ts';
 import { getRules } from '../src/playbook/index.ts';
 import { AgentRouter } from '../src/router.ts';
 import { IntakeAgent, initialState } from '../src/intake/agent.ts';
-import { buildQuestionPlan } from '../src/intake/questions.ts';
+import { buildQuestionPlan, inPhase } from '../src/intake/questions.ts';
 import { MemoryTransport } from '../src/whatsapp/transport.ts';
 import { evidenceFormat, validateDownloadedEvidence } from '../src/whatsapp/media.ts';
 import { png } from './support/png-fixture.ts';
@@ -23,9 +23,11 @@ function fixture() {
   const item = store.createItem({ customerId: customer.id, categorySlug: 'phones', variant: 'iphone', description: 'iPhone 15 128GB box 95% battery' });
   const state = { ...initialState(customer.name), step: 'questions' as const, greeted: true, categorySlug: 'phones', variant: 'iphone', itemId: item.id };
   const plan = buildQuestionPlan(rules, 'phones', 'iphone');
-  const photo = plan.questions.find(q => q.kind === 'photo')!;
+  // The first photo actually asked for — before the figure, that is one that prices it.
+  const photo = plan.questions.find(q => q.kind === 'photo' && inPhase(q, 'price'))!;
   for (const q of plan.questions) {
     if (q.id === photo.id) break;
+    if (!inPhase(q, 'price')) continue;
     state.answers[q.id] = { questionId: q.id, question: q.ask, kind: q.kind, source: q.source, response: 'yes', confirmed: true };
   }
   const conversation = store.openConversation(customer.id, state);

@@ -13,9 +13,11 @@ import type { Rules } from '../playbook/index.ts';
 import type { Customer, Item, Store } from '../store/index.ts';
 import { parseRequestedAmount } from '../money.ts';
 import { CategoryGate } from './unknown.ts';
-import { buildQuestionPlan, liveQuestions, readConfirmation, type Question, type QuestionPlan } from './questions.ts';
+import { buildQuestionPlan, inPhase, liveQuestions, OTHER as OTHER_CATEGORY, readConfirmation, type Question, type QuestionPhase, type QuestionPlan } from './questions.ts';
 import type { ReplyProvenance, Understanding } from '../brain/types.ts';
 import { DOCUMENT_PHOTO_KINDS, type TurnContext } from '../brain/prompt.ts';
+import { whatToBring } from '../approval/index.ts';
+import { referenceFor } from '../reference.ts';
 
 export interface Incoming {
   text?: string;
@@ -48,7 +50,16 @@ export interface Answer {
 }
 
 export interface IntakeState {
-  step: 'name' | 'category' | 'variant' | 'questions' | 'amount' | 'submitted' | 'asking-lukas';
+  /**
+   * `offered`: our team approved a figure and the customer has been asked
+   * whether to go ahead; YES takes the after-phase questions.
+   */
+  step: 'name' | 'category' | 'variant' | 'questions' | 'amount' | 'submitted' | 'asking-lukas' | 'offered';
+  /**
+   * Which questions are being asked: `price` until the figure, `after` once
+   * the customer has accepted it (questions.ts `phaseOf`). Absent means price.
+   */
+  phase?: QuestionPhase;
   /** False until the customer has been greeted, so "hi" isn't read as an item. */
   greeted: boolean;
   /** Set when we already know this number, so they are greeted by name. */
@@ -134,6 +145,8 @@ export interface IntakeSubmission {
   replacedItems?: string[];
   /** A name they gave that differs from the one on file. */
   statedName?: string | null;
+  /** Asked once the customer accepts the figure (questions.ts `phaseOf`). */
+  afterwards?: Question[];
 }
 
 export interface IntakeOutcome {
@@ -153,6 +166,8 @@ export interface IntakeOutcome {
   ownerMessages?: string[];
   /** Whether the AI's own reply was sent, and if not, why not. */
   provenance?: ReplyProvenance;
+  /** The case is finished here — the caller closes the conversation. */
+  close?: boolean;
   /**
    * A question about the case itself — which item, carry on or start again —
    * that the AI did not know was coming. Its wording stands.
@@ -283,6 +298,12 @@ const copy = {
   submitted: (owner: string) =>
     `Thank you — that's everything I need. I've sent your application to ${owner} for review.\n\n` +
     'Nothing is approved or priced yet: every application is checked personally, and I will message you as soon as I have an answer.',
+  // Price first (Lukas, 10 December 2026; process spec 01, step D): enough
+  // to price it, with the rest still to come if they accept the figure.
+  submittedForPrice: (owner: string) =>
+    `Thank you — that's what I need to price it. I've sent your application to ${owner} for review.\n\n` +
+    'Nothing is approved or priced yet: every figure is checked personally, and I will message you as soon as I have an answer. ' +
+    "If you'd like to go ahead then, I'll take the last few details.",
   confirmAmount: (owner: string) =>
     "Last thing: you mentioned how much you're hoping to borrow — shall I put that down? Reply *yes*, or give me a different figure.\n\n" +
     `(This is not an offer — ${owner} sets the final amount.)`,
@@ -299,7 +320,25 @@ const copy = {
     `I can't give you an amount myself — ${owner} decides every offer after seeing the item. ` +
     "Let's finish the details and you'll get an answer.",
   restarted: 'No problem, starting again.',
+  /** They said yes to the figure: the rest of the details, so the visit is quick. */
+  goingAhead: 'Great — a few last details now, so your visit is quick.',
+  /** Asked again, once per message, until they say yes or no. */
+  offerWaiting: 'Would you like to go ahead with that? Reply *YES* and I\'ll take the last few details now, or *NO* if you\'d rather not.',
+  offerDeclined: "No problem — thanks for checking with us. If you change your mind, or have something else, just message here.",
+  /** Every after-phase question is answered. */
+  allDetailsIn: (bring: string[], stillNeeded: string[] = []) =>
+    (stillNeeded.length
+      ? 'Thank you — our team has your details and will check them before you come.\n\n' +
+        `Still needed before anything can be agreed:\n${[...new Set(stillNeeded)].map((line) => `• ${line}`).join('\n')}\n\n`
+      : "Thank you — that's everything. Our team has your details and will check them before you come.\n\n") +
+    (bring.length ? `Please bring:\n${bring.map((line) => `• ${line}`).join('\n')}\n\n` : '') +
+    'Reply here to arrange a time.',
 } as const;
+
+/** Which questions are being asked: before the figure, or after it was accepted. */
+function phaseNow(state: IntakeState): QuestionPhase {
+  return state.phase ?? 'price';
+}
 
 /**
  * "how much", "what can I get", "price", "worth" — a fair question, and it can
@@ -369,7 +408,9 @@ export class IntakeAgent {
     // handled as a change of item instead.)
     const lastAt = this.#store.messages(conversation.id).at(-1)?.created_at ?? null;
     const gap = idleDays(lastAt);
-    if (gap !== null && gap >= STALE_DAYS && previous.step !== 'submitted' && previous.step !== 'name' && conversation.state) {
+    // An open offer is not stale: "the figure is here whenever you're ready"
+    // (process spec 01, step F), so a YES days later is just a YES.
+    if (gap !== null && gap >= STALE_DAYS && previous.step !== 'submitted' && previous.step !== 'offered' && previous.step !== 'name' && conversation.state) {
       const state = JSON.parse(conversation.state) as IntakeState;
       if (state.itemId || state.categorySlug) {
         state.awaitingStaleChoice = true;
@@ -399,6 +440,9 @@ export class IntakeAgent {
     const before = progressMark(state);
     const outcome = this.#advance(customer, conversation.id, state, incoming);
     outcome.conversationId = conversation.id;
+    if (phaseNow(state) === 'after' && state.step === 'questions' && state.categorySlug && !this.#nextQuestion(state)) {
+      this.#finishAfter(customer, state, outcome);
+    }
     if (ownerMessages.length) outcome.ownerMessages = [...ownerMessages, ...(outcome.ownerMessages ?? [])];
 
     // Is it getting anywhere?
@@ -457,7 +501,7 @@ export class IntakeAgent {
 
     const category = state.categorySlug ? this.#rules.categories.find((known) => known.slug === state.categorySlug) ?? null : null;
     const outstanding = state.categorySlug && state.step === 'questions'
-      ? liveQuestions(this.#plan(state), this.#photoKinds(state)).filter((question) => !(question.id in state.answers))
+      ? this.#asking(state).filter((question) => !(question.id in state.answers))
       : [];
     const current = (state.askedQuestionId ? outstanding.find((question) => question.id === state.askedQuestionId) : null) ?? outstanding[0] ?? null;
 
@@ -530,6 +574,7 @@ export class IntakeAgent {
       }
       case 'amount': return copy.askAmount(this.#owner);
       case 'submitted': return copy.alreadySubmitted(this.#owner);
+      case 'offered': return copy.offerWaiting;
       case 'asking-lukas': return copy.stillWaiting(this.#owner);
       default: return null;
     }
@@ -579,7 +624,7 @@ export class IntakeAgent {
    */
   #mayAskOutOfTurn(state: IntakeState, questionId: string): boolean {
     if (state.step !== 'questions' || !state.categorySlug) return false;
-    const question = liveQuestions(this.#plan(state), this.#photoKinds(state))
+    const question = this.#asking(state)
       .find((known) => known.id === questionId && !(known.id in state.answers));
     if (!question) return false;
     if (question.source === 'documents' || DOCUMENT_PHOTO_KINDS.has(question.photoKind ?? '')) return false;
@@ -629,6 +674,21 @@ export class IntakeAgent {
 
     if (state.step === 'submitted') {
       return { replies: [copy.alreadySubmitted(this.#owner)] };
+    }
+
+    // Our team approved a figure: do they want to go ahead?
+    if (state.step === 'offered') {
+      const answer = text ? readConfirmation(text) : null;
+      if (answer === 'yes') {
+        state.step = 'questions';
+        state.phase = 'after';
+        return { replies: [copy.goingAhead, ...this.#nextPrompt(customer, conversationId, state)] };
+      }
+      if (answer === 'no') {
+        state.step = 'submitted';
+        return { replies: [copy.offerDeclined], close: true };
+      }
+      return { replies: [copy.offerWaiting] };
     }
 
     // Waiting on Lukas's yes or no about an item we don't normally take. Not a
@@ -1143,7 +1203,7 @@ export class IntakeAgent {
     text: string,
   ): IntakeOutcome {
     const question = this.#currentQuestion(state);
-    if (!question) return this.#askForAmount(state);
+    if (!question) return phaseNow(state) === 'after' ? { replies: [] } : this.#askForAmount(state);
     const understood = incoming.understanding ?? null;
 
     if (understood && !incoming.media && this.#applyUnderstanding(customer, conversationId, state, understood, question)) {
@@ -1406,6 +1466,9 @@ export class IntakeAgent {
   #nextPrompt(customer: Customer, conversationId: string, state: IntakeState): string[] {
     const next = this.#nextQuestion(state);
     if (next) return [next.ask];
+    // After the figure there is no amount to ask: `handle` finishes the
+    // after phase once every question is answered.
+    if (phaseNow(state) === 'after') return [];
     return this.#askForAmount(state).replies;
   }
 
@@ -1422,7 +1485,7 @@ export class IntakeAgent {
   /** The question this message answers: the one actually asked, if still open. */
   #currentQuestion(state: IntakeState): Question | null {
     if (state.askedQuestionId) {
-      const asked = liveQuestions(this.#plan(state), this.#photoKinds(state))
+      const asked = this.#asking(state)
         .find((question) => question.id === state.askedQuestionId && !(question.id in state.answers));
       if (asked) return asked;
     }
@@ -1431,9 +1494,20 @@ export class IntakeAgent {
 
   /** First question with no answer yet — so a playbook edit mid-chat still lands. */
   #nextQuestion(state: IntakeState): Question | null {
-    return liveQuestions(this.#plan(state), this.#photoKinds(state)).find(
+    return this.#asking(state).find(
       (question) => !(question.id in state.answers),
     ) ?? null;
+  }
+
+  /**
+   * The questions being asked now: the price phase until the figure, then
+   * everything still open once the customer has accepted it. Answers to a
+   * later question are still taken whenever they come (a photo sent early,
+   * "Find My is off" said in passing); only what is *asked* follows the phase.
+   */
+  #asking(state: IntakeState): Question[] {
+    const live = liveQuestions(this.#plan(state), this.#photoKinds(state));
+    return phaseNow(state) === 'after' ? live : live.filter((question) => inPhase(question, 'price'));
   }
 
   /** Photos already in, so a superseded fallback is not asked for. */
@@ -1501,6 +1575,46 @@ export class IntakeAgent {
     });
   }
 
+  /**
+   * Every after-phase question is answered: the customer is told what to
+   * bring, and our team is told the details are in — with anything answered
+   * "no" or "not sure" first, because those are what the visit must settle.
+   * Nothing is decided here: the figure was approved, subject to the check.
+   */
+  #finishAfter(customer: Customer, state: IntakeState, outcome: IntakeOutcome): void {
+    const item = state.itemId ? this.#store.item(state.itemId) : null;
+    if (!item) return;
+    const plan = this.#plan(state);
+    const answers = Object.values(state.answers);
+    const flagged = answers.filter((answer) => (answer.confirmed === false || answer.confirmed === null) && (answer.kind === 'confirm' || answer.kind === 'photo'));
+    const missing = liveQuestions(plan, this.#photoKinds(state)).filter((question) => !question.optional && !(question.id in state.answers));
+    this.#store.updateItem(item.id, { declaredDetails: state.answers });
+    this.#store.saveInspection({
+      itemId: item.id, stage: 'remote', results: answers,
+      outstanding: [...plan.inPersonChecks.map((check) => check.text), ...missing.map((question) => question.ask)],
+      complete: missing.length === 0,
+    });
+    state.step = 'submitted';
+    // "That's everything" only when it is: a document they could not send
+    // (or never answered for) is still needed, and they are the ones to bring it.
+    const unsent = new Set(flagged.filter((answer) => answer.kind === 'photo' && answer.confirmed === false).map((answer) => answer.questionId));
+    const gaps = customerGaps(plan.questions.filter((question) =>
+      question.source === 'documents' && (unsent.has(question.id) || missing.includes(question))));
+    outcome.replies.push(copy.allDetailsIn(whatToBring(this.#store, this.#rules, item.id), gaps));
+    const approval = this.#store.db.prepare("SELECT id FROM approvals WHERE item_id = ? AND status = 'approved' ORDER BY rowid DESC LIMIT 1").get(item.id) as { id: string } | undefined;
+    const reference = approval ? referenceFor(approval.id) : item.description;
+    const lines = [
+      `*${reference}: the customer went ahead, and the remaining details are in.*`,
+      `*Item:* ${item.description || item.category_slug}`,
+      `*Customer:* ${customer.name ?? 'name not given'} (${customer.phone})`,
+    ];
+    if (flagged.length) lines.push('', '*Look at these first:*', ...flagged.map((answer) => `• ${answer.question.split('\n')[0]} — ${answer.response}`));
+    if (missing.length) lines.push('', `*Still to come:* ${missing.map((question) => question.photoKind ?? question.id).join(', ')}`);
+    lines.push('', 'They have been told what to bring and to arrange a time. Nothing is released until the item is checked.');
+    outcome.ownerMessages = [...(outcome.ownerMessages ?? []), lines.join('\n')];
+    outcome.close = true;
+  }
+
   #submit(customer: Customer, conversationId: string, state: IntakeState): IntakeOutcome {
     const plan = this.#plan(state);
     // An answer we gave up on is kept for the transcript but is not a
@@ -1519,9 +1633,13 @@ export class IntakeAgent {
     // at all, and hiding that from Lukas is the part that costs money.
     const unusable = new Set(state.unusableAnswers ?? []);
     const photoKinds = this.#store.photos(created.id).map((photo) => photo.kind);
-    const missing = liveQuestions(plan, photoKinds).filter(
+    const open = liveQuestions(plan, photoKinds).filter(
       (question) => !question.optional && (!(question.id in state.answers) || unusable.has(question.id)),
     );
+    // Missing now means missing from the price phase. The after-phase
+    // questions are not gaps yet: they are asked once the figure is accepted.
+    const missing = open.filter((question) => inPhase(question, 'price'));
+    const afterwards = open.filter((question) => !inPhase(question, 'price'));
 
     this.#store.updateItem(created.id, { declaredDetails: state.answers, status: 'awaiting-approval' });
     const item = this.#store.item(created.id)!;
@@ -1529,8 +1647,8 @@ export class IntakeAgent {
       itemId: item.id,
       stage: 'remote',
       results: answers,
-      outstanding: [...plan.inPersonChecks.map((check) => check.text), ...missing.map((question) => question.ask)],
-      complete: missing.length === 0,
+      outstanding: [...plan.inPersonChecks.map((check) => check.text), ...open.map((question) => question.ask)],
+      complete: open.length === 0,
     });
 
     state.step = 'submitted';
@@ -1539,7 +1657,11 @@ export class IntakeAgent {
     // still to come — the customer is the one who has to bring it.
     const stillNeeded = customerGaps(missing);
     return {
-      replies: [stillNeeded.length ? copy.submittedWithGaps(this.#owner, stillNeeded) : copy.submitted(this.#owner)],
+      replies: [
+        stillNeeded.length ? copy.submittedWithGaps(this.#owner, stillNeeded)
+          : afterwards.length ? copy.submittedForPrice(this.#owner)
+            : copy.submitted(this.#owner),
+      ],
       submission: {
         customer,
         item,
@@ -1553,8 +1675,26 @@ export class IntakeAgent {
         otherItems: state.otherItems ?? [],
         replacedItems: state.replacedItems ?? [],
         statedName: state.statedName ?? null,
+        afterwards,
       },
     };
+  }
+
+  /**
+   * Our team approved a figure. Keep the conversation open, waiting for the
+   * customer's yes, when there is anything left to ask; false when there is
+   * not, and the caller closes it as before.
+   */
+  offerMade(conversationId: string): boolean {
+    const conversation = this.#store.conversationById(conversationId);
+    if (!conversation?.state) return false;
+    const state = JSON.parse(conversation.state) as IntakeState;
+    if (!state.categorySlug || state.categorySlug === OTHER_CATEGORY) return false;
+    const left = liveQuestions(this.#plan(state), this.#photoKinds(state)).filter((question) => !inPhase(question, 'price') && !(question.id in state.answers));
+    if (left.length === 0) return false;
+    state.step = 'offered';
+    this.#store.saveConversationState(conversationId, state);
+    return true;
   }
 }
 

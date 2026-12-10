@@ -38,6 +38,8 @@ export interface Question {
    * police station is friction for nothing.
    */
   unlessPhoto?: string;
+  /** Asked before the figure, or once the customer has accepted it (`phaseOf`). */
+  phase?: QuestionPhase;
 }
 
 export interface QuestionPlan {
@@ -354,8 +356,46 @@ export function buildQuestionPlan(
   // declaration before being asked for a receipt has been sent to a police
   // station for nothing.
   questions.sort((a, b) => Number(Boolean(a.unlessPhoto)) - Number(Boolean(b.unlessPhoto)));
+  for (const question of questions) question.phase = phaseOf(question);
 
   return { categorySlug, variant, questions, inPersonChecks: oneLineEach(inPersonChecks) };
+}
+
+/**
+ * Price first, then the rest — Lukas, 10 December 2026 (process spec
+ * `docs/processes/01-enquiry-to-visit.md`, step C; playbook section 10: "the
+ * rule that the agent asks as few questions as possible is about pricing,
+ * not about vetting").
+ *
+ * Before the figure: what moves the price — the description and the
+ * screenshots that carry a printed figure (battery health, the settings or
+ * system screen, the odometer, the model label) — and the ownership
+ * questions that end an enquiry cheaply when the answer is no: paid off,
+ * accounts signed out, registered in their name.
+ *
+ * After the customer accepts the figure: everything else, still on WhatsApp
+ * and still before the visit (playbook section 7) — the item photo, IMEI
+ * and VIN, the remaining lock checks, and the documents. Nothing is dropped;
+ * it is asked of somebody who has already said yes.
+ */
+export type QuestionPhase = 'price' | 'after';
+
+/** Screenshots whose printed answer moves the price. IMEI and VIN identify; they do not price. */
+const PRICING_PHOTO_KINDS = new Set(['battery', 'model-screen', 'odometer', 'specs-screen', 'storage-screen', 'back-label', 'underside-label']);
+
+/** The ownership answers worth having before anyone values the item. */
+const PRICE_PHASE_CHECKS = /under finance|still on an account|paid off|bought outright|payment plan|registered in|signed out|sign[- ]?out|accounts? removed|login removed/i;
+
+export function phaseOf(question: Question): QuestionPhase {
+  if (question.id === 'item-description') return 'price';
+  if (question.kind === 'photo') return question.source !== 'documents' && PRICING_PHOTO_KINDS.has(question.photoKind ?? '') ? 'price' : 'after';
+  if (question.kind === 'confirm') return PRICE_PHASE_CHECKS.test(question.ask) && !/settlement letter/i.test(question.ask) ? 'price' : 'after';
+  return 'after';
+}
+
+/** The questions for one phase. A plan from before phases existed counts as all `price`. */
+export function inPhase(question: Question, phase: QuestionPhase): boolean {
+  return (question.phase ?? 'price') === phase;
 }
 
 /**

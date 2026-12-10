@@ -140,6 +140,12 @@ describe('ready for the office', () => {
   test('approved with everything in means exactly that', async () => {
     await completeIntake('+264811000031', 'Aina Shipanga', 'iPhone 15, 128GB, boxed, battery 95%');
     await say(OWNER, 'APPROVE');
+    // Price first: they go ahead, and the documents come in after the figure.
+    await say('+264811000031', 'yes');
+    for (let turn = 0; turn < 30 && !/that's everything/i.test(transport.to('+264811000031').at(-1) ?? ''); turn += 1) {
+      if (/photo|screenshot/i.test(transport.to('+264811000031').at(-1) ?? '')) await say('+264811000031', undefined, `md${++counter}`);
+      else await say('+264811000031', 'yes');
+    }
 
     const today = dash.read();
     assert.equal(today.readyForTheOffice.length, 1);
@@ -203,11 +209,10 @@ describe('still missing documents', () => {
     await startedButStalled('+264811000033', 'Maria Kandjou', 'MacBook Pro 2021 M1, 512GB');
     const before = dash.read().missingDocuments[0]!.unansweredQuestions;
 
-    // The item photo, then the two laptop detail photos the playbook asks
-    // for by name (the system-information screenshot and the underside
-    // label), then the confirmations. These used to be two `yes` answers,
-    // because a laptop was asked for one photo and nothing else.
-    await say('+264811000033', undefined, `md${++counter}`);
+    // The two laptop detail photos the playbook asks for by name (the
+    // system-information screenshot and the underside label), then the
+    // confirmations. Price first: the photo of the item itself and the
+    // documents wait until they have accepted a figure.
     await say('+264811000033', undefined, `md${++counter}`);
     await say('+264811000033', undefined, `md${++counter}`);
     await say('+264811000033', 'yes');
@@ -215,7 +220,7 @@ describe('still missing documents', () => {
 
     const after = dash.read().missingDocuments[0]!;
     assert.ok(after.unansweredQuestions < before, `${after.unansweredQuestions} should be fewer than ${before}`);
-    assert.doesNotMatch(after.missingDocuments.join(' '), /photo of the item/, 'the photo arrived');
+    assert.match(after.missingDocuments.join(' '), /photo of the item/, 'still to come, and said so');
   });
 
   test('a description the agent gave up on is outstanding, not an answer', async () => {

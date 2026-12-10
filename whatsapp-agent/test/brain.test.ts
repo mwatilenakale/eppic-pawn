@@ -119,8 +119,10 @@ async function hiluxOpening(): Promise<void> {
   openai.turns.push({
     intent: 'item_info', customer_name: 'Johannes', category: 'cars',
     item_description: 'Toyota Hilux 2016 2.4 GD-6 double cab',
-    reply: "Hi Johannes, welcome to Eppic! A 2016 Hilux double cab — nice. Could you send me a clear photo of the bakkie?",
-    reply_asks: 'photo-item',
+    // Price first: the mileage moves the price; the picture of the bakkie
+    // itself waits until they have accepted a figure.
+    reply: "Hi Johannes, welcome to Eppic! A 2016 Hilux double cab — nice. Could you send me a photo of the dashboard showing the mileage?",
+    reply_asks: 'photo-odometer',
   });
   await say("Hi, I'm Johannes. I want to pawn my Toyota Hilux 2016 2.4 GD-6 double cab");
 }
@@ -132,7 +134,7 @@ describe('the conversation is understood, not pattern-matched', () => {
     assert.equal(store.customerByPhone(CUSTOMER)!.name, 'Johannes');
     assert.equal(state().answers['item-description']?.response, 'Toyota Hilux 2016 2.4 GD-6 double cab');
     assert.equal(state().categorySlug, 'cars');
-    assert.equal(lastToCustomer(), "Hi Johannes, welcome to Eppic! A 2016 Hilux double cab — nice. Could you send me a clear photo of the bakkie?");
+    assert.equal(lastToCustomer(), "Hi Johannes, welcome to Eppic! A 2016 Hilux double cab — nice. Could you send me a photo of the dashboard showing the mileage?");
     assert.equal(turns()[0]!['reply_source'], 'ai');
   });
 
@@ -142,7 +144,7 @@ describe('the conversation is understood, not pattern-matched', () => {
 
     openai.turns.push({
       intent: 'item_info', category: 'cars', item_description: 'Toyota Hilux 2016 2.4 GD-6 double cab, 182,000 km, small dent on the tailgate',
-      reply: "182,000 km and a small dent on the tailgate — noted. When you're ready, send that photo of the Hilux.", reply_asks: 'photo-item',
+      reply: "182,000 km and a small dent on the tailgate — noted. When you're ready, send that photo of the dashboard.", reply_asks: 'photo-odometer',
     });
     await say('it has 182 000 km. small dent on the tailgate');
 
@@ -161,7 +163,7 @@ describe('the conversation is understood, not pattern-matched', () => {
         { question_id: 'cars-1.1', answer: 'yes', customer_words: "it's fully paid off" },
         { question_id: 'cars-1.2', answer: 'yes', customer_words: 'registered in my name' },
       ],
-      reply: 'Great, paid off and in your name. Now that photo of the Hilux, please.', reply_asks: 'photo-item',
+      reply: 'Great, paid off and in your name. Now that photo of the dashboard, please.', reply_asks: 'photo-odometer',
     });
     await say("it's fully paid off and registered in my name");
 
@@ -186,16 +188,16 @@ describe('the conversation is understood, not pattern-matched', () => {
 describe('a conversation that is moving is not "stuck"', () => {
   test('asking about price, then sending a different photo, does not hand the customer to the manager', async () => {
     await hiluxOpening();
-    openai.turns.push({ intent: 'price_question', reply: 'The manager sets every amount. Could you send a photo of the bakkie?', reply_asks: 'photo-item' });
+    openai.turns.push({ intent: 'price_question', reply: 'Our team sets every amount. Could you send a photo of the dashboard?', reply_asks: 'photo-odometer' });
     await say('how much can I get?');
-    openai.turns.push({ intent: 'answer', category: 'cars', photo: { kind: 'odometer', shows: 'odometer 182,431 km' },
-      reply: 'Got the odometer, thanks. Now a photo of the whole bakkie please.', reply_asks: 'photo-item' });
+    openai.turns.push({ intent: 'answer', category: 'cars', photo: { kind: 'item', shows: 'a white Hilux double cab' },
+      reply: 'Thanks for the picture of the bakkie. Could you also send the dashboard showing the mileage?', reply_asks: 'photo-odometer' });
     await photo();
-    openai.turns.push({ intent: 'question', reply: 'Just the bakkie from the outside is perfect. Send it whenever you can.', reply_asks: 'photo-item' });
-    await say('from the front or the side?');
+    openai.turns.push({ intent: 'question', reply: 'Just the ignition on is enough. Send it whenever you can.', reply_asks: 'photo-odometer' });
+    await say('with the engine running?');
 
     assert.equal(transport.to(OWNER).length, 0, 'nobody was asked to take over');
-    assert.equal(lastToCustomer(), 'Just the bakkie from the outside is perfect. Send it whenever you can.');
+    assert.equal(lastToCustomer(), 'Just the ignition on is enough. Send it whenever you can.');
   });
 });
 
@@ -203,22 +205,21 @@ describe('photographs are looked at', () => {
   test('a photo is filed as what it shows, even when something else was asked for', async () => {
     await hiluxOpening();
     openai.turns.push({
-      intent: 'item_info', category: 'cars', photo: { kind: 'odometer', shows: 'Dashboard showing 182,431 km' },
-      item_description: 'Toyota Hilux 2016 2.4 GD-6 double cab, 182,431 km',
-      reply: 'Got the dashboard, 182,431 km. Could you also send a photo of the whole bakkie?', reply_asks: 'photo-item',
+      intent: 'item_info', category: 'cars', photo: { kind: 'vin-plate', shows: 'VIN plate AHTFR22G106012345' },
+      reply: 'Got the VIN plate. Could you also send the dashboard showing the mileage?', reply_asks: 'photo-odometer',
     });
     await photo();
 
     const kinds = store.photos(state().itemId!).map((p) => p.kind);
-    assert.deepEqual(kinds, ['odometer']);
-    assert.ok(state().answers['photo-odometer'], 'the odometer photo is answered');
-    assert.ok(!state().answers['photo-item'], 'the general photo is still to come');
+    assert.deepEqual(kinds, ['vin-plate']);
+    assert.ok(state().answers['photo-vin-plate'], 'the VIN plate photo is answered');
+    assert.ok(!state().answers['photo-odometer'], 'the dashboard is still to come');
 
     const chat = openai.chatCalls().at(-1)!;
     assert.match(chat.body, /data:image\/png;base64,/, 'the picture was sent to be read');
     // The transcript remembers what the photo showed, for the next turn.
     const messages = store.messages(state().itemId ? store.activeConversation(store.customerByPhone(CUSTOMER)!.id)!.id : '');
-    assert.ok(messages.some((m) => m.body.startsWith('[photo] Dashboard showing 182,431 km')));
+    assert.ok(messages.some((m) => m.body.startsWith('[photo] VIN plate AHTFR22G106012345')));
   });
 
   // conversation-design.md item 7 and playbook section 9: evidence is read;
@@ -246,10 +247,10 @@ describe('photographs are looked at', () => {
   test('the wrong picture is not refused forever: the third goes in, flagged', async () => {
     await hiluxOpening();
     for (let i = 0; i < 3; i += 1) {
-      openai.turns.push({ intent: 'other', photo: { kind: 'unrelated', shows: 'a dog' }, reply: 'Cute dog! Could you send a photo of the bakkie?', reply_asks: 'photo-item' });
+      openai.turns.push({ intent: 'other', photo: { kind: 'unrelated', shows: 'a dog' }, reply: 'Cute dog! Could you send a photo of the dashboard?', reply_asks: 'photo-odometer' });
       await photo();
     }
-    const answer = state().answers['photo-item']!;
+    const answer = state().answers['photo-odometer']!;
     assert.equal(answer.confirmed, null, 'flagged, not confirmed');
     assert.match(answer.response, /the AI read it as: a dog/);
   });
@@ -268,18 +269,24 @@ describe('photographs are looked at', () => {
     let replies = agent.handle(CUSTOMER, { text: 'hi' }).replies;
     replies = agent.handle(CUSTOMER, { text: 'Johannes Amukoto' }).replies;
     replies = agent.handle(CUSTOMER, { text: 'Toyota Hilux 2016, 180000 km' }).replies;
-    for (let turn = 0; turn < 30 && !/your ID/i.test(replies.at(-1) ?? ''); turn += 1) {
+    for (let turn = 0; turn < 40 && !/your ID/i.test(replies.at(-1) ?? ''); turn += 1) {
       const last = replies.at(-1) ?? '';
-      replies = /photo|screenshot/i.test(last)
-        ? agent.handle(CUSTOMER, { media: { content: png, extension: 'png', mimeType: 'image/png' } }).replies
-        : agent.handle(CUSTOMER, { text: 'yes' }).replies;
+      const outcome = /photo|screenshot/i.test(last)
+        ? agent.handle(CUSTOMER, { media: { content: png, extension: 'png', mimeType: 'image/png' } })
+        : agent.handle(CUSTOMER, { text: /how much are you hoping/i.test(last) ? '30000' : 'yes' });
+      replies = outcome.replies;
+      // The ID comes after the figure: our team approves, and the next "yes" goes ahead.
+      if (outcome.submission) agent.offerMade(outcome.submission.conversationId);
     }
     assert.match(replies.at(-1)!, /your ID/i);
 
     await photo();
     assert.equal(openai.chatCalls().length, 0, 'no call carried the ID photo');
     assert.equal(turns().at(-1)!['fallback_reason'], 'document photo not sent to AI');
-    assert.ok(store.photos(state().itemId!).some((p) => p.kind === 'id'), 'and it is still filed as the ID');
+    // (The ID may be the last detail asked for, which closes the case — so
+    // look the item up rather than through the open conversation.)
+    const item = store.db.prepare('SELECT id FROM items LIMIT 1').get() as { id: string };
+    assert.ok(store.photos(item.id).some((p) => p.kind === 'id'), 'and it is still filed as the ID');
   });
 });
 
@@ -309,7 +316,7 @@ describe('voice notes are heard', () => {
 describe('the rules hold whatever the AI writes', () => {
   test('a reply with an amount of money is never sent', async () => {
     await hiluxOpening();
-    openai.turns.push({ intent: 'price_question', reply: 'A Hilux like that could get you around N$45,000! Send a photo.', reply_asks: 'photo-item' });
+    openai.turns.push({ intent: 'price_question', reply: 'A Hilux like that could get you around N$45,000! Send a photo.', reply_asks: 'photo-odometer' });
     await say('how much will you give me?');
 
     assert.doesNotMatch(lastToCustomer(), /N\$|45,000/);
@@ -319,7 +326,7 @@ describe('the rules hold whatever the AI writes', () => {
 
   test("the owner's name is never sent", async () => {
     await hiluxOpening();
-    openai.turns.push({ intent: 'question', reply: 'Lukas will look at it personally. Send that photo when you can.', reply_asks: 'photo-item' });
+    openai.turns.push({ intent: 'question', reply: 'Lukas will look at it personally. Send that photo when you can.', reply_asks: 'photo-odometer' });
     await say('who decides?');
     assert.doesNotMatch(lastToCustomer(), /Lukas/);
   });
@@ -328,8 +335,8 @@ describe('the rules hold whatever the AI writes', () => {
     await hiluxOpening();
     openai.turns.push({ intent: 'answer', reply: 'Please send me a photo of your ID.', reply_asks: 'document-id' });
     await say('ok');
-    assert.equal(turns().at(-1)!['fallback_reason'], 'asked document-id, next is photo-item');
-    assert.match(lastToCustomer(), /photo of the item/i);
+    assert.equal(turns().at(-1)!['fallback_reason'], 'asked document-id, next is photo-odometer');
+    assert.match(lastToCustomer(), /photo of the dashboard/i);
   });
 
   test('a later item question may be asked first, and the answer lands on it', async () => {
@@ -343,17 +350,17 @@ describe('the rules hold whatever the AI writes', () => {
     openai.turns.push(new Error('down'));
     await say('yes');
     assert.equal(state().answers['cars-1.1']?.confirmed, true);
-    assert.ok(!state().answers['photo-item'], 'the photo is not marked as sent');
+    assert.ok(!state().answers['photo-odometer'], 'the photo is not marked as sent');
   });
 
   test('"I don\'t have the VIN photo" is recorded against the VIN plate, not what was asked', async () => {
     await hiluxOpening();
     openai.turns.push({ intent: 'answer', declined_photo_kinds: ['vin-plate'],
-      reply: "No problem, bring the car and we'll check the VIN then. Could you send a photo of the bakkie itself?", reply_asks: 'photo-item' });
+      reply: "No problem, bring the car and we'll check the VIN then. Could you send a photo of the dashboard?", reply_asks: 'photo-odometer' });
     await say("I don't have the vin photo now");
     assert.equal(state().answers['photo-vin-plate']?.confirmed, false);
     assert.ok(state().unusableAnswers?.includes('photo-vin-plate'), 'carried to the manager as outstanding');
-    assert.ok(!state().answers['photo-item'], 'the vehicle photo is still asked for');
+    assert.ok(!state().answers['photo-odometer'], 'the dashboard photo is still asked for');
   });
 
   test('an application is submitted only by the state machine, in its own words', async () => {
@@ -362,7 +369,7 @@ describe('the rules hold whatever the AI writes', () => {
     openai.turns.push({ intent: 'other', reply: "Done, I've sent your application to the manager.", reply_asks: 'none' });
     await say('just submit it already');
     assert.equal(store.db.prepare('SELECT COUNT(*) AS n FROM approvals').get()!['n'], 0);
-    assert.match(lastToCustomer(), /photo of the item/i);
+    assert.match(lastToCustomer(), /photo of the dashboard/i);
   });
 
   test('phone numbers and ID numbers are taken out before the AI sees them', async () => {

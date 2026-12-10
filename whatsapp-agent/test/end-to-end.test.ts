@@ -75,6 +75,21 @@ async function completeIntake(): Promise<void> {
   assert.fail('intake never completed');
 }
 
+/**
+ * The second half (Lukas, 10 December 2026): the figure was approved, the
+ * customer says YES, and the remaining checks and documents come in.
+ */
+async function goAhead(): Promise<void> {
+  await router.handle(fromCustomer('yes'));
+  for (let turn = 0; turn < 40; turn += 1) {
+    const last = transport.to(CUSTOMER).at(-1) ?? '';
+    if (/that's everything/i.test(last)) return;
+    if (/photo|screenshot/i.test(last)) await router.handle(fromCustomer());
+    else await router.handle(fromCustomer('yes'));
+  }
+  assert.fail('the after phase never completed');
+}
+
 describe('end to end: message to decision', () => {
   test('an approved application, from first hello to the customer being told', async () => {
     await completeIntake();
@@ -102,6 +117,10 @@ describe('end to end: message to decision', () => {
     assert.match(toCustomer, /N\$3,750\.00/);
     assert.match(toCustomer, new RegExp(`${standard.ratePct}% over ${standard.termDays} days`));
     assert.match(toCustomer, /subject to the in-person check/i);
+    // Price first: the rest is still to come, so they are asked to go ahead
+    // rather than to arrange a time.
+    assert.match(toCustomer, /Would you like to go ahead\? Reply \*YES\*/);
+    assert.doesNotMatch(toCustomer, /arrange a time/);
 
     // 4. The record says who decided, and when.
     const decided = store.approval(approval.id)!;
@@ -115,15 +134,46 @@ describe('end to end: message to decision', () => {
       ['approval.requested', 'approval.approved'],
     );
 
-    // 5. The customer's transcript is complete and the thread is closed.
-    const conversation = store.db
+    // 5. The thread stays open for the second half, with the figure on record.
+    const conversationRow = () => store.db
       .prepare('SELECT id, status FROM conversations LIMIT 1')
       .get() as { id: string; status: string };
-    assert.equal(conversation.status, 'closed');
-    const transcript = store.messages(conversation.id);
+    assert.equal(conversationRow().status, 'active');
+    assert.match(store.messages(conversationRow().id).at(-1)!.body, /N\$3,750\.00/);
+
+    // 6. They go ahead: the ID and the rest come in, Lukas is told, and
+    //    only then is the thread closed.
+    await goAhead();
+    assert.ok(store.photos(approval.item_id).some((photo) => photo.kind === 'id'), 'the ID came after the figure');
+    assert.match(transport.to(CUSTOMER).at(-1)!, /bring/i);
+    assert.match(transport.to(OWNER).at(-1)!, /the remaining details are in/);
+    assert.equal(conversationRow().status, 'closed');
+    const transcript = store.messages(conversationRow().id);
     assert.ok(transcript.length > 15);
     assert.equal(transcript.at(-1)?.direction, 'out');
-    assert.match(transcript.at(-1)!.body, /N\$3,750\.00/);
+  });
+
+  test('a customer who says no to the figure is thanked, asked nothing more, and the thread closes', async () => {
+    await completeIntake();
+    const approval = store.pendingApprovals()[0]!;
+    await router.handle({ from: OWNER, messageId: 'wamid.owner-no', type: 'text', text: `approve ${referenceFor(approval.id)}` });
+    // A plain no. ("Too low" is a counter-offer, which goes to the owner
+    // himself — process spec 01, the decisions table.)
+    await router.handle(fromCustomer('no thanks'));
+
+    assert.match(transport.to(CUSTOMER).at(-1)!, /No problem/);
+    const conversation = store.db.prepare('SELECT status FROM conversations LIMIT 1').get() as { status: string };
+    assert.equal(conversation.status, 'closed');
+    assert.ok(!store.photos(approval.item_id).some((photo) => photo.kind === 'id'), 'no ID was asked for');
+  });
+
+  test('a decline closes the thread straight away, as before', async () => {
+    await completeIntake();
+    const approval = store.pendingApprovals()[0]!;
+    await router.handle({ from: OWNER, messageId: 'wamid.owner-decline', type: 'text', text: `decline ${referenceFor(approval.id)} not for us` });
+    const conversation = store.db.prepare('SELECT status FROM conversations LIMIT 1').get() as { status: string };
+    assert.equal(conversation.status, 'closed');
+    assert.doesNotMatch(transport.to(CUSTOMER).at(-1)!, /go ahead/i);
   });
 
   // conversation-design.md item 6: the owner sees the pictures, not a list
@@ -132,10 +182,10 @@ describe('end to end: message to decision', () => {
     // Lukas wrote to the shop an hour ago: his 24-hour window is open.
     store.noteInbound(OWNER, new Date(Date.now() - 3_600_000).toISOString());
     await completeIntake();
-    const item = store.pendingApprovals()[0]!.item_id;
-    const stored = store.photos(item);
-    assert.ok(stored.some((photo) => photo.kind === 'id'), 'the ID was collected');
     const reference = referenceFor(store.pendingApprovals()[0]!.id);
+    // Price first: before the figure the pictures are the ones that price it
+    // (the About screen, battery health). No ID has even been asked for yet;
+    // the list below proves none would be sent if it had.
 
     assert.ok(transport.images.length >= 1);
     assert.ok(transport.images.length <= 6, 'not a flood');
@@ -143,7 +193,7 @@ describe('end to end: message to decision', () => {
     assert.ok(transport.images.every((image) => image.caption.startsWith(`${reference} — `)));
     const kinds = transport.images.map((image) => image.caption.split(' — ')[1]!.split(':')[0]);
     for (const document of ['id', 'ownership', 'police-declaration']) assert.ok(!kinds.includes(document), `${document} is not sent`);
-    assert.ok(kinds.includes('item'));
+    assert.ok(kinds.includes('battery'), kinds.join(', '));
     assert.equal(transport.images[0]!.mimeType, 'image/png');
   });
 
@@ -160,7 +210,7 @@ describe('end to end: message to decision', () => {
     transport = textOnly;
     router = new AgentRouter({ store, rules, transport, ownerPhone: OWNER, valuator });
     await completeIntake();
-    assert.match(transport.to(OWNER).at(-1)!, /Photos received:.*item/);
+    assert.match(transport.to(OWNER).at(-1)!, /Photos received:.*battery/);
     assert.equal(textOnly.images.length, 0);
   });
 
@@ -204,6 +254,8 @@ describe('end to end: message to decision', () => {
 
   test('ID photos are on disk encrypted, and the ledger stays correctable only by reversal', async () => {
     await completeIntake();
+    await router.handle({ from: OWNER, messageId: 'wamid.owner-id', type: 'text', text: `approve ${referenceFor(store.pendingApprovals()[0]!.id)}` });
+    await goAhead();
     const item = store.db.prepare('SELECT id FROM items LIMIT 1').get() as { id: string };
     const photos = store.photos(item.id);
 

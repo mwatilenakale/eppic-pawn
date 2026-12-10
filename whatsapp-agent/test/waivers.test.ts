@@ -53,24 +53,40 @@ const say = (from: string, text?: string, mediaId?: string) => {
   return router.handle({ from, messageId: `m${++counter}`, type: mediaId ? 'image' : 'text', text, mediaId });
 };
 
-/** A full intake where the police declaration never arrives. */
-async function intakeWithoutTheDeclaration(): Promise<void> {
-  await say(CUSTOMER, 'hi');
-  await say(CUSTOMER, 'Aina Shipanga');
-  await say(CUSTOMER, 'iPhone 15, 128GB, box included, battery health 95%');
-
+/**
+ * Answers whatever was asked last until `done` matches. No receipt, so the
+ * police declaration becomes the fallback (section 5) — and, unless `proof`
+ * says otherwise, they have not been to the station either.
+ */
+async function answerUntil(done: RegExp, proof: 'receipt' | 'declaration' | 'none' = 'none'): Promise<void> {
   for (let turn = 0; turn < 45; turn += 1) {
     const last = transport.to(CUSTOMER).at(-1) ?? '';
-    if (/sent your application/i.test(last)) return;
-    // No receipt, so the police declaration becomes the fallback (section 5)
-    // — and they have not been to the station either. Both gaps reach Lukas.
-    if (/proof of ownership/i.test(last)) await say(CUSTOMER, "I don't have a receipt for it");
-    else if (/police declaration/i.test(last)) await say(CUSTOMER, 'I have not been to the police station yet');
-    else if (/photo/i.test(last)) await say(CUSTOMER, undefined, `md${++counter}`);
+    if (done.test(last)) return;
+    if (/proof of ownership/i.test(last) && proof !== 'receipt') await say(CUSTOMER, "I don't have a receipt for it");
+    else if (/police declaration/i.test(last) && proof === 'none') await say(CUSTOMER, 'I have not been to the police station yet');
+    else if (/photo|screenshot/i.test(last)) await say(CUSTOMER, undefined, `md${++counter}`);
     else if (/how much are you hoping/i.test(last)) await say(CUSTOMER, 'not sure');
     else if (/exactly what you have/i.test(last)) await say(CUSTOMER, 'iPhone 15, 128GB, box, battery 95%');
     else await say(CUSTOMER, 'yes');
   }
+  assert.fail(`never reached ${done}`);
+}
+
+/**
+ * An intake where the police declaration never arrives. Price first, then
+ * the rest (Lukas, 10 December 2026): `price` stops when the application
+ * reaches him; `all` has him approve, the customer go ahead, and the
+ * documents — or their absence — come in.
+ */
+async function intakeWithoutTheDeclaration(through: 'price' | 'all' = 'price', proof: 'receipt' | 'declaration' | 'none' = 'none'): Promise<void> {
+  await say(CUSTOMER, 'hi');
+  await say(CUSTOMER, 'Aina Shipanga');
+  await say(CUSTOMER, 'iPhone 15, 128GB, box included, battery health 95%');
+  await answerUntil(/sent your application/i, proof);
+  if (through === 'price') return;
+  await say(OWNER, 'APPROVE');
+  await say(CUSTOMER, 'yes');
+  await answerUntil(/our team has your details/i, proof);
 }
 
 const itemId = () => (store.db.prepare('SELECT id FROM items LIMIT 1').get() as { id: string }).id;
@@ -87,8 +103,7 @@ const itemId = () => (store.db.prepare('SELECT id FROM items LIMIT 1').get() as 
  * where the waiver is recorded, and where these tests now look.
  */
 async function readyForTheGate(): Promise<string> {
-  await intakeWithoutTheDeclaration();
-  await say(OWNER, 'APPROVE');
+  await intakeWithoutTheDeclaration('all');
 
   const approval = store.db
     .prepare("SELECT id FROM approvals WHERE status = 'approved' ORDER BY decided_at DESC LIMIT 1")
@@ -111,7 +126,7 @@ async function readyForTheGate(): Promise<string> {
 
 describe('the customer end never moves', () => {
   test('the document is still asked for, and said to be needed', async () => {
-    await intakeWithoutTheDeclaration();
+    await intakeWithoutTheDeclaration('all');
     const said = transport.to(CUSTOMER).join('\n');
 
     assert.match(said, /photo of the police declaration/i, 'it was asked');
@@ -135,13 +150,13 @@ describe('the customer end never moves', () => {
   });
 
   test('an honest "I have not been to the police station" is not a theft report', async () => {
-    await intakeWithoutTheDeclaration();
+    await intakeWithoutTheDeclaration('all');
 
     // It used to escalate: the bare word "police" fired the ownership trigger,
     // so a customer doing exactly what the checklist asked was handed to Lukas
     // as a possible thief.
     assert.doesNotMatch(transport.to(OWNER).join('\n'), /Someone needs you/);
-    assert.match(transport.to(OWNER).at(-1)!, /New pawn application/);
+    assert.match(transport.to(OWNER).at(-1)!, /the remaining details are in/);
   });
 });
 
@@ -155,20 +170,9 @@ describe('what they are told to bring after approval', () => {
       store, rules, transport, ownerPhone: OWNER,
       valuator: { async estimate() { return [{ source: 'Marketplace', amountCents: options.marketCents }]; } },
     });
-    await say(CUSTOMER, 'hi');
-    await say(CUSTOMER, 'Aina Shipanga');
-    await say(CUSTOMER, 'iPhone 15, 128GB, box included, battery health 95%');
-    for (let turn = 0; turn < 45; turn += 1) {
-      const last = transport.to(CUSTOMER).at(-1) ?? '';
-      if (/sent your application/i.test(last)) break;
-      if (/proof of ownership/i.test(last) && options.proof !== 'receipt') await say(CUSTOMER, "I don't have a receipt for it");
-      else if (/police declaration/i.test(last) && options.proof === 'none') await say(CUSTOMER, 'I have not been to the police station yet');
-      else if (/photo/i.test(last)) await say(CUSTOMER, undefined, `mb${++counter}`);
-      else if (/how much are you hoping/i.test(last)) await say(CUSTOMER, 'not sure');
-      else if (/exactly what you have/i.test(last)) await say(CUSTOMER, 'iPhone 15, 128GB, box, battery 95%');
-      else await say(CUSTOMER, 'yes');
-    }
-    await say(OWNER, 'APPROVE');
+    // The documents come after the figure now, so what to bring is settled —
+    // and said — once they are in: the last message of the after phase.
+    await intakeWithoutTheDeclaration('all', options.proof);
     return transport.to(CUSTOMER).at(-1)!;
   }
 
@@ -201,11 +205,14 @@ describe('what they are told to bring after approval', () => {
 });
 
 describe('his end', () => {
+  // Before he releases anything: documents are collected after the figure,
+  // so the gap reaches him in the "details are in" message, ahead of the
+  // inspection and the RELEASE that is the decision about it.
   test('the gap reaches him before he decides', async () => {
-    await intakeWithoutTheDeclaration();
+    await intakeWithoutTheDeclaration('all');
     const sent = transport.to(OWNER).at(-1)!;
 
-    assert.match(sent, /Still missing:/);
+    assert.match(sent, /Look at these first:/);
     assert.match(sent, /police declaration/i);
     assert.deepEqual(
       outstandingFor(store, rules, itemId()).documents.sort(),

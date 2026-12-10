@@ -69,6 +69,16 @@ const HELP =
 
 export { referenceFor };
 
+/** How an approval message to the customer ends when nothing more is needed first. */
+export const ARRANGE_A_TIME = '\n\nReply here to arrange a time.';
+
+/**
+ * How it ends when the rest of the details are still to come: price first,
+ * then the remaining checks and documents once they say yes (Lukas,
+ * 10 December 2026; process spec 01, step F).
+ */
+export const GO_AHEAD = "\n\nWould you like to go ahead? Reply *YES* and I'll take the last few details now, so your visit is quick — or *NO* if you'd rather not.";
+
 export class ApprovalWorkflow {
   readonly #store: Store;
   readonly #rules: Rules;
@@ -245,7 +255,7 @@ export class ApprovalWorkflow {
         `Terms: ${terms.ratePct}% over ${terms.termDays} days, so ${formatAmount(terms.totalDueCents)} to collect it, with a ${terms.graceDays}-day grace period.\n\n` +
         'This is subject to the in-person check when you bring the item in. Please bring:\n' +
         whatToBring(this.#store, this.#rules, approval.item_id).map((line) => `• ${line}`).join('\n') +
-        '\n\nReply here to arrange a time.',
+        ARRANGE_A_TIME,
     };
   }
 
@@ -461,6 +471,11 @@ export function composeApprovalMessage(
   }
   if (requestedAmountCents !== null) lines.push(`*Customer is hoping for:* ${formatAmount(requestedAmountCents)}`);
   lines.push(`*Photos received:* ${photoKinds.length > 0 ? photoKinds.join(', ') : 'none'}`);
+  if (submission.afterwards?.length) {
+    const documents = submission.afterwards.filter((question) => question.source === 'documents').length;
+    const checks = submission.afterwards.length - documents;
+    lines.push(`*Asked once they accept your figure:* ${checks} more check${checks === 1 ? '' : 's'} and photo${checks === 1 ? '' : 's'}${documents ? `, and ${documents} document${documents === 1 ? '' : 's'} (ID, proof of ownership)` : ''}`);
+  }
   if (submission.replacedItems?.length) lines.push(`*Changed their mind from:* ${submission.replacedItems.join('; ')} (withdrawn, not part of this application)`);
   if (submission.otherItems?.length) lines.push(`*Also mentioned (separate application to follow):* ${submission.otherItems.join('; ')}`);
 

@@ -16,7 +16,7 @@ import { HandoverDesk, detectHandover, parseHandoverCommand, type Handover } fro
 import { Forfeiture, parseForfeitCommand } from './book/forfeit.ts';
 import { Extensions, parseExtendCommand } from './book/extend.ts';
 import { Repayments, parseRepayCommand } from './book/repay.ts';
-import { ApprovalWorkflow } from './approval/index.ts';
+import { ApprovalWorkflow, ARRANGE_A_TIME, GO_AHEAD } from './approval/index.ts';
 import type { Conversation, Customer } from './store/index.ts';
 import type { MarketEstimate } from './valuation.ts';
 import type { ContractService, SignedContract } from './contract/index.ts';
@@ -315,6 +315,10 @@ export class AgentRouter {
     for (const message of outcome.ownerMessages ?? []) {
       await this.#transport.sendText({ to: this.#ownerPhone, body: message, about: outcome.conversationId ?? null, kind: 'case' });
     }
+
+    // The customer said no to the figure, or gave the last of the details:
+    // the case is done, so their next message starts a new one.
+    if (outcome.close && outcome.conversationId) this.#store.closeConversation(outcome.conversationId);
 
     // Asked the same thing three times and getting nowhere. Hand it over
     // rather than ask a fourth time — a conversation that cannot move is
@@ -919,14 +923,20 @@ export class AgentRouter {
     await this.#transport.sendText({ to: this.#ownerPhone, body: result.ownerMessage, about: result.approval?.conversation_id ?? null, kind: 'reply' });
 
     if (result.customerMessage && result.customerPhone) {
-      await this.#transport.sendText({ to: result.customerPhone, body: result.customerMessage });
-
-      // Keep the customer's own transcript complete, and close the thread:
-      // the application is decided, so the next message starts a new one.
       const conversationId = result.approval?.conversation_id;
+      // Price first, then the rest (Lukas, 10 December 2026): an approved
+      // figure with checks and documents still to come keeps the thread
+      // open and asks the customer whether to go ahead. Anything else —
+      // a decline, or nothing left to ask — closes it as before.
+      const offered = result.approval?.status === 'approved' && conversationId ? this.#intake.offerMade(conversationId) : false;
+      const body = offered ? result.customerMessage.replace(ARRANGE_A_TIME, GO_AHEAD) : result.customerMessage;
+      await this.#transport.sendText({ to: result.customerPhone, body });
+
+      // Keep the customer's own transcript complete.
       if (conversationId) {
-        this.#store.recordOutbound({ conversationId, body: result.customerMessage });
+        this.#store.recordOutbound({ conversationId, body });
       }
+      if (offered) return;
 
       // Deliberately no contract here any more.
       //

@@ -318,9 +318,10 @@ All counted from stored conversations.
 | | Today | Target |
 |---|---|---|
 | Greeting | *"I can start a pawn application for you"* | customer language: cash for your item, what it's worth |
-| Questions | the long checklist on WhatsApp | the short pricing set the website already uses |
+| Questions | **built 10 December 2026:** step C asks only what prices it (an iPhone: 7 questions, not 18); our team is asked then; once they approve and the customer replies *YES*, the remaining checks, item photo and documents are collected on WhatsApp, and our team is told when they are in. *NO* ends it politely | — |
+| Pawn or sell at step F | the figure is the pawn loan only, and the customer is asked *YES* or *NO* | pawn, sell, or think about it |
 | Screenshot shortcut | photos are read | say so in each question, so customers use it |
-| Our team sees photos | listed as text, not sent | the photos themselves, in the approval message |
+| Our team sees photos | **built:** the pricing photos themselves follow the approval message, inside the owner's 24-hour window; identity and ownership documents never leave the server | — |
 | Step G — where and when | address and hours now in the playbook header; **nothing reads them yet** | the confirmation, the `/visit` page and the booking all read them from the playbook |
 | Loan agreement | pawnbroker shown as *"Windhoek, Namibia"*, hard-coded in `src/contract/document.ts` | the address from the playbook, as the WhatsApp number already is |
 | Public holidays | not known to the system | the year's dates, plus any day the President proclaims, so none is ever offered |
