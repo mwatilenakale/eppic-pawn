@@ -985,6 +985,47 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX staff_messages_user_at ON staff_messages(user_id, at);
   `,
+
+  // 25 — market evidence (valuation roadmap phase 1, approved by Lukas on
+  // 10 December 2026).
+  //
+  // The estimates in an approval message used to be the model's memory, with
+  // a source it named itself. Each row here is a price someone can check: a
+  // listing with its link and the date it showed, a price staff saw, or what
+  // the shop itself sold an item for. `market_observations` stays as it was —
+  // history, not evidence.
+  //
+  // A sale needs its price recorded for the shop to learn what its stock is
+  // worth, so a sold item now carries its price and date as well.
+  `
+  CREATE TABLE market_evidence (
+    id            TEXT PRIMARY KEY,
+    item_key      TEXT NOT NULL,
+    category_slug TEXT NOT NULL,
+    title         TEXT NOT NULL,
+    -- N$ cents. A rand price is converted 1:1 (the peg); currency is what was shown.
+    price_cents   INTEGER NOT NULL CHECK (price_cents > 0),
+    currency      TEXT NOT NULL CHECK (currency IN ('NAD','ZAR')),
+    kind          TEXT NOT NULL CHECK (kind IN ('asking','new-retail','our-sale','owner-decision')),
+    country       TEXT NOT NULL CHECK (country IN ('NA','ZA')),
+    tier          INTEGER NOT NULL CHECK (tier IN (1,2,3)),
+    condition     TEXT NOT NULL DEFAULT '',
+    source_name   TEXT NOT NULL,
+    url           TEXT,
+    -- When the price was shown or the sale made (YYYY-MM-DD).
+    seen_on       TEXT NOT NULL,
+    captured_at   TEXT NOT NULL,
+    -- 'ai-research', 'sale', or the user id of whoever entered it.
+    captured_by   TEXT NOT NULL,
+    item_id       TEXT REFERENCES items(id),
+    note          TEXT NOT NULL DEFAULT ''
+  );
+  CREATE INDEX market_evidence_key ON market_evidence(item_key, seen_on);
+  CREATE INDEX market_evidence_captured ON market_evidence(captured_at);
+
+  ALTER TABLE sale_authorizations ADD COLUMN sold_at TEXT;
+  ALTER TABLE sale_authorizations ADD COLUMN sold_price_cents INTEGER;
+  `,
 ];
 
 

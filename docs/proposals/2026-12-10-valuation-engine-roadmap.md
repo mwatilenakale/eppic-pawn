@@ -289,3 +289,61 @@ change to existing records.
 - [PriceCharting API](https://www.pricecharting.com/price-guide)
 - [OpenAI API pricing](https://developers.openai.com/api/docs/pricing), [community report on web-search billing](https://community.openai.com/t/heads-up-web-search-tool-billing-can-be-higher-than-you-expect-here-s-why/1236954)
 - Pupkewitz used Polo Vivo listings: [2020 1.4 Trendline](https://www.pupkewitz-motors.com/bikes/20693499-volkswagen-polo-vivo-hatch-1.4-trendline/?format=pdf), [2022 1.6 Comfortline auto](https://www.pupkewitz-motors.com/used-vehicles/20735607-volkswagen-polo-vivo-hatch-1.6-comfortline-auto/?format=pdf)
+
+---
+
+## Decision
+
+**Approved in full by Lukas on 10 December 2026** ("Approve all, start phase 1"):
+
+- the standards and starting factors in section 4;
+- the source tiers and weights in section 5, including that Facebook prices
+  are entered by staff only;
+- the confidence gate and customer wording in section 6;
+- the launch thresholds in section 8.
+
+Phase 1 started the same day. Customers still see no figures on WhatsApp until
+phase 5 and his edit to playbook §3/§12.
+
+## Phase 1: delivered 10 December 2026
+
+- **Evidence store** (migration 25, `market_evidence`). Every price records its
+  link, its date, the seller, the country, the tier and who captured it.
+  Duplicates are stored once, and old prices are kept but not used.
+- **Web research** (`src/valuator/research.ts`). The model only copies prices.
+  Code drops any link that is not among the pages the search returned, any
+  Facebook link, any price outside Namibia or South Africa, and any
+  implausible price. A page marked "sold" is stored as an asking price. It is
+  searched again only once there are fewer than 3 fresh prices, and not
+  within 24 hours of the last search.
+- **Figures from evidence only** (`src/valuator/evidence-valuator.ts`). Asking
+  prices take the 12% haircut, and South African car prices add 5%. Outliers
+  and new-retail prices are set aside with the reason. No evidence means no
+  figure, and you are asked for the amount. Old unsourced AI guesses are no
+  longer reused.
+- **Your approval message** lists every price behind the figure, with its
+  link.
+- **Staff prices page** (`/staff/<link>/prices`, linked from Today):
+  - staff add a price they saw (Facebook only here);
+  - you record what a listed item sold for, which becomes tier-1 evidence and
+    takes it off the shop page.
+
+**Measured live (gpt-5-mini, at most 6 searches):**
+
+| Item | Prices found | Time | Cost |
+|---|---|---|---|
+| 2015 Golf 7 1.4 TSI | 4–6, including Douglas Motors on namcars.net | about 30 s | US$0.05–0.06 |
+| iPhone 13 Pro 256GB | 3, from Kalahari Deals and Access Namibia | about 30 s | US$0.04–0.07 |
+| MacBook Air M1 | 6–7 | about 30 s | US$0.05–0.08 |
+
+gpt-5 was tried on the Golf. It made 13 searches, cost US$0.21, took 60
+seconds and found no Namibian listing, so research uses the routine model.
+
+**Known limits, for phase 2:**
+
+- No condition or mileage adjustment yet. A car with 140,000 km is priced from
+  listings of any mileage, though a damaged phone or laptop gets its own key
+  and is never priced from working ones.
+- The formula still starts from the lowest price, as playbook §3 says.
+- A listing's date is sometimes not shown; the note says so, and the date of
+  the search is used.

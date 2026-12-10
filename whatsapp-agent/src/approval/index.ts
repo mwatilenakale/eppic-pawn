@@ -477,8 +477,15 @@ export function composeApprovalMessage(
           'The playbook declines these — same work as a big loan, and the interest does not cover it.',
       );
     }
+    // Every price behind the figure, with its link, so it can be checked —
+    // not only the one the formula started from.
+    if (valuation.estimates.length > 1) {
+      lines.push('');
+      lines.push(`*Prices behind this (${valuation.estimates.length}):*`);
+      for (const estimate of valuation.estimates) lines.push(`  • ${formatAmount(estimate.amountCents)} — ${estimate.source}`);
+    }
   } else {
-    lines.push('*No market estimate yet* — reply with the amount you want to offer.');
+    lines.push('*No market estimate yet* — no checkable prices were found. Reply with the amount you want to offer.');
   }
 
   // What is known, and how well. Nothing here has been verified in person

@@ -19,6 +19,9 @@ export function recallEstimate(store: Store, rules: Rules, input: EstimateInput,
   for (const row of rows) {
     if (normalise(row.description) !== normalise(input.description)) continue;
     const estimates = JSON.parse(row.estimates) as MarketEstimate[];
+    // An old unsourced model guess is history, not evidence: since 10 December
+    // 2026 (valuation roadmap) it is never reused as a figure.
+    if (estimates.some((entry) => entry.source.startsWith('AI estimate'))) continue;
     if (estimates.length && estimates.every((entry) => Number.isSafeInteger(entry.amountCents) && entry.amountCents > 0)) {
       return estimates;
     }

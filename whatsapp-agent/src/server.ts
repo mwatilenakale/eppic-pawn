@@ -14,6 +14,9 @@ import { AgentRouter, type Valuator } from './router.ts';
 import { CloudApiTransport, type WhatsAppTransport } from './whatsapp/transport.ts';
 import { parseWebhookPayload, samePhone, verifySignature, verifySubscription } from './whatsapp/webhook.ts';
 import { createValuator } from './valuator/index.ts';
+import { EvidenceValuator } from './valuator/evidence-valuator.ts';
+import { MarketResearcher } from './valuator/research.ts';
+import { pricesRequest } from './web/prices.ts';
 import { createBrain, type ConversationBrain } from './brain/index.ts';
 import { Budget } from './ai/budget.ts';
 import { ContractError } from './store/index.ts';
@@ -76,9 +79,15 @@ export function buildServer(
   // One budget for every AI call this server makes — valuations, the
   // conversation, photos and voice notes (playbook section 9).
   const budget = new Budget(store, rules);
+  // Valuation roadmap phase 1 (approved 10 December 2026): with OpenAI,
+  // figures come from researched, linked evidence — never from the model's
+  // memory. The Anthropic path is unchanged until it has a researcher.
+  const useEvidence = Boolean(config.openaiApiKey) && (config.valuatorProvider ?? '').trim().toLowerCase() !== 'anthropic';
   const valuator =
     overrides.valuator === undefined
-      ? createValuator(
+      ? useEvidence
+        ? new EvidenceValuator(store, rules, new MarketResearcher(config.openaiApiKey!, rules, { budget }))
+        : createValuator(
           { openai: config.openaiApiKey, anthropic: config.anthropicApiKey, provider: config.valuatorProvider },
           rules,
           memory,
@@ -165,6 +174,7 @@ async function handleRequest(
   const rules = getRules();
 
   if (await applicationRequest(request, response, url, store, rules, config.publicBaseUrl, mailer)) return;
+  if (await pricesRequest(request, response, url, store, rules, config.publicBaseUrl)) return;
 
   if (await inspectionRequest(request, response, url, store, rules, readBody, respondHtml, (jobId) => {
     // Fire and forget: the inspector's page must not wait on WhatsApp, and a
@@ -279,7 +289,7 @@ async function handleRequest(
     if (!user || !can(user, 'book.chase')) return respond(response, 404, 'Not found');
 
     const dashboard = new DashboardQuery(store, rules).read();
-    return respondHtml(response, 200, dashboardPage(dashboard, user.name, can(user, 'book.totals'), can(user, 'inspections.work') ? `/staff/${staffLink[1]!}/inspections` : undefined).replace('<h1>Today</h1>', `<h1>Today</h1><a href="/staff/${staffLink[1]!}/applications">Website applications</a>`));
+    return respondHtml(response, 200, dashboardPage(dashboard, user.name, can(user, 'book.totals'), can(user, 'inspections.work') ? `/staff/${staffLink[1]!}/inspections` : undefined).replace('<h1>Today</h1>', `<h1>Today</h1><a href="/staff/${staffLink[1]!}/applications">Website applications</a> · <a href="/staff/${staffLink[1]!}/prices">Prices</a>`));
   }
 
   if (request.method === 'GET' && url.pathname === '/apply') {

@@ -33,6 +33,8 @@ import type { Rules } from '../playbook/index.ts';
 import { can } from '../staff/access.ts';
 import { businessDate } from '../business-date.ts';
 import { formatAmount } from '../money.ts';
+import { Evidence, itemKey } from '../valuator/evidence.ts';
+import { TIER } from '../valuator/standards.ts';
 
 export class SaleError extends Error {}
 
@@ -54,6 +56,9 @@ export interface SaleAuthorization {
   photos_done_by: string | null;
   listed_at: string | null;
   listed_price_cents: number | null;
+  /** When it actually sold, and for how much (migration 25). */
+  sold_at?: string | null;
+  sold_price_cents?: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -335,13 +340,63 @@ export class Sales {
     return this.get(id)!;
   }
 
+  /**
+   * It sold, and for this much.
+   *
+   * The price the shop actually got is the best evidence there is of what
+   * such an item is worth (valuation roadmap, tier 1), so it is recorded as
+   * market evidence at the same time. It also takes the item off the shop
+   * page. Owner only, like the listing it closes.
+   */
+  markSold(id: string, owner: User, priceCents: number): SaleAuthorization {
+    this.#requireOwner(owner);
+    const row = this.get(id);
+    if (!row) throw new SaleError('No such sale authorisation.');
+    if (row.status !== 'authorized' || !row.listed_at) throw new SaleError('Only a listed item can be marked sold.');
+    if (row.sold_at) throw new SaleError('That item is already marked sold.');
+    if (!Number.isSafeInteger(priceCents) || priceCents <= 0) throw new SaleError('A selling price in cents is required.');
+
+    const now = this.#now();
+    const item = this.#store.item(row.item_id);
+    this.#store.db
+      .prepare('UPDATE sale_authorizations SET sold_at = ?, sold_price_cents = ?, updated_at = ? WHERE id = ?')
+      .run(now.toISOString(), priceCents, now.toISOString(), id);
+    if (item) {
+      new Evidence(this.#store, this.#now).add([{
+        itemKey: itemKey(item.category_slug, item.description),
+        categorySlug: item.category_slug,
+        title: item.description,
+        priceCents,
+        currency: 'NAD',
+        kind: 'our-sale',
+        country: 'NA',
+        tier: TIER.ownSale,
+        sourceName: 'Eppic Pawn Shop',
+        seenOn: businessDate(now),
+        capturedBy: 'sale',
+        itemId: item.id,
+        note: row.listed_price_cents ? `listed at ${formatAmount(row.listed_price_cents)}` : '',
+      }]);
+    }
+    this.#store.audit({
+      actor: owner.id, action: 'sale.sold', entity: 'sale_authorization', entityId: id,
+      details: { itemId: row.item_id, priceCents, price: formatAmount(priceCents) },
+    });
+    return this.get(id)!;
+  }
+
+  /** Listed and not yet sold, for the page where a sale is recorded. */
+  onSale(): (SaleAuthorization & { description: string })[] {
+    return this.sellableItems();
+  }
+
   /** Items that may lawfully be shown in the shop. Nothing else, ever. */
   sellableItems(): (SaleAuthorization & { description: string })[] {
     return this.#store.db
       .prepare(
         `SELECT s.*, COALESCE(i.description, '') AS description
          FROM sale_authorizations s JOIN items i ON i.id = s.item_id
-         WHERE s.status = 'authorized' AND s.listed_at IS NOT NULL
+         WHERE s.status = 'authorized' AND s.listed_at IS NOT NULL AND s.sold_at IS NULL
          ORDER BY s.listed_at DESC`,
       )
       .all() as unknown as (SaleAuthorization & { description: string })[];

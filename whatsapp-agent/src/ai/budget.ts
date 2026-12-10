@@ -93,7 +93,16 @@ export interface Usage {
   model: string;
   promptTokens: number;
   completionTokens: number;
+  /** Web searches the call made, each billed on top of the tokens. */
+  webSearches?: number;
 }
+
+/**
+ * US$10 per 1,000 searches on OpenAI's price list (December 2026). Developers
+ * report being billed more than the listed rate, so this is the floor the
+ * budget counts, and the daily ceiling leaves room above it.
+ */
+export const WEB_SEARCH_MICRO_USD = 10_000;
 
 export interface SpendReport {
   todayMicroUsd: number;
@@ -175,7 +184,7 @@ export class Budget {
   /** Records what a completed call actually cost. */
   record(purpose: Purpose, usage: Usage, options: { itemId?: string | null; actor?: string } = {}): number {
     const price = priceFor(usage.model);
-    const cost = costOf(usage.model, usage.promptTokens, usage.completionTokens);
+    const cost = costOf(usage.model, usage.promptTokens, usage.completionTokens) + (usage.webSearches ?? 0) * WEB_SEARCH_MICRO_USD;
 
     this.#store.db
       .prepare(
