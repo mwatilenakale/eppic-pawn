@@ -706,11 +706,14 @@ store the information, keep track of conversations."*
 | The photo, once the enquiry ends with no signed contract | **Deleted** |
 | Identity documents, once a contract is signed | **Kept**, as part of the loan record |
 
-**An enquiry ends after 14 days of silence.** Lukas, 10 December 2026. Once
-nothing has been said by either side for 14 days, the item has no signed
-contract, and no decision of ours is still pending, its photos are deleted. A customer who takes longer than two weeks
-to come in arrives with no photos on file to compare against the item, and is
-inspected in person as usual. Change the number here.
+**An enquiry ends after 5 days of silence.** Lukas, 10 December 2026:
+*"5 days. If somebody doesn't reply, 5 days."* (It read 14 before that.) Once
+nothing has been said by either side for 5 days, the item has no signed
+contract, and no decision of ours is still pending, its photos are deleted. A
+customer who goes quiet for longer than that and then arrives with the item
+has no photos on file to compare against it, and is inspected in person as
+usual. The clock does not run while the shop owes the customer an answer.
+Change the number here.
 
 A record that a photo existed is always kept — what kind, when it arrived,
 and what was read from it — even after the image itself is gone. Deleting
@@ -775,6 +778,53 @@ happen by accident.
 - Has access to someone who already does social media marketing and
   content creation (video, posters) — considering working with her,
   alongside or instead of an AI-driven content workflow.
+
+### What sells, and what we want most
+
+Lukas, 10 December 2026: *"Definitely iPhones, laptops, they sell fast, but
+cars are usually the best."*
+
+| Category | Why we want it |
+|---|---|
+| **Cars** | The best business. Big loans, and a forfeited car still sells fast |
+| **iPhones** | Sell fast |
+| **Laptops** | Sell fast |
+| TVs, consoles | Taken, but not what we are chasing |
+
+A car enquiry deserves the quickest reply and the most care. It is also the
+biggest risk, because the loan is the biggest. In his words: *"that's why the
+risk is higher, so that means the vetting process must be stringent."*
+
+So the rule that the agent asks as few questions as possible is about
+**pricing**, not about vetting. A car is still priced from four answers —
+year, model, mileage, and whether it is paid off and in the customer's name —
+but before any money moves it goes through the full ownership checks in
+section 6, and the mechanic, every time.
+
+This sits in section 10 rather than section 2 on purpose. Section 2 is read by
+the loader, and indented text placed there is folded into the bullet above it
+— which, written there first, turned the iPhone variant hint into a sentence
+about car loans and stopped iPhones being recognised. Nothing reads this
+section, which is right for a statement of what the business wants.
+
+**[decide] — two things Lukas raised, recorded here and not yet in force.**
+
+**A bigger loan on cars.** *"If the amount we're giving for the car is half of
+the assessed value — in fact we can even give half of the market value."* Half
+of the assessed value is exactly what section 3 already lends: the assessed
+value is market × 0.75 and the loan is half of it, about 37.5% of market. Half
+of the *market* value would be 50% of market, a third more than today. That is
+a change to section 3 for cars, and it is not made until he confirms it as a
+rule.
+
+**A penalty on a forfeited car.** *"If you add a top up and sell it, maybe with
+a small penalty percentage on top of the interest top up, that car will still
+sell fast and you would have made a big interest."* No penalty, top-up or late
+fee exists anywhere in this document. Fees charged on default are exactly what
+the open regulatory question in `docs/architecture.md` section 0 is about —
+whether NAMFISA's January 2026 circular brings pawnbrokers under the
+Microlending Act's caps. This needs the legal review (open question D7) before
+it is written as a rule, not after.
 
 ## 11. Still open — worth deciding on purpose
 

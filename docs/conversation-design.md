@@ -94,6 +94,12 @@ inspection's job.
 | **TVs** | brand, screen size, smart or not, roughly how old | size and smart/not are most of it |
 | **Consoles** | exact model, storage, controllers | generation is nearly everything |
 
+**Pricing is not vetting.** The owner's rule for cars is that vetting must be
+*stringent*, because the loan is the biggest. That does not contradict asking
+few questions: four answers are enough to **price** a car, and the full
+ownership checks in playbook section 6 — and the mechanic, every time — are
+what **decide** it. Keep the conversation short; keep the gate strict.
+
 **Recommendation:** the WhatsApp agent should use the same shortened set the
 website uses. `src/web/ask-a-customer.ts` (`questionsForCustomers`) already
 collapses the playbook checklist into these few questions and is wired into
@@ -318,7 +324,7 @@ leads; everyone else is money spent annoying strangers.
 | 5 | Privacy policy updated to match (2) — *after* (2) ships, not before | small | no |
 | 6 | Approval message carries the photographs, not a list of filenames | small | no |
 | 7 | Read evidence photos only; transcribe voice notes | medium | no |
-| 8 | Demand/liquidity signal, so fast-selling items are pushed harder | medium | **yes** — what sells fast |
+| 8 | Demand/liquidity signal: cars first, then iPhones and laptops (playbook §10) | medium | no — ranking given |
 | 9 | Dormant re-engagement via approved template | medium | **yes** — budget, opt-out policy |
 
 1 to 7 are agreed and can start. 8 and 9 are real investments; take them one
@@ -331,13 +337,20 @@ at a time.
 1. ~~**Photo retention**~~ — **answered 10 December 2026**: extract the
    details, keep those and the conversation, discard the image when the
    enquiry dies without a contract; identity documents are kept once a
-   contract is signed. See section 4. **14 days of silence** (owner, same
-   day), now in the playbook and built (section 9).
+   contract is signed. See section 4. **5 days of silence** — the owner set
+   14 and then 5 the same day; the playbook says 5, the retention code reads
+   it from there, and the privacy and deletion pages now state 5.
 2. **Hard model cutoff** — do you want one despite section 1, now that the
    floor is N$500 and filters less?
-3. **What actually sells fast in Windhoek?** The system can only prioritise
-   demand if it is told what demand looks like. Even a rough ranking by
-   category would do.
+3. ~~**What actually sells fast in Windhoek?**~~ — **answered 10 December
+   2026**: *"Definitely iPhones, laptops, they sell fast, but cars are usually
+   the best."* Recorded in playbook section 10, which nothing parses. Cars are
+   the priority — biggest loans, and a forfeited car still sells fast — and so
+   also the biggest risk: *"the vetting process must be stringent."* Two money
+   ideas he raised for cars are recorded there as **[decide]**, not in force:
+   lending half of *market* value (a third more than today's formula, which is
+   half of *assessed*), and a penalty on a forfeited car, which needs the
+   legal review in open question D7 before it is written as a rule.
 4. ~~**Vision budget**~~ — **not needed.** The arithmetic in section 3 shows
    reading photographs costs well under a dollar a day at any volume this
    shop will see. A separate ceiling would be ceremony. The existing US$2.00

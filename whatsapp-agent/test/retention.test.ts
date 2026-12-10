@@ -1,6 +1,6 @@
 /**
  * What we keep from an enquiry — playbook section 9 (Lukas, 10 December
- * 2026): an enquiry ends after 14 days of silence; with no signed contract
+ * 2026): an enquiry ends after 5 days of silence (14 until the owner set 5 the same day); with no signed contract
  * its photos are deleted, but never the record that they were sent or what
  * was read from them.
  */
@@ -40,8 +40,8 @@ function enquiry(phone = '+264811230000') {
   return { customer, conversation, item, photo, id };
 }
 
-test('the rule is read from the playbook: 14 days', () => {
-  assert.equal(rules.playbook.enquiryPhotoDays, 14);
+test('the rule is read from the playbook: 5 days', () => {
+  assert.equal(rules.playbook.enquiryPhotoDays, 5);
 });
 
 test('a photo keeps what was read from it, and its size', () => {
@@ -51,10 +51,10 @@ test('a photo keeps what was read from it, and its size', () => {
   assert.equal((store.db.prepare('SELECT bytes FROM item_photos WHERE id = ?').get(battery!.id) as { bytes: number }).bytes, 30);
 });
 
-test('after 14 days of silence with no contract, the images go and the records stay', () => {
+test('after 5 days of silence with no contract, the images go and the records stay', () => {
   const { item, photo, id } = enquiry();
-  later(13);
-  assert.deepEqual(retention().sweep(), { photos: 0, uploads: 0, bytes: 0, days: 14 }, 'day 13: still a live enquiry');
+  later(4);
+  assert.deepEqual(retention().sweep(), { photos: 0, uploads: 0, bytes: 0, days: 5 }, 'day 4: still a live enquiry');
   assert.ok(existsSync(photo.path));
 
   later(2);
@@ -69,16 +69,18 @@ test('after 14 days of silence with no contract, the images go and the records s
   assert.equal(kept[0]!.read_as, 'Battery health 87%, iPhone 13', 'what was read from it survives');
   assert.ok(kept[0]!.sha256.length === 64);
   const audit = store.db.prepare("SELECT details FROM audit_log WHERE action = 'media.enquiry_photos_deleted'").get() as { details: string };
-  assert.deepEqual(JSON.parse(audit.details), { photos: 2, uploads: 0, bytes: 54, days: 14 });
+  assert.deepEqual(JSON.parse(audit.details), { photos: 2, uploads: 0, bytes: 54, days: 5 });
 
   assert.equal(retention().sweep().photos, 0, 'running again deletes nothing more');
 });
 
 test('a message from either side keeps the enquiry alive', () => {
+  // Each silence is under the 5-day rule and the total is past it, so the
+  // only thing keeping the enquiry alive is the message in the middle.
   const { conversation, photo } = enquiry();
-  later(10);
+  later(4);
   store.recordOutbound({ conversationId: conversation.id, body: 'Our team is still looking at it.' });
-  later(10);
+  later(4);
   assert.equal(retention().sweep().photos, 0);
   assert.ok(existsSync(photo.path));
 });
@@ -133,6 +135,6 @@ test('no number in the playbook, nothing deleted — and the privacy page promis
 });
 
 test('the privacy and deletion pages state the rule the code keeps', () => {
-  assert.match(privacyPage(rules), /If 14 days pass with no messages between us and no loan agreement has been signed/);
-  assert.match(dataDeletionPage(rules), /deleted automatically 14 days after our conversation goes quiet/);
+  assert.match(privacyPage(rules), /If 5 days pass with no messages between us and no loan agreement has been signed/);
+  assert.match(dataDeletionPage(rules), /deleted automatically 5 days after our conversation goes quiet/);
 });
