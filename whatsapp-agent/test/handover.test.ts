@@ -50,7 +50,9 @@ const from = (phone: string, text: string) => ({ from: phone, messageId: `wamid.
 async function midIntake(): Promise<void> {
   await router.handle(from(CUSTOMER, 'hi'));
   await router.handle(from(CUSTOMER, 'Selma Gowases'));
-  await router.handle(from(CUSTOMER, 'Samsung Galaxy S24, 256GB, good condition'));
+  // Names the phone but not its details, so the description is still the
+  // pending question. (A full description now skips it.)
+  await router.handle(from(CUSTOMER, 'Samsung Galaxy S24'));
 }
 
 describe('what the agent will not answer', () => {

@@ -44,6 +44,10 @@ import type { Rules } from '../playbook/index.ts';
  * table has never seen should make the budget cautious, not blind.
  */
 const PRICES: { prefix: string; inMicro: number; outMicro: number }[] = [
+  // Voice notes. Priced on audio input, the dearer of its two input rates.
+  { prefix: 'gpt-4o-mini-transcribe', inMicro: 3_000_000, outMicro: 5_000_000 },
+  { prefix: 'gpt-4o-transcribe', inMicro: 6_000_000, outMicro: 10_000_000 },
+  { prefix: 'whisper-1', inMicro: 6_000_000, outMicro: 0 },
   { prefix: 'gpt-5-nano', inMicro: 50_000, outMicro: 400_000 },
   { prefix: 'gpt-5-mini', inMicro: 250_000, outMicro: 2_000_000 },
   { prefix: 'gpt-5-pro', inMicro: 15_000_000, outMicro: 120_000_000 },
@@ -71,7 +75,13 @@ export function costOf(model: string, promptTokens: number, completionTokens: nu
   );
 }
 
-export type Purpose = 'valuation' | 'studio' | 'research';
+/**
+ * `conversation` and `transcription` are the WhatsApp conversation AI. They
+ * sit under the same ceilings as the valuation: one budget, one place to
+ * change it, and a runaway conversation loop is caught by the same hourly
+ * guard as a runaway valuation loop.
+ */
+export type Purpose = 'valuation' | 'studio' | 'research' | 'conversation' | 'transcription';
 
 export interface Verdict {
   allowed: boolean;

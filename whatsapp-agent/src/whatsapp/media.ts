@@ -36,5 +36,28 @@ export function validateDownloadedEvidence(event: InboundEvent, media: Downloade
   return { content: media.content, mimeType: format.mimeType, extension: format.extension };
 }
 
+/**
+ * A voice note, checked the same way as a photo: by its bytes, not by what it
+ * claims to be. Only ever used to transcribe — audio is never stored as
+ * evidence or counted as a document.
+ */
+export function validateVoiceNote(media: DownloadedMedia): { content: Buffer; mimeType: string } {
+  const head = media.content.subarray(0, 12);
+  const declared = media.mimeType.split(';')[0]!.trim().toLowerCase();
+  const recognised =
+    head.toString('ascii', 0, 4) === 'OggS' ||
+    head.toString('ascii', 0, 3) === 'ID3' ||
+    (head[0] === 0xff && (head[1]! & 0xe0) === 0xe0) ||
+    head.toString('ascii', 4, 8) === 'ftyp' ||
+    head.toString('ascii', 0, 5) === '#!AMR' ||
+    (head.toString('ascii', 0, 4) === 'RIFF' && head.toString('ascii', 8, 12) === 'WAVE');
+  if (!declared.startsWith('audio/') || !recognised || media.content.length > 16_000_000 || media.content.length < 100) {
+    throw new Error('Attachment is not a supported voice note');
+  }
+  return { content: media.content, mimeType: declared };
+}
+
 export const VOICE_FALLBACK = 'I cannot reliably understand voice notes here yet. Please send the details as a text message. Your application has not moved forward.';
+/** Transcription is on, but this one could not be made out. */
+export const VOICE_UNCLEAR = "Sorry, I couldn't make out that voice note. Could you send it again, or type it out?";
 export const MEDIA_FALLBACK = 'I could not accept that attachment as a photo or document. Please send a clear JPEG, PNG or WebP photo, or a PDF for a document. Your application has not moved forward.';

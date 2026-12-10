@@ -930,6 +930,36 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX web_email_attempts_at ON web_email_attempts(at);
   `,
+
+  // 23 — the conversation AI's own record of each turn.
+  //
+  // One row per customer message the AI was asked about (or would have been,
+  // had it been switched on). It answers the question the Render log cannot:
+  // did the AI actually read that photo, and if the customer got the scripted
+  // line instead, why. `reasoning` and `applied` stay in this database, which
+  // is private and on the persistent disk; the log carries only counts and
+  // outcomes, never what a customer said.
+  `
+  CREATE TABLE ai_turns (
+    id              TEXT PRIMARY KEY,
+    at              TEXT NOT NULL,
+    conversation_id TEXT REFERENCES conversations(id),
+    -- text, image, voice, document
+    input_kind      TEXT NOT NULL,
+    model           TEXT NOT NULL DEFAULT '',
+    -- ok, refused (budget), error, timeout, off (no key), skipped (not sent)
+    outcome         TEXT NOT NULL,
+    intent          TEXT NOT NULL DEFAULT '',
+    -- What was taken from the message, as JSON: name given, category, answers.
+    applied         TEXT NOT NULL DEFAULT '{}',
+    -- ai: the AI's own reply was sent. script: the scripted line was.
+    reply_source    TEXT NOT NULL DEFAULT 'script',
+    fallback_reason TEXT NOT NULL DEFAULT '',
+    reasoning       TEXT NOT NULL DEFAULT '',
+    latency_ms      INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE INDEX ai_turns_at ON ai_turns(at);
+  `,
 ];
 
 

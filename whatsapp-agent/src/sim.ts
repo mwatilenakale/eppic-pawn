@@ -21,6 +21,8 @@ import { createValuator } from './valuator/index.ts';
 import { ContractService } from './contract/index.ts';
 import { CustomerDirectory } from './customers/directory.ts';
 import type { InboundEvent } from './whatsapp/webhook.ts';
+import { createBrain } from './brain/index.ts';
+import { Budget } from './ai/budget.ts';
 
 const CUSTOMER = '+264811234567';
 const OWNER = '+264815550100';
@@ -63,6 +65,9 @@ async function main(): Promise<void> {
         },
         rules,
       ) ?? undefined,
+    // The conversation AI, when OPENAI_API_KEY is set — the same engine the
+    // live agent uses, so the simulator shows what customers actually get.
+    brain: createBrain({ apiKey: process.env['OPENAI_API_KEY'] ?? null, rules, store, budget: new Budget(store, rules), ownerName: 'Lukas' }),
   });
 
   console.log('Eppic Pawn Shop — WhatsApp agent simulator');

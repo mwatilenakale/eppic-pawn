@@ -14,6 +14,8 @@ import { AgentRouter, type Valuator } from './router.ts';
 import { CloudApiTransport, type WhatsAppTransport } from './whatsapp/transport.ts';
 import { parseWebhookPayload, samePhone, verifySignature, verifySubscription } from './whatsapp/webhook.ts';
 import { createValuator } from './valuator/index.ts';
+import { createBrain, type ConversationBrain } from './brain/index.ts';
+import { Budget } from './ai/budget.ts';
 import { ContractError } from './store/index.ts';
 import { BUSINESS, ContractService, contractErrorPage, signedPage, signingPage } from './contract/index.ts';
 import { CustomerDirectory } from './customers/directory.ts';
@@ -51,7 +53,7 @@ export interface BuiltServer {
 
 export function buildServer(
   config: Config,
-  overrides: { transport?: WhatsAppTransport; store?: Store; valuator?: Valuator | null; twilioFetch?: typeof globalThis.fetch; verificationMailer?: VerificationMailer } = {},
+  overrides: { transport?: WhatsAppTransport; store?: Store; valuator?: Valuator | null; twilioFetch?: typeof globalThis.fetch; verificationMailer?: VerificationMailer; brain?: ConversationBrain | null } = {},
 ): BuiltServer {
   const rules = getRules();
   const store =
@@ -84,7 +86,14 @@ export function buildServer(
   const directory = new CustomerDirectory(store);
   const quotes = new QuoteService(store, rules, valuator, memory);
 
+  // The conversation AI, under the playbook's AI budget (section 9). Without
+  // an OpenAI key, or with CONVERSATION_AI=off, replies are the scripted ones.
+  const brain = overrides.brain !== undefined
+    ? overrides.brain
+    : createBrain({ apiKey: config.openaiApiKey, rules, store, budget: new Budget(store, rules), ownerName: config.ownerName });
+
   const router = new AgentRouter({
+    brain,
     store,
     rules,
     transport,

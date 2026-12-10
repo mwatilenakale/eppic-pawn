@@ -8,11 +8,17 @@
  * worse than none: it is a published promise nobody is keeping. What was
  * verified, and what it changed:
  *
- *  - **Nothing identifying a customer reaches the AI provider.**
- *    `valuator/prompt.ts` sends the category, the variant, the customer's own
- *    description of the item and the shop's recent price corrections. No
- *    name, no phone number, no ID number, no photograph. That is a strong
- *    claim and it is true, so it is stated plainly.
+ *  - **What reaches the AI provider, exactly.** Since December 2026 the
+ *    WhatsApp conversation is read by the AI (`brain/`): the text of the
+ *    customer's messages, their first name if they gave it, photographs of
+ *    the item, and voice notes for transcription. Withheld in code: phone
+ *    numbers and any long number (ID numbers, IMEIs) are removed from the
+ *    text by `brain/guard.ts` `redactForAi`; photographs taken when a
+ *    document is being asked for (ID, proof of ownership, police
+ *    declaration) and every PDF are never sent (`router.ts` `#understand`);
+ *    signatures, loan and payment records are never sent. Requests carry
+ *    `store: false`. The valuation (`valuator/prompt.ts`) still receives only
+ *    the category, the description and the shop's own price corrections.
  *  - **There is no delete button, and this file does not pretend there is.**
  *    Nothing in the codebase deletes a customer: there is no `DELETE FROM`
  *    anywhere, and the ledger has triggers that abort deletion outright
@@ -149,17 +155,24 @@ export function privacyPage(rules: Rules): string {
 
     <h2>AI-assisted valuations, and what the AI is told</h2>
 
-    <p>We use an artificial-intelligence service to help estimate what an item is worth
-    second-hand. It is worth being precise about what that service receives, because it is less
-    than people assume:</p>
+    <p>We use an artificial-intelligence service for two things: to understand your WhatsApp
+    messages so our assistant can reply sensibly, and to help estimate what an item is worth
+    second-hand. It is worth being precise about what that service receives:</p>
 
     <ul>
-      <li><strong>It is sent</strong> the category of item, and the words you used to describe it
-      — for example "iPhone 13 Pro, 256GB, good condition, 89% battery health". It is also sent
+      <li><strong>To understand your messages, it is sent</strong> the text of your WhatsApp
+      conversation with us, your first name if you have told us it, photographs of the item
+      you send us (for example the screen, the label or the dashboard), and your voice notes so
+      they can be turned into text.</li>
+      <li><strong>To estimate a value, it is sent</strong> the category of item and its
+      description — for example "iPhone 13 Pro, 256GB, good condition, 89% battery health" — and
       recent prices our own shop has paid for similar items.</li>
-      <li><strong>It is not sent</strong> your name, your phone number, your identity number, your
-      ID photograph, your item photographs, your signature, or any of your loan or payment
-      records. None of those leave our own server.</li>
+      <li><strong>It is not sent</strong> your phone number, your identity number, your ID
+      photograph or any other document we ask you for (proof of ownership, a police
+      declaration), any PDF, your signature, or any of your loan or payment records. Long numbers
+      such as ID numbers and IMEIs are removed from your messages before they are sent.</li>
+      <li>We ask the provider not to keep these requests for its own use, and it is not
+      allowed to use them to train its models.</li>
     </ul>
 
     <p>The AI's answer is a suggestion about market value and nothing more. It does not decide
@@ -172,8 +185,9 @@ export function privacyPage(rules: Rules): string {
       <tr><th>Who</th><th>What they get</th></tr>
       <tr><td>Meta (WhatsApp Business Platform)</td><td>Your messages and your phone number,
         because they carry them.</td></tr>
-      <tr><td>Our AI provider (currently OpenAI)</td><td>Only the item category and your
-        description of the item, as set out above. Nothing that identifies you.</td></tr>
+      <tr><td>Our AI provider (currently OpenAI)</td><td>Your WhatsApp messages, first name,
+        item photographs and voice notes, and your item's description, as set out above. Never
+        your phone number, ID or other documents, signature or loan records.</td></tr>
       <tr><td>Our hosting provider</td><td>They run the server our system sits on, so the
         encrypted data is physically stored on their infrastructure.</td></tr>
       <tr><td>Our staff</td><td>One member of staff inspects items. They can see your record and

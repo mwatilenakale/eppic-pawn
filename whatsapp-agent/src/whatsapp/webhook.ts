@@ -94,8 +94,8 @@ interface MetaMessage {
   timestamp?: string;
   type?: string;
   text?: { body?: string };
-  image?: { id?: string };
-  document?: { id?: string };
+  image?: { id?: string; caption?: string };
+  document?: { id?: string; caption?: string };
   audio?: { id?: string };
   video?: { id?: string };
 }
@@ -134,7 +134,9 @@ export function parseWebhookPayload(payload: unknown): InboundEvent[] {
           from: normalizePhone(message.from),
           messageId: message.id,
           type: isKnownType(message.type) ? message.type : 'unsupported',
-          text: message.text?.body,
+          // A photo's caption is the customer talking: "this is my Hilux,
+          // 2016". It used to be dropped on the floor.
+          text: message.text?.body ?? message.image?.caption ?? message.document?.caption,
           mediaId,
           profileName: names.get(message.from) || undefined,
           timestamp: message.timestamp,

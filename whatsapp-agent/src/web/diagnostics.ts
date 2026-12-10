@@ -138,6 +138,9 @@ export async function runChecks(
   // --- can it still price an item? ---------------------------------------
   checks.push(aiCheck(config, store, rules));
 
+  // --- is the AI actually reading the conversation? -----------------------
+  checks.push(conversationCheck(config, store));
+
   // --- can it email an application link? ---------------------------------
   checks.push({
     name: 'Application email',
@@ -290,6 +293,66 @@ function aiCheck(config: Config, store: Store, rules: Rules): Check {
     fix: verdict.allowed
       ? undefined
       : 'The spending guard is refusing calls, so no figures appear. The ceilings are in docs/playbook.md section 9 — raise them there, or wait for the window to pass.',
+  };
+}
+
+/**
+ * What the conversation AI did in the last 24 hours, from its own record
+ * (`ai_turns`). The question this answers is the one the log could not: the
+ * photos arrive — but did the AI read them, and when the customer got the
+ * scripted line, why?
+ */
+export function conversationCheck(config: Config, store: Store, now: Date = new Date()): Check {
+  const off = (process.env['CONVERSATION_AI'] ?? '').toLowerCase() === 'off';
+  if (!config.openaiApiKey || off) {
+    return {
+      name: 'Conversation AI', state: 'bad',
+      detail: off ? 'switched off with CONVERSATION_AI=off — every reply is scripted' : 'no OPENAI_API_KEY — every reply is scripted, photos are not read, voice notes are refused',
+      fix: off ? 'Remove CONVERSATION_AI from Render to turn it back on.' : 'Set OPENAI_API_KEY in Render.',
+    };
+  }
+  const since = new Date(now.getTime() - 86_400_000).toISOString();
+  let rows: { input_kind: string; outcome: string; reply_source: string; fallback_reason: string; applied: string }[] = [];
+  try {
+    rows = store.db.prepare('SELECT input_kind, outcome, reply_source, fallback_reason, applied FROM ai_turns WHERE at >= ?').all(since) as typeof rows;
+  } catch { /* table not migrated yet */ }
+
+  const model = process.env['OPENAI_CHAT_MODEL'] ?? 'playbook routine model';
+  if (rows.length === 0) {
+    return { name: 'Conversation AI', state: 'unknown', detail: `on (${model}) · no customer messages in the last 24 hours` };
+  }
+
+  const count = (test: (row: (typeof rows)[number]) => boolean) => rows.filter(test).length;
+  const read = count((row) => row.outcome === 'ok');
+  const aiReplies = count((row) => row.reply_source === 'ai');
+  const images = count((row) => row.input_kind === 'image');
+  const imagesRead = count((row) => row.input_kind === 'image' && row.outcome === 'ok' && /"photo":\{/.test(row.applied));
+  const voice = count((row) => row.input_kind === 'voice');
+  const voiceHeard = count((row) => row.input_kind === 'voice' && row.outcome === 'ok');
+  const failed = count((row) => row.outcome === 'error' || row.outcome === 'timeout');
+  const refused = count((row) => row.outcome === 'refused');
+
+  const reasons = new Map<string, number>();
+  for (const row of rows) {
+    if (row.reply_source === 'ai' || !row.fallback_reason) continue;
+    const reason = row.fallback_reason.replace(/^asked \S+, next is \S+$/, 'reply asked for a different step').slice(0, 80);
+    reasons.set(reason, (reasons.get(reason) ?? 0) + 1);
+  }
+  const top = [...reasons.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([reason, n]) => `${n}× ${reason}`).join('; ');
+
+  const state: Check['state'] = read === 0 ? 'bad' : failed + refused > rows.length / 2 ? 'bad' : 'ok';
+  return {
+    name: 'Conversation AI',
+    state,
+    detail:
+      `last 24h: ${rows.length} messages · AI read ${read} · AI wrote ${aiReplies} replies · ` +
+      `photos ${imagesRead}/${images} read · voice notes ${voiceHeard}/${voice} heard · ` +
+      `${failed} failed · ${refused} stopped by the budget` + (top ? ` · scripted because: ${top}` : ''),
+    fix: refused
+      ? 'The AI budget in docs/playbook.md section 9 is stopping calls; the agent falls back to scripted replies until it resets.'
+      : failed && state === 'bad'
+        ? 'Most calls to OpenAI are failing. Check the key and billing at platform.openai.com, and search the Render log for event=ai.understand_failed.'
+        : undefined,
   };
 }
 

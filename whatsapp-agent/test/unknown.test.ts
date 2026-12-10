@@ -278,7 +278,9 @@ describe('not asking what we already know', () => {
     const { replies } = agent.handle(phone, { text: 'Samsung Galaxy S25 Ultra, 512GB, perfect condition' });
 
     assert.doesNotMatch(replies.join('\n'), /iPhone or Android/i);
-    assert.match(replies.join('\n'), /exactly what you have/i);
+    // Nor the description: they have just given it, in full.
+    assert.doesNotMatch(replies.join('\n'), /exactly what you have/i);
+    assert.match(replies.join('\n'), /photo of the item/i);
     store.close();
   });
 });

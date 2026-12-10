@@ -40,7 +40,10 @@ import { WindowAwareTransport, type WhatsAppTransport, type OutboundMessage } fr
 import { Collections } from './book/collections.ts';
 import { QuoteService } from './valuator/quotes.ts';
 import type { EstimateInput } from './valuator/prompt.ts';
-import { validateDownloadedEvidence, VOICE_FALLBACK, MEDIA_FALLBACK } from './whatsapp/media.ts';
+import { validateDownloadedEvidence, validateVoiceNote, VOICE_FALLBACK, VOICE_UNCLEAR, MEDIA_FALLBACK } from './whatsapp/media.ts';
+import type { ConversationBrain, TurnRecord } from './brain/index.ts';
+import { DOCUMENT_PHOTO_KINDS } from './brain/prompt.ts';
+import { log, redactPhone } from './log.ts';
 
 /**
  * Supplies market estimates for the valuation engine. Optional: with none
@@ -63,6 +66,11 @@ export interface RouterOptions {
   contracts?: ContractService;
   /** Checks a newly identified customer against everyone already known. */
   directory?: CustomerDirectory;
+  /**
+   * The conversation AI. Optional: without it every reply is the scripted
+   * one, exactly as before it existed.
+   */
+  brain?: ConversationBrain | null;
   /** Called with anything that goes wrong while handling one message. */
   onError?: (error: unknown, event: InboundEvent) => void;
   /** Overrides "today" for the book queries. Tests only. */
@@ -95,6 +103,7 @@ export class AgentRouter {
   readonly #extensions: Extensions;
   readonly #repayments: Repayments;
   readonly #onError: (error: unknown, event: InboundEvent) => void;
+  readonly #brain: ConversationBrain | null;
 
   constructor(options: RouterOptions) {
     this.#store = options.store;
@@ -138,6 +147,7 @@ export class AgentRouter {
     this.#extensions = new Extensions(options.store, options.rules, this.#book, this.#valuator);
     this.#repayments = new Repayments(options.store, options.rules, this.#book);
     this.#onError = options.onError ?? ((error) => console.error('[agent]', error));
+    this.#brain = options.brain ?? null;
   }
 
   async handle(event: InboundEvent): Promise<void> {
@@ -190,13 +200,31 @@ export class AgentRouter {
     // guessing at those costs far more than waiting does.
     if (await this.#handedToAPerson(event)) return;
 
-    // Until transcription is configured, voice is explicitly unsupported—not
-    // silently stored as the photograph currently being asked for. This does
-    // not advance intake, satisfy a document, or create an approval.
-    if (event.type === 'audio') return this.#mediaFallback(event, VOICE_FALLBACK);
+    // A voice note is transcribed and then treated as what it is — the
+    // customer talking. Without transcription it is refused in words, never
+    // stored as the photograph currently being asked for. Either way audio
+    // never satisfies a document or a photo.
+    let text = event.text;
+    let note: string | undefined;
+    let via: 'text' | 'image' | 'voice' = event.type === 'image' ? 'image' : 'text';
+    if (event.type === 'audio') {
+      if (!this.#brain || !event.mediaId) return this.#mediaFallback(event, VOICE_FALLBACK);
+      let audio;
+      try { audio = validateVoiceNote(await this.#transport.downloadMedia(event.mediaId)); }
+      catch { return this.#mediaFallback(event, VOICE_FALLBACK); }
+      const heard = await this.#brain.transcribe(audio);
+      if (!heard.text) {
+        this.#brain.recordTurn({ conversationId: null, inputKind: 'voice', model: this.#brain.transcribeModel, outcome: heard.outcome,
+          understanding: null, replySource: 'script', fallbackReason: `transcription: ${heard.reason}`, latencyMs: heard.latencyMs });
+        return this.#mediaFallback(event, heard.outcome === 'refused' ? VOICE_FALLBACK : VOICE_UNCLEAR);
+      }
+      text = heard.text;
+      note = `[voice note] ${heard.text}`;
+      via = 'voice';
+    }
     if (event.type === 'video' || event.type === 'unsupported') return this.#mediaFallback(event, MEDIA_FALLBACK);
     let media;
-    if (event.mediaId) {
+    if (event.mediaId && event.type !== 'audio') {
       const downloaded = await this.#transport.downloadMedia(event.mediaId);
       try { media = validateDownloadedEvidence(event, downloaded); }
       catch { return this.#mediaFallback(event, MEDIA_FALLBACK); }
@@ -204,12 +232,30 @@ export class AgentRouter {
       return this.#mediaFallback(event, MEDIA_FALLBACK);
     }
 
+    // Read the message with the AI, in the context of the whole conversation.
+    const reading = await this.#understand(event, text, via, media ?? null);
+    if (media && reading?.understanding?.photo) {
+      note = `[photo] ${reading.understanding.photo.shows}${text ? ` — caption: ${text}` : ''}`;
+    }
+
     const outcome = this.#intake.handle(event.from, {
-      text: event.text,
+      text,
+      note,
+      understanding: reading?.understanding ?? null,
       providerMessageId: event.messageId,
       at: metaTimestampToIso(event.timestamp),
       media: media ? { content: media.content, extension: media.extension, mimeType: media.mimeType } : undefined,
     });
+
+    if (this.#brain && reading) {
+      this.#brain.recordTurn({
+        ...reading.record,
+        conversationId: outcome.conversationId ?? reading.record.conversationId,
+        replySource: outcome.provenance?.source ?? 'script',
+        // Why the AI was not used comes first; why its reply was not used second.
+        fallbackReason: outcome.provenance?.source === 'ai' ? '' : reading.record.fallbackReason || outcome.provenance?.reason || '',
+      });
+    }
 
     // A profile nickname must not overwrite a customer's stated or signed name.
     for (const reply of outcome.replies) await this.#transport.sendText({ to: event.from, body: reply });
@@ -225,6 +271,53 @@ export class AgentRouter {
     if (outcome.stuck) await this.#escalateStuck(event.from);
 
     if (outcome.submission) await this.#requestApproval(outcome.submission);
+  }
+
+  /**
+   * Asks the conversation AI what this message means. Null when there is no
+   * AI; otherwise always a record of what happened, even when the answer is
+   * "it was not asked" — that row is what tells the owner why a photo was not
+   * read.
+   */
+  async #understand(
+    event: InboundEvent,
+    text: string | undefined,
+    via: 'text' | 'image' | 'voice',
+    media: { content: Buffer; mimeType: string } | null,
+  ): Promise<{ understanding: import('./brain/types.ts').Understanding | null; record: TurnRecord } | null> {
+    if (!this.#brain) return null;
+    const snapshot = this.#intake.snapshot(event.from);
+    const inputKind = via === 'voice' ? 'voice' : media ? (media.mimeType === 'application/pdf' ? 'document' : 'image') : 'text';
+    const record: TurnRecord = {
+      conversationId: snapshot.conversationId, inputKind, model: this.#brain.model, outcome: 'skipped',
+      understanding: null, replySource: 'script', fallbackReason: '', latencyMs: 0,
+    };
+
+    // Personal documents are never shown to the AI: an ID photo, a receipt, a
+    // police declaration. Nor is a PDF. Those are filed exactly as before.
+    let image = media && media.mimeType.startsWith('image/') ? media : null;
+    if (media && !image) {
+      record.fallbackReason = 'document not sent to AI';
+      return { understanding: null, record };
+    }
+    if (image && snapshot.currentPhotoKind && DOCUMENT_PHOTO_KINDS.has(snapshot.currentPhotoKind)) {
+      record.fallbackReason = 'document photo not sent to AI';
+      log('ai.image_withheld', { from: redactPhone(event.from), asking: snapshot.currentPhotoKind });
+      return { understanding: null, record };
+    }
+
+    const result = await this.#brain.understand({ context: snapshot.context, text: text ?? '', via, image });
+    if (image) {
+      log('ai.image_read', {
+        from: redactPhone(event.from), ok: result.outcome === 'ok', kind: result.understanding?.photo?.kind ?? 'none',
+        asking: snapshot.currentPhotoKind ?? snapshot.context.stepKey,
+      });
+    }
+    return {
+      understanding: result.understanding,
+      record: { ...record, outcome: result.outcome, model: result.model, understanding: result.understanding,
+        latencyMs: result.latencyMs, fallbackReason: result.outcome === 'ok' ? '' : `${result.outcome}: ${result.reason}` },
+    };
   }
 
   /** Keep the unsupported message/fallback in the transcript for the human

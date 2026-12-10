@@ -14,6 +14,8 @@ import type { Customer, Item, Store } from '../store/index.ts';
 import { parseAmount } from '../money.ts';
 import { CategoryGate } from './unknown.ts';
 import { buildQuestionPlan, liveQuestions, readConfirmation, type Question, type QuestionPlan } from './questions.ts';
+import type { ReplyProvenance, Understanding } from '../brain/types.ts';
+import { DOCUMENT_PHOTO_KINDS, type TurnContext } from '../brain/prompt.ts';
 
 export interface Incoming {
   text?: string;
@@ -21,6 +23,18 @@ export interface Incoming {
   providerMessageId?: string | null;
   /** Meta's own send time, where the webhook gave us one. */
   at?: string | null;
+  /**
+   * What goes in the transcript for this message when it is not plain text:
+   * "[voice note] …the transcript…", "[photo] what the AI saw". The transcript
+   * is the conversation's memory, so a photo the AI read must be remembered
+   * as what it showed, not as "[photo]".
+   */
+  note?: string;
+  /**
+   * The conversation AI's reading of this message (`brain/`). Optional: with
+   * none, every step runs exactly as the scripted agent always has.
+   */
+  understanding?: Understanding | null;
 }
 
 export interface Answer {
@@ -112,6 +126,9 @@ export interface IntakeOutcome {
    * approval request; `submission` is still the only thing that asks for money.
    */
   ownerMessages?: string[];
+  /** Whether the AI's own reply was sent, and if not, why not. */
+  provenance?: ReplyProvenance;
+  conversationId?: string;
 }
 
 /**
@@ -284,7 +301,7 @@ export class IntakeAgent {
     const recorded = this.#store.recordInbound({
       conversationId: conversation.id,
       providerMessageId: incoming.providerMessageId ?? null,
-      body: incoming.text ?? (incoming.media ? '[photo]' : ''),
+      body: incoming.note ?? incoming.text ?? (incoming.media ? '[photo]' : ''),
       at: incoming.at ?? null,
     });
     if (recorded === null) return { replies: [] };
@@ -300,6 +317,7 @@ export class IntakeAgent {
       return { replies: ['Please send those details as text, or send a clear photo. I have not counted this attachment as a document.'] };
     }
     const outcome = this.#advance(customer, conversation.id, state, incoming);
+    outcome.conversationId = conversation.id;
 
     // Is it getting anywhere?
     //
@@ -315,11 +333,99 @@ export class IntakeAgent {
       state.repeatedAsk = 0;
     }
 
+    // Whose words go out: the AI's or the script's.
+    //
+    // The AI's reply is used only when it asks for exactly what the state
+    // machine is now waiting for. Anything that moves money or hands the
+    // conversation to a person keeps its scripted wording — those lines have
+    // been reviewed, and their exact words are part of the record.
+    outcome.provenance = this.#chooseReply(outcome, state, incoming.understanding ?? null);
+
     this.#store.saveConversationState(conversation.id, state);
     for (const reply of outcome.replies) {
       this.#store.recordOutbound({ conversationId: conversation.id, body: reply });
     }
     return outcome;
+  }
+
+  /**
+   * Where a customer's conversation stands, without changing it. What the
+   * conversation AI is shown before it reads the next message.
+   */
+  snapshot(fromPhone: string): { conversationId: string | null; context: TurnContext; currentPhotoKind: string | null } {
+    const customer = this.#store.customerByPhone(fromPhone);
+    const conversation = customer ? this.#store.activeConversation(customer.id) : null;
+    const state: IntakeState = conversation
+      ? (JSON.parse(conversation.state) as IntakeState)
+      : initialState(customer?.name ?? null);
+    if (!conversation && customer?.name) state.knownName = customer.name;
+
+    const category = state.categorySlug ? this.#rules.categories.find((known) => known.slug === state.categorySlug) ?? null : null;
+    const outstanding = state.categorySlug && state.step === 'questions'
+      ? liveQuestions(this.#plan(state), this.#photoKinds(state)).filter((question) => !(question.id in state.answers))
+      : [];
+    const current = outstanding[0] ?? null;
+
+    const previousItems = customer
+      ? (this.#store.db
+          .prepare("SELECT category_slug, description, status FROM items WHERE customer_id = ? AND description <> '' AND (conversation_id IS NULL OR conversation_id <> ?) ORDER BY created_at DESC LIMIT 3")
+          .all(customer.id, conversation?.id ?? '') as { category_slug: string; description: string; status: string }[])
+          .map((item) => `${item.description} (${item.category_slug}, ${item.status})`)
+      : [];
+
+    const knownName = state.knownName ?? customer?.name ?? null;
+    return {
+      conversationId: conversation?.id ?? null,
+      currentPhotoKind: current?.kind === 'photo' ? current.photoKind ?? 'item' : null,
+      context: {
+        step: state.step,
+        stepKey: this.stepKey(state),
+        knownFirstName: knownName ? knownName.split(/\s+/)[0]! : null,
+        category: category ? { slug: category.slug, label: category.label } : null,
+        variant: state.variant,
+        variantChoices: state.categorySlug ? this.#rules.variantsFor(state.categorySlug).map((group) => group.variant ?? '').filter(Boolean) : [],
+        description: state.answers['item-description']?.response && !(state.unusableAnswers ?? []).includes('item-description')
+          ? state.answers['item-description'].response
+          : state.pendingItemText ?? null,
+        answered: Object.values(state.answers).map((answer) => ({ id: answer.questionId, question: answer.question, response: answer.response })),
+        outstanding: outstanding.map((question) => ({
+          id: question.id, kind: question.kind, ask: question.ask, photoKind: question.photoKind, optional: question.optional,
+        })),
+        photosReceived: this.#photoKinds(state),
+        history: conversation ? this.#store.messages(conversation.id).map((message) => ({ direction: message.direction, body: message.body })) : [],
+        previousItems,
+      },
+    };
+  }
+
+  /**
+   * What the conversation is waiting for, as one word the AI can be held to:
+   * `name`, `category`, `variant`, a question id, `amount`, or `none`.
+   */
+  stepKey(state: IntakeState): string {
+    switch (state.step) {
+      case 'name': return 'name';
+      case 'category': return 'category';
+      case 'variant': return 'variant';
+      case 'amount': return 'amount';
+      case 'questions': return (state.categorySlug ? this.#nextQuestion(state)?.id : null) ?? 'amount';
+      default: return 'none';
+    }
+  }
+
+  #chooseReply(outcome: IntakeOutcome, state: IntakeState, understanding: Understanding | null): ReplyProvenance {
+    if (!understanding) return { source: 'script', reason: 'no AI reading' };
+    if (!understanding.reply) return { source: 'script', reason: understanding.replyRejected ? `guard: ${understanding.replyRejected}` : 'no reply drafted' };
+    if (outcome.replies.length === 0) return { source: 'script', reason: 'nothing to say' };
+    if (outcome.submission) return { source: 'script', reason: 'application submitted' };
+    if (outcome.ownerMessages?.length) return { source: 'script', reason: 'manager asked' };
+    if (outcome.stuck) return { source: 'script', reason: 'stuck' };
+    const expected = this.stepKey(state);
+    if (understanding.replyAsks !== expected) {
+      return { source: 'script', reason: `asked ${understanding.replyAsks}, next is ${expected}` };
+    }
+    outcome.replies = [understanding.reply];
+    return { source: 'ai', reason: '' };
   }
 
   /**
@@ -371,19 +477,60 @@ export class IntakeAgent {
     // dead end: the customer can change their mind and offer something we do
     // take, and the question to Lukas stays open either way.
     if (state.step === 'asking-lukas') {
-      const offered = text ? this.#rules.category(text) : null;
+      const understood = incoming.understanding;
+      const aiOffered = understood?.category && understood.category !== 'other' ? understood.category : null;
+      const offered = aiOffered ?? (text ? this.#rules.category(text)?.slug : null);
       if (offered) {
         state.step = 'category';
-        return this.#handleCategory(customer, conversationId, state, text);
+        return this.#handleCategory(customer, conversationId, state, text, understood);
       }
       return { replies: [copy.stillWaiting(this.#owner)] };
     }
 
-    if (state.step === 'name') return this.#handleName(customer, conversationId, state, text);
-    if (state.step === 'category') return this.#handleCategory(customer, conversationId, state, text);
-    if (state.step === 'variant') return this.#handleVariant(state, text);
-    if (state.step === 'amount') return this.#handleAmount(customer, conversationId, state, text);
+    const understood = incoming.understanding ?? null;
+    if (state.step === 'name') return this.#handleName(customer, conversationId, state, text, understood);
+    if (state.step === 'category') return this.#handleCategory(customer, conversationId, state, text, understood);
+    if (state.step === 'variant') return this.#handleVariant(customer, conversationId, state, text, understood);
+    if (state.step === 'amount') return this.#handleAmount(customer, conversationId, state, text, understood);
     return this.#handleQuestion(customer, conversationId, state, incoming, text);
+  }
+
+  /**
+   * Applies what the AI read from the message to every question it answers —
+   * not only the one being asked. "Yes it's paid off and in my name" settles
+   * two questions; a later "it has 182 000 km" adds to the same car's
+   * description rather than being taken as an answer to something else.
+   *
+   * Returns true when the question currently being asked was settled here.
+   */
+  #applyUnderstanding(customer: Customer, conversationId: string, state: IntakeState, understood: Understanding, current: Question): boolean {
+    const live = liveQuestions(this.#plan(state), this.#photoKinds(state));
+    const outstanding = new Map(live.filter((question) => !(question.id in state.answers)).map((question) => [question.id, question]));
+
+    // The same item, more fully described.
+    const description = understood.itemDescription;
+    const sameCategory = !understood.category || understood.category === state.categorySlug;
+    if (description && sameCategory && describesAnItem(description)) {
+      const unusable = (state.unusableAnswers ?? []).includes('item-description');
+      const existing = state.answers['item-description'];
+      if (existing && !unusable && existing.response !== description) {
+        existing.response = description;
+        if (state.itemId) this.#store.updateItem(state.itemId, { description });
+      } else if (!existing && outstanding.has('item-description')) {
+        this.#record(state, outstanding.get('item-description')!, description, null);
+        this.#ensureItem(customer, conversationId, state, description);
+      }
+    }
+
+    // Yes and no, wherever they land. "Not sure" only for the question being
+    // asked: it runs the how-to-check hint, which belongs to that question.
+    for (const answer of understood.answers) {
+      const question = outstanding.get(answer.questionId);
+      if (!question || question.kind !== 'confirm' || answer.answer === 'unsure') continue;
+      this.#record(state, question, answer.customerWords || answer.answer, answer.answer === 'yes');
+    }
+
+    return current.id in state.answers;
   }
 
   /** How many loans this customer has had, for the welcome-back line. */
@@ -412,7 +559,8 @@ export class IntakeAgent {
    * The name here is for the conversation and the record. The legal name on
    * the agreement is captured separately at signing, against an ID.
    */
-  #handleName(customer: Customer, conversationId: string, state: IntakeState, text: string): IntakeOutcome {
+  #handleName(customer: Customer, conversationId: string, state: IntakeState, text: string, understood: Understanding | null = null): IntakeOutcome {
+    if (understood) return this.#handleNameUnderstood(customer, conversationId, state, text, understood);
     if (!state.greeted) {
       state.greeted = true;
 
@@ -474,9 +622,64 @@ export class IntakeAgent {
     return { replies: [...replies, whichCategory(this.#categoryLabels())] };
   }
 
+  /**
+   * The name step when the AI has read the message. It can tell a name from
+   * "256GB, good condition" — the regular expressions could not, and greeted
+   * that customer as "GB" — and it hears a name given in the very first
+   * message, which the scripted step ignored.
+   */
+  #handleNameUnderstood(customer: Customer, conversationId: string, state: IntakeState, text: string, understood: Understanding): IntakeOutcome {
+    const first = !state.greeted;
+    state.greeted = true;
 
-  #handleCategory(customer: Customer, conversationId: string, state: IntakeState, text: string): IntakeOutcome {
-    const category = text ? this.#rules.category(text) : null;
+    const itemText = this.#itemText(text, understood);
+    if (itemText) state.pendingItemText = itemText;
+
+    const name = understood.customerName;
+    if (!name) {
+      if (first) {
+        if (ASKING_PRICE.test(text)) {
+          state.priceAnswered = true;
+          return { replies: [`${GREETING}\n\n${copy.priceAsked(this.#owner)}`, copy.askNameBody] };
+        }
+        return { replies: [copy.askName] };
+      }
+      state.nameAttempts = (state.nameAttempts ?? 0) + 1;
+      if (state.nameAttempts >= 2) {
+        state.step = 'category';
+        if (state.pendingItemText) return this.#handleCategory(customer, conversationId, state, state.pendingItemText, understood);
+        return { replies: [whichCategory(this.#categoryLabels())] };
+      }
+      return { replies: [copy.askNameAgain] };
+    }
+
+    this.#store.updateCustomerIdentity(customer.id, { name }, 'agent');
+    state.knownName = name;
+    state.step = 'category';
+    const replies = first ? [GREETING, `Thank you ${name}.`] : [`Thank you ${name}.`];
+    if (state.pendingItemText) {
+      const onwards = this.#handleCategory(customer, conversationId, state, state.pendingItemText, understood);
+      return { ...onwards, replies: [...replies, ...onwards.replies] };
+    }
+    return { replies: [...replies, whichCategory(this.#categoryLabels())] };
+  }
+
+  /**
+   * The item as text the playbook's matcher can read: the AI's consolidated
+   * description when it found one, otherwise the message if it names an item.
+   */
+  #itemText(text: string, understood: Understanding | null): string | null {
+    if (understood?.itemDescription && understood.category) return understood.itemDescription;
+    if (understood?.category && understood.category !== 'other') return text || null;
+    return text && this.#rules.category(text) ? text : null;
+  }
+
+  #handleCategory(customer: Customer, conversationId: string, state: IntakeState, text: string, understood: Understanding | null = null): IntakeOutcome {
+    const aiCategory = understood?.category && understood.category !== 'other'
+      ? this.#rules.categories.find((known) => known.slug === understood.category) ?? null
+      : null;
+    const category = aiCategory ?? (text ? this.#rules.category(text) : null);
+    const described = understood?.itemDescription ?? text;
 
     // An opening "hi" is a greeting, not an item — greet back and ask, rather
     // than telling someone we don't accept "hi".
@@ -513,6 +716,19 @@ export class IntakeAgent {
         return { replies: [...openers, whichCategory(this.#categoryLabels())] };
       }
 
+      // The AI read it as no item at all — a question, a hello. Not a
+      // failed attempt at naming one, so it does not count towards asking
+      // Lukas about it.
+      if (understood && !understood.category) {
+        return { replies: [...openers, whichCategory(this.#categoryLabels())] };
+      }
+      // The AI recognised a real item outside the five. Playbook section 2:
+      // tell them honestly and ask Lukas, without first making them repeat it.
+      if (understood?.category === 'other' && understood.itemDescription) {
+        const asked = this.#askLukas(customer, conversationId, state, understood.itemDescription);
+        return { ...asked, replies: [...openers, ...asked.replies] };
+      }
+
       // Once to be sure we heard them; after that, stop guessing and ask
       // Lukas. Telling somebody with a perfectly good smartwatch "we don't
       // take that" is a decision the agent is not allowed to make.
@@ -536,28 +752,63 @@ export class IntakeAgent {
       // The brand can answer it too: a Nokia or a Samsung Galaxy is an
       // Android, from the hints in playbook section 2. Most phones that come
       // in are Androids, so this is the common path, not the clever one.
-      const named = matchVariant(variants, text) ?? this.#rules.variantFrom(category.slug, text);
+      const named = (understood?.variant && variants.some((group) => group.variant === understood.variant) ? understood.variant : null)
+        ?? matchVariant(variants, described) ?? this.#rules.variantFrom(category.slug, described);
       if (named) state.variant = named;
       else {
         state.step = 'variant';
+        this.#keepDescription(state, described);
         return { replies: [...openers, copy.askVariant(variants.map((group) => group.label))] };
       }
     }
 
     state.step = 'questions';
-    return { replies: [...openers, this.#nextQuestion(state)!.ask] };
+    // "Hi, I have an iPhone 13 Pro 128GB to pawn" has already described the
+    // item. Asking "tell me exactly what you have" next is the clearest sign
+    // to a customer that nobody read what they wrote.
+    this.#describeIfDescribed(customer, conversationId, state, described, Boolean(understood?.itemDescription));
+    return { replies: [...openers, this.#nextPrompt(customer, conversationId, state)[0]!] };
   }
 
-  #handleVariant(state: IntakeState, text: string): IntakeOutcome {
+  /** Held while the variant is asked, so it is not lost on the way. */
+  #keepDescription(state: IntakeState, description: string): void {
+    if (description && describesAnItem(description) && !ASKING_PRICE.test(description)) state.pendingItemText = description;
+  }
+
+  /**
+   * Records the description if the text already is one, so it is never asked
+   * for again.
+   *
+   * The AI's consolidated description is trusted to the usual low bar. A raw
+   * message, read without the AI, has to earn it: it names a model or a size
+   * (a digit — "iPhone 13 Pro 128GB", "2016 Hilux") and is not a price
+   * question. "I want to pawn my iPhone" is an item but not a description,
+   * and still gets asked for the details.
+   */
+  #describeIfDescribed(customer: Customer, conversationId: string, state: IntakeState, description: string | null, fromAi = false): void {
+    const good = (text: string | null | undefined): text is string =>
+      Boolean(text) && describesAnItem(text!) && (fromAi || (COMPLETE_DESCRIPTION.test(text!) && !ASKING_PRICE.test(text!)));
+    const candidate = good(description) ? description : good(state.pendingItemText) ? state.pendingItemText : null;
+    if (!candidate || 'item-description' in state.answers) return;
+    const question = this.#plan(state).questions.find((known) => known.id === 'item-description');
+    if (!question) return;
+    this.#record(state, question, candidate, null);
+    this.#ensureItem(customer, conversationId, state, candidate);
+    state.pendingItemText = null;
+  }
+
+  #handleVariant(customer: Customer, conversationId: string, state: IntakeState, text: string, understood: Understanding | null = null): IntakeOutcome {
     const variants = this.#rules.variantsFor(state.categorySlug!);
-    const chosen = matchVariant(variants, text) ?? this.#rules.variantFrom(state.categorySlug!, text);
+    const chosen = (understood?.variant && variants.some((group) => group.variant === understood.variant) ? understood.variant : null)
+      ?? matchVariant(variants, text) ?? this.#rules.variantFrom(state.categorySlug!, text);
     if (!chosen) {
       return { replies: [copy.askVariant(variants.map((group) => group.label))] };
     }
 
     state.variant = chosen;
     state.step = 'questions';
-    return { replies: [this.#nextQuestion(state)!.ask] };
+    this.#describeIfDescribed(customer, conversationId, state, understood?.itemDescription ?? state.pendingItemText ?? null, Boolean(understood?.itemDescription));
+    return { replies: this.#nextPrompt(customer, conversationId, state) };
   }
 
   #handleQuestion(
@@ -569,6 +820,11 @@ export class IntakeAgent {
   ): IntakeOutcome {
     const question = this.#nextQuestion(state);
     if (!question) return this.#askForAmount(state);
+    const understood = incoming.understanding ?? null;
+
+    if (understood && !incoming.media && this.#applyUnderstanding(customer, conversationId, state, understood, question)) {
+      return { replies: this.#nextPrompt(customer, conversationId, state) };
+    }
 
     // "How much can I get?" can come at any point. It is answered the same way
     // every time: the agent has no figure to give.
@@ -577,6 +833,10 @@ export class IntakeAgent {
     }
 
     if (question.kind === 'photo') {
+      if (incoming.media && understood?.photo) {
+        const placed = this.#placePhoto(customer, conversationId, state, question, incoming.media, understood);
+        if (placed) return placed;
+      }
       if (incoming.media) {
         if (incoming.media.mimeType === 'application/pdf' && !['id', 'ownership', 'police-declaration'].includes(question.photoKind ?? 'item')) {
           return { replies: [`I need a photo for this check, not a PDF. ${question.ask}`] };
@@ -602,6 +862,19 @@ export class IntakeAgent {
       //
       // So: ask twice, then carry the gap to him and say so. The customer is
       // still told to bring it, and the contract still requires it.
+      // The AI read the message as something other than "I don't have it" —
+      // a question, more about the item. That is not a refusal to send the
+      // picture, and it must not use up one of the two asks.
+      if (text && understood && !understood.declinesRequestedPhoto && !haventGotIt(text)) {
+        this.#applyUnderstanding(customer, conversationId, state, understood, question);
+        return { replies: [copy.photoExpected(question.ask)] };
+      }
+      if (text && understood?.declinesRequestedPhoto) {
+        this.#record(state, question, text, false);
+        state.unusableAnswers = [...(state.unusableAnswers ?? []), question.id];
+        return { replies: [copy.bringItLater(question), ...this.#nextPrompt(customer, conversationId, state)] };
+      }
+
       if (text) {
         const asks = (state.photoAsks ??= {});
         asks[question.id] = (asks[question.id] ?? 0) + 1;
@@ -616,6 +889,11 @@ export class IntakeAgent {
       }
 
       return { replies: [copy.photoExpected(question.ask)] };
+    }
+
+    if (incoming.media && understood?.photo) {
+      const placed = this.#placePhoto(customer, conversationId, state, question, incoming.media, understood);
+      if (placed) return placed;
     }
 
     if (incoming.media) {
@@ -719,7 +997,56 @@ export class IntakeAgent {
     return { replies: this.#nextPrompt(customer, conversationId, state) };
   }
 
-  #handleAmount(customer: Customer, conversationId: string, state: IntakeState, text: string): IntakeOutcome {
+  /**
+   * A photo the AI has looked at, filed as what it actually shows.
+   *
+   * An odometer photo sent while the VIN plate is being asked for is the
+   * odometer photo, and the VIN plate is still to come. A picture of the
+   * customer's dog is kept as `extra` and does not count as anything. Returns
+   * null to leave the photo to the scripted handling — for a document, which
+   * the AI is never shown, and for anything it could not place.
+   */
+  #placePhoto(
+    customer: Customer,
+    conversationId: string,
+    state: IntakeState,
+    current: Question,
+    media: NonNullable<Incoming['media']>,
+    understood: Understanding,
+  ): IntakeOutcome | null {
+    const reading = understood.photo!;
+    if (current.kind === 'photo' && DOCUMENT_PHOTO_KINDS.has(current.photoKind ?? '')) return null;
+
+    // Item facts visible in the picture — battery health, mileage, model.
+    if (understood.itemDescription) this.#applyUnderstanding(customer, conversationId, state, { ...understood, answers: [] }, current);
+
+    const live = liveQuestions(this.#plan(state), this.#photoKinds(state));
+    const wanted = live.find((question) => question.kind === 'photo' && !(question.id in state.answers)
+      && !DOCUMENT_PHOTO_KINDS.has(question.photoKind ?? '') && (question.photoKind ?? 'item') === reading.kind);
+
+    if (wanted) {
+      this.#storePhoto(customer, conversationId, state, wanted, media);
+      this.#record(state, wanted, `[photo received] ${reading.shows}`.trim(), true);
+      return { replies: [copy.photoReceived, ...this.#nextPrompt(customer, conversationId, state)] };
+    }
+
+    if (reading.kind === 'unrelated' || reading.kind === 'extra' || reading.kind === 'item' || reading.kind === 'document') {
+      // Kept for Lukas, not counted as the photo being asked for. A document
+      // sent before it was asked for is kept the same way: the agent still
+      // asks for it properly, as a document, when its turn comes.
+      const extras = (state.extraPhotos ?? 0) + 1;
+      state.extraPhotos = extras;
+      if (extras <= MOST_EXTRA_PHOTOS) this.#storePhoto(customer, conversationId, state, { photoKind: 'extra' }, media);
+      return { replies: [current.kind === 'photo' ? copy.photoExpected(current.ask) : copy.moreThanAsked(current.ask)] };
+    }
+    return null;
+  }
+
+  #handleAmount(customer: Customer, conversationId: string, state: IntakeState, text: string, understood: Understanding | null = null): IntakeOutcome {
+    if (understood?.requestedAmountNad) {
+      state.requestedAmountCents = understood.requestedAmountNad * 100;
+      return this.#submit(customer, conversationId, state);
+    }
     const amount = parseAmount(text);
     if (amount === null && readConfirmation(text) !== 'unsure') {
       if (ASKING_PRICE.test(text)) return { replies: [copy.noQuotes(this.#owner), copy.askAmount(this.#owner)] };
@@ -931,6 +1258,15 @@ function describesAnItem(text: string): boolean {
 
   return words.length >= 3;
 }
+
+/**
+ * Without the AI, a message counts as the full description only when it goes
+ * past the model to a size, a year or the condition: "Galaxy S25 Ultra, 512GB,
+ * perfect condition" or "Toyota Hilux 2016". "iPhone 14" names the model and
+ * is still asked for the rest.
+ */
+const COMPLETE_DESCRIPTION =
+  /\b\d+\s?(gb|tb|inch|inches|"|km|kms|kilometres|kilometers)\b|\b(19|20)\d{2}\b|\b(condition|scratch(es|ed)?|crack(ed|s)?|mint|brand new|used|working|dent(s|ed)?)\b/i;
 
 /** Words that pad a sentence without saying anything about the item. */
 const DESCRIPTION_FILLER = new Set([

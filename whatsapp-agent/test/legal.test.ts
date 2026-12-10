@@ -139,11 +139,16 @@ describe('they display properly', () => {
 describe('the privacy policy matches what the code actually does', () => {
   test('it states what the AI provider is and is not sent', async () => {
     const { html } = await get('/privacy');
-    // Verified in valuator/prompt.ts: category, variant, the customer's own
-    // description, and the shop's recent corrections. Nothing else.
+    // Verified in brain/ (the conversation) and valuator/prompt.ts (the
+    // estimate). Withheld in code: phone numbers and long numbers, document
+    // photographs, PDFs, signatures, loan records.
     assert.match(html, /is not sent/i);
-    for (const term of ['name', 'phone number', 'identity number', 'photograph', 'signature']) {
-      assert.ok(new RegExp(term, 'i').test(html), `the policy should name ${term} among what is withheld`);
+    for (const term of ['phone number', 'identity number', 'ID photograph', 'signature', 'loan or payment records']) {
+      assert.ok(new RegExp(term.replace(/ /g, '\\s+'), 'i').test(html), `the policy should name ${term} among what is withheld`);
+    }
+    // And it says plainly that messages, item photos and voice notes are sent.
+    for (const term of ['WhatsApp conversation', 'photographs of the item', 'voice notes']) {
+      assert.ok(new RegExp(term.replace(/ /g, '\\s+'), 'i').test(html), `the policy should say ${term} is sent`);
     }
   });
 

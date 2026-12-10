@@ -1,0 +1,353 @@
+/**
+ * The conversation AI, end to end through the router, with OpenAI replaced by
+ * a scripted stand-in so every turn is predictable.
+ *
+ * What is protected here is not the model's judgement — that cannot be unit
+ * tested — but everything around it: that what it reads is applied to the
+ * right questions, that the same car stays the same car, that photos are
+ * filed as what they show, that voice notes are heard, that a reply breaking a
+ * rule never reaches a customer, and that when the AI is unavailable the shop
+ * carries on exactly as before.
+ */
+
+import { test, describe, beforeEach, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { loadRules } from '../src/playbook/index.ts';
+import { Store, generateMediaKey } from '../src/store/index.ts';
+import { AgentRouter } from '../src/router.ts';
+import { MemoryTransport } from '../src/whatsapp/transport.ts';
+import { ConversationBrain } from '../src/brain/index.ts';
+import { guardReply, redactForAi } from '../src/brain/guard.ts';
+import { Budget } from '../src/ai/budget.ts';
+import { IntakeAgent, type IntakeState } from '../src/intake/agent.ts';
+import { parseWebhookPayload } from '../src/whatsapp/webhook.ts';
+import { VOICE_FALLBACK } from '../src/whatsapp/media.ts';
+import type { RawTurn } from '../src/brain/prompt.ts';
+
+const rules = loadRules();
+const CUSTOMER = '+264811234567';
+const OWNER = '+264811110000';
+
+interface Call { url: string; body: string; json: Record<string, unknown> | null }
+
+/** OpenAI, played by the test: each chat call takes the next scripted turn. */
+class FakeOpenAi {
+  readonly calls: Call[] = [];
+  readonly turns: (Partial<RawTurn> | Error)[] = [];
+  transcript = 'I have a Toyota Hilux 2016, it is paid off';
+
+  fetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    const url = String(input);
+    const body = typeof init?.body === 'string' ? init.body : '[form]';
+    this.calls.push({ url, body, json: typeof init?.body === 'string' ? JSON.parse(init.body) : null });
+
+    if (url.endsWith('/audio/transcriptions')) {
+      return new Response(JSON.stringify({ text: this.transcript, usage: { input_tokens: 50, output_tokens: 12 } }), { status: 200 });
+    }
+    const next = this.turns.shift();
+    if (!next) throw new Error('no scripted turn left');
+    if (next instanceof Error) return new Response(next.message, { status: 500 });
+    const turn: RawTurn = {
+      intent: 'item_info', customer_name: null, category: null, variant: null, item_description: null, answers: [],
+      declines_requested_photo: false, photo: null, requested_amount_nad: null, reply: '', reply_asks: '', reasoning: 'test',
+      ...next,
+    };
+    return new Response(JSON.stringify({
+      choices: [{ message: { content: JSON.stringify(turn) } }],
+      usage: { prompt_tokens: 1000, completion_tokens: 100 },
+    }), { status: 200 });
+  };
+
+  /** The prompt text of the most recent chat call. */
+  lastPrompt(): string {
+    const chat = this.calls.filter((call) => call.url.endsWith('/chat/completions')).at(-1)!;
+    const messages = chat.json!['messages'] as { content: unknown }[];
+    return JSON.stringify(messages);
+  }
+
+  chatCalls(): Call[] {
+    return this.calls.filter((call) => call.url.endsWith('/chat/completions'));
+  }
+}
+
+let store: Store;
+let transport: MemoryTransport;
+let openai: FakeOpenAi;
+let router: AgentRouter;
+let counter = 0;
+
+function build(options: { budget?: Budget | null } = {}): void {
+  const brain = new ConversationBrain({
+    apiKey: 'sk-test', rules, store, budget: options.budget ?? null, ownerName: 'Lukas Nakale', fetch: openai.fetch, model: 'gpt-5-mini',
+  });
+  router = new AgentRouter({ store, rules, transport, ownerPhone: OWNER, brain });
+}
+
+beforeEach(() => {
+  store = new Store(':memory:', {
+    mediaDirectory: mkdtempSync(join(tmpdir(), 'eppic-brain-')),
+    mediaKey: Buffer.from(generateMediaKey(), 'hex'),
+  });
+  transport = new MemoryTransport();
+  openai = new FakeOpenAi();
+  build();
+});
+
+afterEach(() => store.close());
+
+const say = (text: string) => router.handle({ from: CUSTOMER, messageId: `wamid.${(counter += 1)}`, type: 'text', text });
+const photo = (caption?: string) =>
+  router.handle({ from: CUSTOMER, messageId: `wamid.${(counter += 1)}`, type: 'image', mediaId: `media.${counter}`, text: caption });
+const voice = () => {
+  const id = `voice.${(counter += 1)}`;
+  transport.media.set(id, { content: Buffer.concat([Buffer.from('OggS'), Buffer.alloc(400, 1)]), mimeType: 'audio/ogg; codecs=opus', extension: 'ogg' });
+  return router.handle({ from: CUSTOMER, messageId: `wamid.${counter}`, type: 'audio', mediaId: id });
+};
+
+const lastToCustomer = () => transport.to(CUSTOMER).at(-1) ?? '';
+const state = (): IntakeState => {
+  const customer = store.customerByPhone(CUSTOMER)!;
+  return JSON.parse(store.activeConversation(customer.id)!.state) as IntakeState;
+};
+const turns = () => store.db.prepare('SELECT * FROM ai_turns ORDER BY rowid').all() as Record<string, string | number>[];
+
+/** The opening of the car conversation every scenario below starts from. */
+async function hiluxOpening(): Promise<void> {
+  openai.turns.push({
+    intent: 'item_info', customer_name: 'Johannes', category: 'cars',
+    item_description: 'Toyota Hilux 2016 2.4 GD-6 double cab',
+    reply: "Hi Johannes, welcome to Eppic! A 2016 Hilux double cab — nice. Could you send me a clear photo of the bakkie?",
+    reply_asks: 'photo-item',
+  });
+  await say("Hi, I'm Johannes. I want to pawn my Toyota Hilux 2016 2.4 GD-6 double cab");
+}
+
+describe('the conversation is understood, not pattern-matched', () => {
+  test('a name and a car in the opening message are both taken, and the AI answers', async () => {
+    await hiluxOpening();
+
+    assert.equal(store.customerByPhone(CUSTOMER)!.name, 'Johannes');
+    assert.equal(state().answers['item-description']?.response, 'Toyota Hilux 2016 2.4 GD-6 double cab');
+    assert.equal(state().categorySlug, 'cars');
+    assert.equal(lastToCustomer(), "Hi Johannes, welcome to Eppic! A 2016 Hilux double cab — nice. Could you send me a clear photo of the bakkie?");
+    assert.equal(turns()[0]!['reply_source'], 'ai');
+  });
+
+  test('later messages about the same car add to the same car', async () => {
+    await hiluxOpening();
+    const itemId = state().itemId!;
+
+    openai.turns.push({
+      intent: 'item_info', category: 'cars', item_description: 'Toyota Hilux 2016 2.4 GD-6 double cab, 182,000 km, small dent on the tailgate',
+      reply: "182,000 km and a small dent on the tailgate — noted. When you're ready, send that photo of the Hilux.", reply_asks: 'photo-item',
+    });
+    await say('it has 182 000 km. small dent on the tailgate');
+
+    assert.equal(state().itemId, itemId, 'still the same item');
+    assert.match(store.item(itemId)!.description, /182,000 km.*dent/);
+    assert.doesNotMatch(lastToCustomer(), /bring it with you/i, 'talking about the car is not refusing the photo');
+    // And the AI was shown the car so far, so it could merge rather than restart.
+    assert.match(openai.lastPrompt(), /ITEM SO FAR: Toyota Hilux 2016/);
+  });
+
+  test('one answer can settle several questions', async () => {
+    await hiluxOpening();
+    openai.turns.push({
+      intent: 'answer', category: 'cars',
+      answers: [
+        { question_id: 'cars-1.1', answer: 'yes', customer_words: "it's fully paid off" },
+        { question_id: 'cars-1.2', answer: 'yes', customer_words: 'registered in my name' },
+      ],
+      reply: 'Great, paid off and in your name. Now that photo of the Hilux, please.', reply_asks: 'photo-item',
+    });
+    await say("it's fully paid off and registered in my name");
+
+    assert.equal(state().answers['cars-1.1']?.confirmed, true);
+    assert.equal(state().answers['cars-1.2']?.confirmed, true);
+  });
+
+  test('a sentence that is not a name is not taken for one', async () => {
+    openai.turns.push({ intent: 'greeting', reply: 'Hello! Welcome to Eppic Pawn Shop. What is your name?', reply_asks: 'name' });
+    await say('hi');
+    openai.turns.push({
+      intent: 'item_info', customer_name: null, category: 'phones', item_description: 'phone, 256GB, good condition, with box',
+      reply: "Thanks — I'll come back to the phone in a second. What's your name?", reply_asks: 'name',
+    });
+    await say('256GB, good condition, have the box');
+
+    assert.equal(store.customerByPhone(CUSTOMER)!.name ?? null, null, 'not "GB"');
+    assert.match(lastToCustomer(), /What's your name/);
+  });
+});
+
+describe('photographs are looked at', () => {
+  test('a photo is filed as what it shows, even when something else was asked for', async () => {
+    await hiluxOpening();
+    openai.turns.push({
+      intent: 'item_info', category: 'cars', photo: { kind: 'odometer', shows: 'Dashboard showing 182,431 km' },
+      item_description: 'Toyota Hilux 2016 2.4 GD-6 double cab, 182,431 km',
+      reply: 'Got the dashboard, 182,431 km. Could you also send a photo of the whole bakkie?', reply_asks: 'photo-item',
+    });
+    await photo();
+
+    const kinds = store.photos(state().itemId!).map((p) => p.kind);
+    assert.deepEqual(kinds, ['odometer']);
+    assert.ok(state().answers['photo-odometer'], 'the odometer photo is answered');
+    assert.ok(!state().answers['photo-item'], 'the general photo is still to come');
+
+    const chat = openai.chatCalls().at(-1)!;
+    assert.match(chat.body, /data:image\/png;base64,/, 'the picture was sent to be read');
+    // The transcript remembers what the photo showed, for the next turn.
+    const messages = store.messages(state().itemId ? store.activeConversation(store.customerByPhone(CUSTOMER)!.id)!.id : '');
+    assert.ok(messages.some((m) => m.body.startsWith('[photo] Dashboard showing 182,431 km')));
+  });
+
+  test('a photo caption is heard', () => {
+    const [event] = parseWebhookPayload({ entry: [{ changes: [{ value: { messages: [{
+      from: '264811234567', id: 'wamid.cap', type: 'image', image: { id: 'm1', caption: 'my Hilux, 2016' },
+    }] } }] }] });
+    assert.equal(event!.text, 'my Hilux, 2016');
+  });
+
+  test('an ID photo is never shown to the AI', async () => {
+    // Walk the scripted agent up to the ID document, then switch the AI on.
+    const agent = new IntakeAgent(store, rules);
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1cAAAAASUVORK5CYII=', 'base64');
+    let replies = agent.handle(CUSTOMER, { text: 'hi' }).replies;
+    replies = agent.handle(CUSTOMER, { text: 'Johannes Amukoto' }).replies;
+    replies = agent.handle(CUSTOMER, { text: 'Toyota Hilux 2016, 180000 km' }).replies;
+    for (let turn = 0; turn < 30 && !/your ID/i.test(replies.at(-1) ?? ''); turn += 1) {
+      const last = replies.at(-1) ?? '';
+      replies = /photo|screenshot/i.test(last)
+        ? agent.handle(CUSTOMER, { media: { content: png, extension: 'png', mimeType: 'image/png' } }).replies
+        : agent.handle(CUSTOMER, { text: 'yes' }).replies;
+    }
+    assert.match(replies.at(-1)!, /your ID/i);
+
+    await photo();
+    assert.equal(openai.chatCalls().length, 0, 'no call carried the ID photo');
+    assert.equal(turns().at(-1)!['fallback_reason'], 'document photo not sent to AI');
+    assert.ok(store.photos(state().itemId!).some((p) => p.kind === 'id'), 'and it is still filed as the ID');
+  });
+});
+
+describe('voice notes are heard', () => {
+  test('a voice note is transcribed and understood like a message', async () => {
+    openai.turns.push({
+      intent: 'item_info', customer_name: null, category: 'cars', item_description: 'Toyota Hilux 2016',
+      answers: [], reply: "A 2016 Hilux — great. Before we go on, what's your name?", reply_asks: 'name',
+    });
+    await voice();
+
+    assert.ok(openai.calls.some((call) => call.url.endsWith('/audio/transcriptions')));
+    assert.match(openai.lastPrompt(), /sent as a voice note \(transcribed\)/);
+    assert.match(openai.lastPrompt(), /Toyota Hilux 2016, it is paid off/);
+    assert.equal(lastToCustomer(), "A 2016 Hilux — great. Before we go on, what's your name?");
+    const conversation = store.activeConversation(store.customerByPhone(CUSTOMER)!.id)!;
+    assert.ok(store.messages(conversation.id).some((m) => m.body === '[voice note] I have a Toyota Hilux 2016, it is paid off'));
+  });
+
+  test('without the AI, a voice note is still refused in words', async () => {
+    router = new AgentRouter({ store, rules, transport, ownerPhone: OWNER });
+    await voice();
+    assert.equal(lastToCustomer(), VOICE_FALLBACK);
+  });
+});
+
+describe('the rules hold whatever the AI writes', () => {
+  test('a reply with an amount of money is never sent', async () => {
+    await hiluxOpening();
+    openai.turns.push({ intent: 'price_question', reply: 'A Hilux like that could get you around N$45,000! Send a photo.', reply_asks: 'photo-item' });
+    await say('how much will you give me?');
+
+    assert.doesNotMatch(lastToCustomer(), /N\$|45,000/);
+    assert.equal(turns().at(-1)!['reply_source'], 'script');
+    assert.match(String(turns().at(-1)!['fallback_reason']), /guard: mentions an amount of money/);
+  });
+
+  test("the owner's name is never sent", async () => {
+    await hiluxOpening();
+    openai.turns.push({ intent: 'question', reply: 'Lukas will look at it personally. Send that photo when you can.', reply_asks: 'photo-item' });
+    await say('who decides?');
+    assert.doesNotMatch(lastToCustomer(), /Lukas/);
+  });
+
+  test('a reply asking for the wrong next thing is replaced by the script', async () => {
+    await hiluxOpening();
+    openai.turns.push({ intent: 'answer', reply: 'What is the VIN?', reply_asks: 'photo-vin-plate' });
+    await say('ok');
+    assert.equal(turns().at(-1)!['fallback_reason'], 'asked photo-vin-plate, next is photo-item');
+    assert.match(lastToCustomer(), /photo of the item/i);
+  });
+
+  test('an application is submitted only by the state machine, in its own words', async () => {
+    await hiluxOpening();
+    // Nothing the AI says can submit: a reply claiming to have done so is ignored.
+    openai.turns.push({ intent: 'other', reply: "Done, I've sent your application to the manager.", reply_asks: 'none' });
+    await say('just submit it already');
+    assert.equal(store.db.prepare('SELECT COUNT(*) AS n FROM approvals').get()!['n'], 0);
+    assert.match(lastToCustomer(), /photo of the item/i);
+  });
+
+  test('phone numbers and ID numbers are taken out before the AI sees them', async () => {
+    openai.turns.push({ intent: 'other', reply: 'Thanks! What is your name?', reply_asks: 'name' });
+    await say('call me on 0811234567, my ID is 85010112345');
+    const prompt = openai.lastPrompt();
+    assert.doesNotMatch(prompt, /0811234567|85010112345/);
+    assert.match(prompt, /\[number removed\]/);
+  });
+});
+
+describe('when the AI cannot help, the shop still answers', () => {
+  test('an OpenAI failure falls back to the scripted reply', async () => {
+    openai.turns.push(new Error('upstream exploded'));
+    await say('hi');
+    assert.match(lastToCustomer(), /what is your name/i);
+    assert.equal(turns().at(-1)!['outcome'], 'error');
+  });
+
+  test('a spent budget falls back to the scripted reply and is recorded', async () => {
+    const budget = new Budget(store, rules);
+    build({ budget });
+    const insert = store.db.prepare("INSERT INTO ai_spend (id, at, purpose, model, cost_micro_usd) VALUES (?, ?, 'conversation', 'gpt-5-mini', 0)");
+    for (let i = 0; i < rules.playbook.aiBudget.callsPerHour; i += 1) insert.run(`spent-${i}`, new Date().toISOString());
+
+    await say('hi');
+    assert.equal(openai.chatCalls().length, 0, 'the call was never made');
+    assert.match(lastToCustomer(), /what is your name/i);
+    assert.equal(turns().at(-1)!['outcome'], 'refused');
+  });
+
+  test('a call that is made is counted against the budget', async () => {
+    const budget = new Budget(store, rules);
+    build({ budget });
+    openai.turns.push({ intent: 'greeting', reply: 'Hello! What is your name?', reply_asks: 'name' });
+    await say('hi');
+    const spent = store.db.prepare("SELECT COUNT(*) AS n FROM ai_spend WHERE purpose = 'conversation' AND allowed = 1").get()!;
+    assert.equal(spent['n'], 1);
+  });
+});
+
+describe('the guard', () => {
+  test('item facts with numbers pass', () => {
+    for (const reply of ['A 2016 Hilux with 182,000 km — thanks!', 'Battery health 87% is good.', 'The 256GB one, got it.', 'A 55 inch Hisense, nice.']) {
+      assert.equal(guardReply(reply).ok, true, reply);
+    }
+  });
+
+  test('money, rates, approvals and links do not', () => {
+    for (const reply of ['That is worth N$5,000', 'about NAD 3000', 'R 2500 maybe', '29% interest per month', 'Your loan is approved!',
+      'We will lend you a good amount', 'See https://example.com', 'Please send your PIN']) {
+      assert.equal(guardReply(reply).ok, false, reply);
+    }
+  });
+
+  test('redaction keeps item facts and removes long numbers', () => {
+    assert.equal(redactForAi('2016 Hilux, 182 000 km, 256GB'), '2016 Hilux, 182 000 km, 256GB');
+    assert.equal(redactForAi('IMEI 356938035643809'), 'IMEI [number removed]');
+    assert.equal(redactForAi('+264 81 123 4567'), '[number removed]');
+  });
+});
