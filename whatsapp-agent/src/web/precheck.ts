@@ -17,9 +17,6 @@ import type { Rules } from '../playbook/index.ts';
 import { proofOfPurchaseFor, type ProofOfPurchase } from '../requirements.ts';
 import { normalizePhone } from '../whatsapp/webhook.ts';
 
-/** Keep the form short enough that people finish it. */
-const MAX_QUESTIONS = 8;
-
 /**
  * Checks the playbook states as conditions of accepting an item at all. A "no"
  * here doesn't reject anyone — it tells them what the rule is before they make
@@ -99,11 +96,19 @@ export interface PrecheckOutcome {
   proofOfPurchase: ProofOfPurchase;
 }
 
-/** The questions the web form asks — the same ones WhatsApp would. */
+/**
+ * The questions the web form asks — exactly the ones WhatsApp asks, all of
+ * them (blueprint Q5: one list per category, read by both channels).
+ *
+ * This used to stop at eight to keep the form short. Phones have nine or ten
+ * once a variant is picked, and the cut fell on the last ones in the plan —
+ * the playbook's "bought outright, not on an account" declaration for every
+ * phone, and Android's last lock check. Those are the Spectra questions
+ * (playbook section 5): the ones that cost money when they are skipped. A
+ * shorter form is not worth a website that never asks them.
+ */
 export function precheckQuestions(rules: Rules, categorySlug: string, variant: string | null = null): Question[] {
-  return buildQuestionPlan(rules, categorySlug, variant)
-    .questions.filter((question) => question.kind === 'confirm')
-    .slice(0, MAX_QUESTIONS);
+  return buildQuestionPlan(rules, categorySlug, variant).questions.filter((question) => question.kind === 'confirm');
 }
 
 /**

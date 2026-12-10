@@ -12,20 +12,31 @@ function answerAll(categorySlug: string, variant: string | null, value: string):
 }
 
 describe('the website asks what WhatsApp asks', () => {
-  test('its questions come from the same plan the intake uses', () => {
-    const web = precheckQuestions(rules, 'phones', 'iphone').map((question) => question.id);
-    const whatsapp = buildQuestionPlan(rules, 'phones', 'iphone')
-      .questions.filter((question) => question.kind === 'confirm')
-      .map((question) => question.id);
+  test('the same question ids, in the same order, for every category and variant', () => {
+    for (const category of rules.categories) {
+      for (const variant of [null, ...rules.variantsFor(category.slug).map((group) => group.variant)]) {
+        const web = precheckQuestions(rules, category.slug, variant).map((question) => question.id);
+        const whatsapp = buildQuestionPlan(rules, category.slug, variant)
+          .questions.filter((question) => question.kind === 'confirm')
+          .map((question) => question.id);
 
-    assert.ok(web.length > 0);
-    assert.deepEqual(web, whatsapp.slice(0, web.length), 'the two front doors ask the same things');
+        assert.ok(web.length > 0, `${category.slug}/${variant} asks nothing`);
+        assert.deepEqual(web, whatsapp, `${category.slug}/${variant}: the two front doors ask different things`);
+      }
+    }
   });
 
-  test('the form stays short enough to finish', () => {
-    for (const category of rules.categories) {
-      assert.ok(precheckQuestions(rules, category.slug).length <= 8, `${category.slug} form is too long`);
+  test('no phone form drops the declaration or the lock checks', () => {
+    // The old eight-question cap cut these off the end of the phone forms.
+    for (const variant of [null, ...rules.variantsFor('phones').map((group) => group.variant)]) {
+      const ids = precheckQuestions(rules, 'phones', variant).map((question) => question.id);
+      assert.ok(
+        ids.some((id) => id.startsWith('declaration-')),
+        `phones/${variant} never asks whether it was bought outright`,
+      );
     }
+    const android = precheckQuestions(rules, 'phones', 'android').map((question) => question.id);
+    assert.ok(android.includes('fraud-android-4'));
   });
 
   test('photos and documents are left to the WhatsApp step', () => {
