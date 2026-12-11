@@ -343,6 +343,10 @@ describe('the public Value Checker', () => {
     assert.match(page, /Borrow against it/);
     assert.match(page, /Sell it to us outright/);
     assert.match(page, /non-binding estimate, not an offer/);
+    // The approved stage, and its h1 the page's only one.
+    assert.equal([...page.matchAll(/<h1[^>]*>/g)].length, 1);
+    assert.match(page, /<h1 class="stage-title">Discover your estimate\.<\/h1>/);
+    assert.match(page, /class="scan"/);
 
     // Display only: the page shows whole, rounded-down figures; the engine's
     // own answer for the same item keeps its exact cents, unchanged.

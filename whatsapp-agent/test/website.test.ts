@@ -302,16 +302,17 @@ describe('a corrected form keeps what the customer already said', () => {
   // was deferred past the estimate: the first page asks for a description,
   // not a checklist. What must stay true is that nothing on it is answered
   // for the customer, whatever it ends up asking.
-  // The Value Checker, since T2 the only estimate form. It pre-ticks "I have
-  // the box" and "I have the charger" — raised with Lukas, not changed here,
-  // since it moves estimates — but the condition is never chosen for them.
-  test('a first visit does not choose the condition for the customer', async () => {
-    const { html } = await get('/value?category=phones');
-    assert.equal(
-      [...html.matchAll(/<input[^>]*name="grade"[^>]*\schecked/g)].length, 0,
-      "the condition is not answered on the customer's behalf",
-    );
-    assert.match(html, /name="model"/, 'the page asks what the item is');
+  // The Value Checker, since T2 the only estimate form. "I have the box" and
+  // "I have the charger" used to start ticked (Lukas, 11 December 2026: fix).
+  test('a first visit pre-selects nothing at all', async () => {
+    for (const category of rules.categories) {
+      const { html } = await get(`/value?category=${category.slug}`);
+      assert.equal(
+        [...html.matchAll(/<input[^>]*\schecked/g)].length, 0,
+        `${category.slug}: nothing is answered on the customer's behalf`,
+      );
+    }
+    assert.match((await get('/value?category=phones')).html, /name="model"/, 'the page asks what the item is');
   });
 });
 

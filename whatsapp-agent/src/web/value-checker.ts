@@ -171,7 +171,10 @@ const number = (name: string, label: string, placeholder: string, required = tru
   `<label for="${name}">${label}</label><input class="input" id="${name}" name="${name}" inputmode="numeric" pattern="[0-9 ,]*" maxlength="9" placeholder="${placeholder}"${required ? ' required' : ''} data-max="${max}">`;
 const select = (name: string, label: string, options: string[], required = true) =>
   `<label for="${name}">${label}</label><select class="input" id="${name}" name="${name}"${required ? ' required' : ''}><option value="">Choose…</option>${options.map((option) => `<option>${esc(option)}</option>`).join('')}</select>`;
-const tick = (name: string, label: string) => `<label class="choice"><input type="checkbox" name="${name}" value="yes" checked> ${label}</label>`;
+// Unticked to start (Lukas, 11 December 2026): nothing is answered on the
+// customer's behalf. Left unticked, the box or charger counts as missing,
+// so an estimate never comes out higher than what they told us.
+const tick = (name: string, label: string) => `<label class="choice"><input type="checkbox" name="${name}" value="yes"> ${label}</label>`;
 
 const FIELDS: Record<string, string> = {
   phones: [
@@ -357,7 +360,7 @@ async function resultPage(options: ValueCheckerOptions, check: CheckRow): Promis
   const label = answer?.product.label ?? check.description;
   const head = `<p><a href="/value?category=${esc(check.category_slug)}">← Check another ${esc(singular(category?.label ?? 'items'))}</a></p>
 <span class="label">Free Value Checker</span>
-<h1>${esc(label)}</h1>
+<h2>${esc(label)}</h2>
 <p class="muted">${esc(describeItem(attributes))}</p>`;
 
   let main: string;
@@ -378,7 +381,7 @@ async function resultPage(options: ValueCheckerOptions, check: CheckRow): Promis
   }
 
   const refresh = waiting ? '<meta http-equiv="refresh" content="4">' : '';
-  return page(`${label} — value`, `${refresh}${head}${main}${nextSteps(check, answer)}`, rules.playbook.whatsapp, 2);
+  return page(`${label} — value`, `${refresh}${head}${main}${nextSteps(check, answer)}`, rules.playbook.whatsapp, 2, ESTIMATE_STAGE);
 }
 
 /**
