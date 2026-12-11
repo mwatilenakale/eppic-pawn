@@ -163,8 +163,10 @@ function section(heading: string, count: number, rows: string[], empty: string, 
 }
 
 /**
- * One booked visit. Check-in is the owner's or staff's *RECEIVED <ref>* on
- * WhatsApp, which also stops the reminders; this page only shows it.
+ * One booked visit. The customer just walks in and gives their name or
+ * reference — they never text to say they have arrived (Lukas, 11 December
+ * 2026). Check-in is the owner's or staff's *RECEIVED <ref>* on WhatsApp,
+ * which also stops the reminders; this page only shows it.
  */
 function visitRow(visit: ExpectedVisit): string {
   const status =
@@ -182,7 +184,7 @@ function visitRow(visit: ExpectedVisit): string {
     </div>
     <div class="row-what">${escapeHtml(visit.description)} — to ${escapeHtml(visit.choice)}</div>
     <div class="row-meta"><span class="ref">${escapeHtml(visit.reference)}</span> · ${escapeHtml(where)} · ${escapeHtml(visit.customerPhone)}</div>
-    ${visit.status === 'arrived' ? '' : `<div class="chips"><span class="chip">On arrival: RECEIVED ${escapeHtml(visit.reference)}</span></div>`}
+    ${visit.status === 'arrived' ? '' : `<div class="chips"><span class="chip">Staff check-in: RECEIVED ${escapeHtml(visit.reference)}</span></div>`}
   </div>`;
 }
 

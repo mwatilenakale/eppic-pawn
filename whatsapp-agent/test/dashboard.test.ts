@@ -320,7 +320,7 @@ describe('expected today', () => {
     assert.match(page, /Expected today/);
     assert.match(page, /12:00 · arrived/);
     assert.match(page, /Collection at 5 Nelson Mandela Ave · fee N\$70\.00, agreed/);
-    assert.match(page, /On arrival: RECEIVED/);
+    assert.match(page, /Staff check-in: RECEIVED/);
     assert.doesNotMatch(page, /Not automatic yet/, 'loan reminders are sent on schedule now');
   });
 });
