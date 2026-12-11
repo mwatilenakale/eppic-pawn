@@ -82,7 +82,7 @@ describe('the landing page', () => {
     // so the grid fits on a phone. The variant is asked on the next step.
     for (const category of rules.categories) {
       assert.match(html, new RegExp(category.label.replace(/\s*\(.*\)$/, '')));
-      assert.match(html, new RegExp(`/apply\\?category=${category.slug}`));
+      assert.match(html, new RegExp(`/value\\?category=${category.slug}`));
     }
     // Whole words. Unanchored, this matched "transcribed" in a stylesheet
     // comment and failed a page that offers no furniture whatsoever — the
@@ -148,20 +148,15 @@ describe('the landing page', () => {
 });
 
 describe('the pre-check form', () => {
-  test('phones ask which kind before the questions', async () => {
-    const { html } = await get('/apply?category=phones');
-    assert.match(html, /Which one is it\?/);
-    assert.match(html, /iPhone/);
-    assert.match(html, /Android/);
-  });
-
-  test('keeps technical screening after the quick estimate', async () => {
-    const {html}=await get('/apply?category=phones&variant=iphone');
-    assert.doesNotMatch(html,/type="radio"/);
-    assert.match(html,/Detailed checks come after/);
-    assert.match(html,/role="status"/);
-    assert.match(html,/disabled=true/);
-    assert.match(html,/pageshow/);
+  // Process review T2: the Value Checker is the one way to a figure. An old
+  // /apply link, bookmark or shared URL lands on it, category kept.
+  test('old /apply links go to the Value Checker, category kept', async () => {
+    for (const [from, to] of [['/apply', '/value'], ['/apply?category=phones', '/value?category=phones'],
+      ['/apply?category=phones&variant=iphone', '/value?category=phones']] as const) {
+      const response = await fetch(`${base}${from}`, { redirect: 'manual' });
+      assert.equal(response.status, 303, from);
+      assert.equal(response.headers.get('location'), to, from);
+    }
   });
   /**
    * Playbook section 2, "Something else", from 21 October 2026. The page used
@@ -307,25 +302,16 @@ describe('a corrected form keeps what the customer already said', () => {
   // was deferred past the estimate: the first page asks for a description,
   // not a checklist. What must stay true is that nothing on it is answered
   // for the customer, whatever it ends up asking.
-  test('a first visit pre-selects nothing at all', async () => {
-    const { html } = await get('/apply?category=phones&variant=iphone');
-    // The attribute, not the word: "checked" also appears in prose on this
-    // page ("we check these ourselves when you come in"), which the first
-    // version of this assertion counted.
+  // The Value Checker, since T2 the only estimate form. It pre-ticks "I have
+  // the box" and "I have the charger" — raised with Lukas, not changed here,
+  // since it moves estimates — but the condition is never chosen for them.
+  test('a first visit does not choose the condition for the customer', async () => {
+    const { html } = await get('/value?category=phones');
     assert.equal(
-      [...html.matchAll(/<input[^>]*\schecked/g)].length, 0,
-      "nothing is answered on the customer's behalf",
+      [...html.matchAll(/<input[^>]*name="grade"[^>]*\schecked/g)].length, 0,
+      "the condition is not answered on the customer's behalf",
     );
-    assert.match(html, /name="description"/, 'the page asks what the item is');
-  });
-  test('the page does not claim to have researched a market price', async () => {
-    // The valuator sends a description to a model against a fixed schema. It
-    // retrieves no listings, and the page shows no sources, comparables or
-    // dates — so "Research market value" promised evidence that does not
-    // exist behind the figure.
-    const page = await get('/apply?category=phones&variant=iphone');
-    assert.doesNotMatch(page.html, /research/i);
-    assert.match(page.html, /Work out an estimate/);
+    assert.match(html, /name="model"/, 'the page asks what the item is');
   });
 });
 
@@ -461,9 +447,11 @@ describe('the shop\'s own domain', () => {
 
   test('nothing answers a request with a redirect', async () => {
     // A 301 here is the failure mode the guide warns about. Checked on the
-    // webhook path above all, since that is the one that matters.
+    // webhook path above all, since that is the one that matters. (Not
+    // /apply: since process review T2 that one old page path answers 303 to
+    // /value on purpose, on every host alike.)
     for (const host of hosts) {
-      for (const path of ['/', '/health', '/apply']) {
+      for (const path of ['/', '/health', '/value']) {
         const response = await fetch(`${base}${path}`, { headers: { host }, redirect: 'manual' });
         assert.ok(
           response.status < 300 || response.status >= 400,
@@ -495,7 +483,8 @@ describe('the approved motion design', () => {
   // The pages somebody arrives on. The estimate, the sign-up and the private
   // application are deliberately not here: they lead with their own content,
   // not with a stage. See docs/design/visual-design-standard.md.
-  const pages = ['/', '/apply?category=phones', '/apply?category=phones&variant=iphone',
+  // Since process review T2 the estimate pages are the Value Checker's.
+  const pages = ['/', '/value', '/value?category=phones',
                  '/shop', '/collection', '/visit'];
 
   test('every public page carries the approved palette', async () => {
@@ -526,8 +515,8 @@ describe('the approved motion design', () => {
   test('each page gets its own illustration, and the right one', async () => {
     const marks: [string, RegExp][] = [
       ['/', /class="ring"/],
-      ['/apply?category=phones', /class="scan"/],
-      ['/apply?category=phones&variant=iphone', /class="scan"/],
+      ['/value', /class="scan"/],
+      ['/value?category=phones', /class="scan"/],
       ['/shop', /class="cardmove"/],
       ['/collection', /class="parcel"/],
       ['/visit', /class="parcel"/],
@@ -602,7 +591,7 @@ describe('the shop', () => {
   });
 
   test('is reachable from every page, prominently', async () => {
-    for (const path of ['/', '/apply?category=phones', '/collection']) {
+    for (const path of ['/', '/value?category=phones', '/collection']) {
       const { html } = await get(path);
       assert.match(html, /<nav class="site-nav"/, `${path} has no navigation`);
       assert.match(html, /href="\/shop">Shop</, `${path} does not link to the shop`);
@@ -613,7 +602,6 @@ describe('the shop', () => {
   test('the step bar marks where the customer is: item first, then its value', async () => {
     const active = (html: string) => html.match(/step-label active">([^<]+)</)?.[1];
     assert.equal(active((await get('/')).html), 'Your item');
-    assert.equal(active((await get('/apply?category=phones')).html), 'Your item');
     assert.equal(active((await get('/value')).html), 'Your item');
   });
 

@@ -354,13 +354,46 @@ describe('the public Value Checker', () => {
     assert.ok(low <= exact.marketLowCents && exact.marketLowCents - low < 10_000, 'rounded down by less than N$100');
     assert.equal(exact.suggestedLoanCents, Math.round(Math.round(exact.marketLowCents * 0.75) / 2), 'the formula still runs on exact cents');
 
+    // Process review T2: Pawn and Sell open the application with this check
+    // carried over — the contact form straight away, no second price search,
+    // and Sell stays on the website.
     const id = /\/value\/([a-z0-9]{12})\/go\/pawn/.exec(page)![1]!;
+    const searchesBefore = (web.db.prepare('SELECT COUNT(*) AS n FROM market_evidence').get() as { n: number }).n;
     const go = await fetch(`${base}/value/${id}/go/pawn`, { redirect: 'manual' });
-    assert.equal(go.headers.get('location'), '/apply?category=phones');
+    assert.equal(go.status, 200);
+    const pawnForm = await go.text();
+    assert.match(pawnForm, /a loan against your Apple iPhone 13 Pro 256GB at about N\$/, 'the recognised name, not the typed one');
+    assert.match(pawnForm, /name="step" value="details"><input type="hidden" name="csrf"/);
     assert.equal((web.db.prepare('SELECT next_step FROM value_checks WHERE id = ?').get(id) as { next_step: string }).next_step, 'pawn');
+    const stored = web.db.prepare('SELECT * FROM prechecks ORDER BY created_at DESC LIMIT 1').get() as { quote_loan_cents: number; quote_buy_now_cents: number; quote_market_cents: number; category_slug: string };
+    assert.equal(stored.category_slug, 'phones');
+    assert.equal(stored.quote_loan_cents, exact.suggestedLoanCents, 'the engine\'s own figure, carried over');
+    assert.equal(stored.quote_market_cents, exact.marketLowCents);
+    assert.equal((web.db.prepare('SELECT COUNT(*) AS n FROM market_evidence').get() as { n: number }).n, searchesBefore, 'nothing was searched again');
+
     const sell = await fetch(`${base}/value/${id}/go/sell`, { redirect: 'manual' });
-    assert.match(sell.headers.get('location')!, /^https:\/\/wa\.me\/264818131462\?text=/);
-    assert.match(decodeURIComponent(sell.headers.get('location')!), /sell my Apple iPhone 13 Pro 256GB\./, 'the recognised name, not the typed one');
+    assert.equal(sell.status, 200);
+    assert.match(await sell.text(), /to sell your Apple iPhone 13 Pro 256GB at about N\$/);
+    const team = await fetch(`${base}/value/${id}/go/team`, { redirect: 'manual' });
+    assert.match(decodeURIComponent(team.headers.get('location')!), /^https:\/\/wa\.me\/264818131462\?text=.*valuation for my Apple iPhone 13 Pro 256GB\./);
+  });
+
+  test('a check without a public range still opens the application, with pricing pending', async () => {
+    // Uncleared for this test only; the tests after it expect it cleared.
+    const cleared = web.db.prepare("SELECT * FROM public_range_categories WHERE category_slug = 'phones'").get() as { cleared_by: string; cleared_at: string };
+    web.db.prepare("DELETE FROM public_range_categories WHERE category_slug = 'phones'").run();
+    try {
+      const page = await follow(await check(phone));
+      const id = /\/value\/([a-z0-9]{12})\/go\/pawn/.exec(page)![1]!;
+      const go = await fetch(`${base}/value/${id}/go/pawn`, { redirect: 'manual' });
+      assert.equal(go.status, 200);
+      assert.match(await go.text(), /with pricing pending/, 'no figure the visitor was not shown');
+      const stored = web.db.prepare('SELECT quote_loan_cents, quote_market_cents FROM prechecks ORDER BY created_at DESC LIMIT 1').get() as { quote_loan_cents: number | null; quote_market_cents: number | null };
+      assert.equal(stored.quote_loan_cents, null);
+      assert.ok(stored.quote_market_cents! > 0, 'the engine\'s figure is kept to size the proof of purchase');
+    } finally {
+      web.db.prepare('INSERT OR IGNORE INTO public_range_categories (category_slug, cleared_by, cleared_at) VALUES (?,?,?)').run('phones', cleared.cleared_by, cleared.cleared_at);
+    }
   });
 
   test('a cleared category still shows no range for an item that fails the gate', async () => {

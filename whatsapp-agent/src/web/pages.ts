@@ -119,7 +119,7 @@ function stepBar(current: number): string {
 export function landingPage(rules: Rules): string {
   const categories = rules.categories
     .map(
-      (category) => `<li><a class="category-card" href="/apply?category=${encodeURIComponent(category.slug)}">
+      (category) => `<li><a class="category-card" href="/value?category=${encodeURIComponent(category.slug)}">
         ${iconFor(category.slug)}
         <span class="category-name">${escapeHtml(shortLabel(category.label))}</span>
       </a></li>`,
@@ -159,7 +159,7 @@ export function landingPage(rules: Rules): string {
       <h2>Bring it in—or we come to you</h2><p class="lead">${escapeHtml(rules.playbook.website.homeAssistance)}</p>${officeDetails(rules)}<p>Each step follows as soon as the one before is done — once the checks and approval are complete, it can all be finished the same day.</p><a class="btn btn-secondary" href="/visit">Visit our office</a><a class="btn btn-secondary" href="/visit?type=home">Request collection in Windhoek</a>
     </div>
 
-    <a class="btn btn-primary" href="/apply">Get my estimate</a>`,
+    <a class="btn btn-primary" href="/value">Get my estimate</a>`,
     rules.playbook.whatsapp, 1, heroStage(PAWN_MARK, 'Unlock your value.', 'Pawn. Shop. Discover.'));
 }
 
@@ -198,7 +198,7 @@ export function visitPage(rules: Rules, home: boolean): string {
   // No <header><h1> of its own: the stage above carries the page's heading,
   // and two h1s saying the same words is a duplicate for a screen reader as
   // well as on the screen.
-  return page('Visit or collection — Eppic Pawn Shop', `<div class="card"><p>${escapeHtml(rules.playbook.website.homeAssistance)}</p><h2>Our office</h2>${officeDetails(rules)}<h2>Collection</h2><p>Within Windhoek we can come to you for the final checks and collect the item. A fee applies, quoted and confirmed before booking.</p><p>${escapeHtml(OUTSIDE_WINDHOEK)}</p><p><a href="tel:${escapeHtml(rules.playbook.whatsapp.replace(/[^+0-9]/g, ''))}">Call the shop: ${escapeHtml(rules.playbook.whatsapp)}</a>. WhatsApp is optional.</p></div><div class="card"><h2>Continue on this website</h2><p>Check your item's value, choose Pawn or Sell, then select a store visit or request home assistance in your private application. A request does not approve the item, loan, visit or collection. Signing remains subject to receipt, inspection and release by ${escapeHtml(rules.playbook.ownerLabel)}.</p><a class="btn btn-primary" href="/apply">Check my item’s value</a></div>
+  return page('Visit or collection — Eppic Pawn Shop', `<div class="card"><p>${escapeHtml(rules.playbook.website.homeAssistance)}</p><h2>Our office</h2>${officeDetails(rules)}<h2>Collection</h2><p>Within Windhoek we can come to you for the final checks and collect the item. A fee applies, quoted and confirmed before booking.</p><p>${escapeHtml(OUTSIDE_WINDHOEK)}</p><p><a href="tel:${escapeHtml(rules.playbook.whatsapp.replace(/[^+0-9]/g, ''))}">Call the shop: ${escapeHtml(rules.playbook.whatsapp)}</a>. WhatsApp is optional.</p></div><div class="card"><h2>Continue on this website</h2><p>Check your item's value, choose Pawn or Sell, then select a store visit or request home assistance in your private application. A request does not approve the item, loan, visit or collection. Signing remains subject to receipt, inspection and release by ${escapeHtml(rules.playbook.ownerLabel)}.</p><a class="btn btn-primary" href="/value">Check my item’s value</a></div>
     <p class="muted" style="text-align:center">Want the fee and the size limit for collection?
     <a href="/collection">See the collection service</a>.</p>`,
     rules.playbook.whatsapp, undefined,
@@ -209,7 +209,7 @@ export function visitPage(rules: Rules, home: boolean): string {
 export function chooseCategoryPage(rules: Rules, error?: string): string {
   const categories = rules.categories
     .map(
-      (category) => `<li><a class="category-card" href="/apply?category=${encodeURIComponent(category.slug)}">
+      (category) => `<li><a class="category-card" href="/value?category=${encodeURIComponent(category.slug)}">
         ${iconFor(category.slug)}
         <span class="category-name">${escapeHtml(shortLabel(category.label))}</span>
       </a></li>`,
@@ -354,7 +354,7 @@ export function outcomePage(
       <div class="verification-banner" role="alert">
         ${outcome.notes.map((note) => `<p>${escapeHtml(note)}</p>`).join('')}
       </div>
-      <a class="btn btn-secondary" href="/apply">Check something else</a>`, whatsapp, 1);
+      <a class="btn btn-secondary" href="/value">Check something else</a>`, whatsapp, 1);
   }
 
   return page('Your estimate — Eppic Pawn Shop', `

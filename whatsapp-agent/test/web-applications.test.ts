@@ -184,8 +184,9 @@ test('iPhone acceptance scenario shows only three figures, then supports Pawn an
   new PriceMemory(store,loadRules()).remember({key:{categorySlug:'phones',variant:'iphone',description},marketValueCents:1044000,assessedValueCents:783000,loanCents:391500,buyNowCents:489375,adjustedBy:store.owner()!.id,note:'Fixture only'});
   // Phase 3: figures are public only in a category cleared after its accuracy test.
   store.db.prepare('INSERT OR IGNORE INTO public_range_categories (category_slug, cleared_by, cleared_at) VALUES (?,?,?)').run('phones',store.owner()!.id,new Date().toISOString());
+  // The first page (since process review T2, the Value Checker's) asks for nothing personal.
   const first=await fetch(base+'/apply?category=phones&variant=iphone'), initial=await first.text();
-  assert.doesNotMatch(initial,/type="radio"|type="file"|name="email"|name="phone"/);
+  assert.doesNotMatch(initial,/type="file"|name="email"|name="phone"/);
   const estimate=await post('/apply',{category:'phones',variant:'iphone',description}), figures=await estimate.text();
   assert.equal(estimate.status,200);assert.equal((figures.match(/N\$/g) ?? []).length,3);
   assert.doesNotMatch(figures,/Assessed value|N\$7,830/);

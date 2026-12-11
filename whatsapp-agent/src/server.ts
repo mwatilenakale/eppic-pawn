@@ -8,7 +8,7 @@
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { loadConfig, type Config } from './config.ts';
-import { getRules } from './playbook/index.ts';
+import { getRules, type Rules } from './playbook/index.ts';
 import { Store } from './store/index.ts';
 import { AgentRouter, type Valuator } from './router.ts';
 import { CloudApiTransport, type WhatsAppTransport } from './whatsapp/transport.ts';
@@ -206,6 +206,7 @@ async function handleRequest(
     store, rules, publicBaseUrl: config.publicBaseUrl,
     service: valuationService,
     secret: config.whatsapp.appSecret || config.publicBaseUrl,
+    startApplication: (res, precheckId, option) => openSignUp(res, store, rules, precheckId, option),
   })) return;
 
   if (await inspectionRequest(request, response, url, store, rules, readBody, respondHtml, (jobId) => {
@@ -324,12 +325,11 @@ async function handleRequest(
     return respondHtml(response, 200, dashboardPage(dashboard, user.name, can(user, 'book.totals'), can(user, 'inspections.work') ? `/staff/${staffLink[1]!}/inspections` : undefined).replace('<h1>Today</h1>', `<h1>Today</h1><a href="/staff/${staffLink[1]!}/applications">Website applications</a> · <a href="/staff/${staffLink[1]!}/prices">Prices</a>`));
   }
 
+  // Process review T2: the Value Checker is the one way to a figure. Old
+  // /apply links, bookmarks and shared URLs still land somewhere useful.
   if (request.method === 'GET' && url.pathname === '/apply') {
     const wanted = url.searchParams.get('category');
-    if (!wanted) return respondHtml(response, 200, chooseCategoryPage(rules));
-
-    const category = rules.category(wanted);
-    if (!category) {
+    if (wanted && !rules.category(wanted)) {
       // Not "we don't take that" — whether the shop takes something is
       // Lukas's call, not the website's (playbook section 2). The page offers
       // the five it can price now and the number where he gets asked.
@@ -339,13 +339,9 @@ async function handleRequest(
         chooseCategoryPage(rules, `We don't normally take ${wanted}, but it isn't an automatic no.`),
       );
     }
-
-    const variant = url.searchParams.get('variant');
-    return respondHtml(
-      response,
-      200,
-      questionsPage(rules, category, variant, []),
-    );
+    response.writeHead(303, { location: wanted ? `/value?category=${encodeURIComponent(wanted)}` : '/value', 'cache-control': 'no-store' });
+    response.end();
+    return;
   }
 
   if (request.method === 'POST' && url.pathname === '/apply') {
@@ -440,43 +436,11 @@ async function handleRequest(
     if (!['pawn','sell'].includes(form.get('option') ?? '')) return respond(response, 400, 'Invalid option');
     const option = form.get('option') === 'sell' ? 'sell' : 'pawn';
 
-    const precheck = store.precheck(precheckId);
-    // An unknown id is a stale tab or a hand-made request, not an error worth
-    // explaining. Back to the start, where a real estimate can be made.
-    if (!precheck) {
-      // Logged, because one of these is a customer returning to a stale tab
-      // and a stream of them is the database being emptied underneath the
-      // site. Told apart only by how often it happens, so it has to be
-      // counted somewhere. No id is logged: it identifies one visitor's
-      // session.
-      log('precheck.missing', { reason: 'no stored estimate for the id submitted' });
-      return respondHtml(response, 404, chooseCategoryPage(rules, 'That estimate has expired. Here are the five we price.'));
-    }
+    if (form.get('step') !== 'details') return openSignUp(response, store, rules, precheckId, option);
 
-    const category = rules.category(precheck.category_slug);
-    const itemLabel = precheck.description.trim() || (category?.label ?? 'item').replace(/\s*\(.*\)$/, '');
-
-    // Read back from the server's own record, never from the form: a hidden
-    // field is whatever the browser says it is, and a forged post would file a
-    // lead at an invented figure.
-    const amountCents = (option === 'sell' ? precheck.quote_buy_now_cents : precheck.quote_loan_cents) ?? 0;
-
-    // Enforce the existing floor for priced items. An unpriced application
-    // remains a manual-review enquiry, never a zero-rand offer.
-    if (precheck.quote_loan_cents !== null && (precheck.quote_loan_cents <= 0 || precheck.quote_loan_cents < rules.playbook.loanSizing.minimumLoanCents)) {
-      // Not "expired" — the estimate is fine, the item is simply under the
-      // playbook's floor. Telling somebody their estimate expired when the
-      // real answer is "too small for us" sends them round the loop again to
-      // be refused in the same place.
-      return respondHtml(response, 404, chooseCategoryPage(rules,
-        `We do not take on loans under ${formatAmount(rules.playbook.loanSizing.minimumLoanCents)} — a small loan is the same work as a big one. If you have something worth more, we would gladly look at it.`));
-    }
-
-    if (form.get('step') !== 'details') {
-      const csrf = websiteNonce();
-      response.setHeader('set-cookie', websiteCookie('__Host-eppic-intake', csrf));
-      return respondHtml(response, 200, signUpPage(itemLabel, precheckId, option, amountCents, rules.playbook.whatsapp).replace('name="step" value="details">', `name="step" value="details"><input type="hidden" name="csrf" value="${csrf}">`));
-    }
+    const signUp = signUpFor(store, rules, precheckId, option);
+    if ('status' in signUp) return respondHtml(response, signUp.status, signUp.html);
+    const { itemLabel, amountCents } = signUp;
 
     if (!validWebsiteCsrf(request, form.get('csrf') ?? '')) return respond(response, 403, 'Invalid form token');
     const email = (form.get('email') ?? '').trim();
@@ -658,6 +622,57 @@ async function handleRequest(
 
 function messageFor(error: unknown): string {
   return error instanceof Error ? error.message : 'Something went wrong.';
+}
+
+/**
+ * What the sign-up form needs for a stored estimate, or the page that
+ * explains why there is none. Shared by both ways in: the old estimate page's
+ * Pawn / Sell buttons (POST /continue) and the Value Checker's (process
+ * review T2), so the floor and the stale-estimate answer are the same.
+ */
+function signUpFor(store: Store, rules: Rules, precheckId: string, option: 'pawn' | 'sell'):
+  { itemLabel: string; amountCents: number } | { status: number; html: string } {
+  const precheck = store.precheck(precheckId);
+  // An unknown id is a stale tab or a hand-made request, not an error worth
+  // explaining. Back to the start, where a real estimate can be made.
+  if (!precheck) {
+    // Logged, because one of these is a customer returning to a stale tab
+    // and a stream of them is the database being emptied underneath the
+    // site. Told apart only by how often it happens, so it has to be
+    // counted somewhere. No id is logged: it identifies one visitor's
+    // session.
+    log('precheck.missing', { reason: 'no stored estimate for the id submitted' });
+    return { status: 404, html: chooseCategoryPage(rules, 'That estimate has expired. Here are the five we price.') };
+  }
+
+  const category = rules.category(precheck.category_slug);
+  const itemLabel = precheck.description.trim() || (category?.label ?? 'item').replace(/\s*\(.*\)$/, '');
+
+  // Read back from the server's own record, never from the form: a hidden
+  // field is whatever the browser says it is, and a forged post would file a
+  // lead at an invented figure.
+  const amountCents = (option === 'sell' ? precheck.quote_buy_now_cents : precheck.quote_loan_cents) ?? 0;
+
+  // Enforce the existing floor for priced items. An unpriced application
+  // remains a manual-review enquiry, never a zero-rand offer.
+  if (precheck.quote_loan_cents !== null && (precheck.quote_loan_cents <= 0 || precheck.quote_loan_cents < rules.playbook.loanSizing.minimumLoanCents)) {
+    // Not "expired" — the estimate is fine, the item is simply under the
+    // playbook's floor. Telling somebody their estimate expired when the
+    // real answer is "too small for us" sends them round the loop again to
+    // be refused in the same place.
+    return { status: 404, html: chooseCategoryPage(rules,
+      `We do not take on loans under ${formatAmount(rules.playbook.loanSizing.minimumLoanCents)} — a small loan is the same work as a big one. If you have something worth more, we would gladly look at it.`) };
+  }
+  return { itemLabel, amountCents };
+}
+
+/** The contact-details form for a chosen option, with its CSRF cookie. */
+function openSignUp(response: ServerResponse, store: Store, rules: Rules, precheckId: string, option: 'pawn' | 'sell'): void {
+  const signUp = signUpFor(store, rules, precheckId, option);
+  if ('status' in signUp) return respondHtml(response, signUp.status, signUp.html);
+  const csrf = websiteNonce();
+  response.setHeader('set-cookie', websiteCookie('__Host-eppic-intake', csrf));
+  respondHtml(response, 200, signUpPage(signUp.itemLabel, precheckId, option, signUp.amountCents, rules.playbook.whatsapp).replace('name="step" value="details">', `name="step" value="details"><input type="hidden" name="csrf" value="${csrf}">`));
 }
 
 function respondHtml(response: ServerResponse, status: number, body: string): void {

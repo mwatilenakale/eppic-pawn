@@ -35,6 +35,9 @@ import { sameOrigin } from './origin.ts';
 import type { ValuationService, ValuationAnswer } from '../valuator/service.ts';
 import { GRADE_LABELS, type Grade, type ItemAttributes } from '../valuator/condition.ts';
 import { PUBLIC_LIMITS } from '../valuator/standards.ts';
+import { valuationFrom } from '../valuator/quotes.ts';
+import { evaluatePrecheck } from './precheck.ts';
+import { heroStage, PHONE_SCAN } from './illustrations.ts';
 
 /** Above this many checks an hour from everyone together, the site answers from the database only. */
 const SITE_CHECKS_PER_HOUR = 1_000;
@@ -61,6 +64,12 @@ export interface ValueCheckerOptions {
   secret: string;
   publicBaseUrl: string;
   now?: () => Date;
+  /**
+   * Opens the contact-details form for an estimate stored as a precheck — the
+   * same form the old estimate page led to. Without it (a test that builds
+   * only this module), Pawn and Sell fall back to the WhatsApp hand-off.
+   */
+  startApplication?: (res: ServerResponse, precheckId: string, option: 'pawn' | 'sell') => void;
 }
 
 export async function valueCheckerRequest(req: IncomingMessage, res: ServerResponse, url: URL, options: ValueCheckerOptions): Promise<boolean> {
@@ -83,6 +92,13 @@ export async function valueCheckerRequest(req: IncomingMessage, res: ServerRespo
     const check = load(options.store, go[1]!);
     if (!check) { send(res, 404, page('Not found', '<h1>That check has expired</h1><p><a href="/value">Check a value</a></p>', rules.playbook.whatsapp)); return true; }
     options.store.db.prepare('UPDATE value_checks SET next_step = ? WHERE id = ?').run(go[2]!, check.id);
+    // Process review T2: Pawn and Sell open the application with this check
+    // carried over — no second price search, and Sell stays on the website.
+    if (go[2] !== 'team' && options.startApplication) {
+      const precheckId = await precheckFrom(options, check);
+      options.startApplication(res, precheckId, go[2] as 'pawn' | 'sell');
+      return true;
+    }
     // The recognised product name ("Apple iPhone 13 Pro 256GB"), not however the visitor typed it.
     const product = options.store.db.prepare('SELECT label FROM products WHERE key = ?').get(check.product_key) as { label: string } | undefined;
     res.writeHead(303, { location: nextStepLink(rules, check, go[2] as 'pawn' | 'sell' | 'team', product?.label) });
@@ -117,7 +133,9 @@ export function valueCheckerSection(rules: Rules): string {
 // --- the form -------------------------------------------------------------
 
 function choosePage(rules: Rules): string {
-  return page('Free Value Checker', `<h1>Free Value Checker</h1><p class="lead">What would you like to value?</p>${valueCheckerSection(rules)}`, rules.playbook.whatsapp, 1);
+  // The approved stage, as the old estimate pages had: since process review
+  // T2 these are the only way to a figure. Its h1 is the page's one heading.
+  return page('Free Value Checker', `<h2>Free Value Checker</h2><p class="lead">What would you like to value?</p>${valueCheckerSection(rules)}`, rules.playbook.whatsapp, 1, ESTIMATE_STAGE);
 }
 
 function formPage(rules: Rules, categorySlug: string, problem = ''): string {
@@ -127,7 +145,7 @@ function formPage(rules: Rules, categorySlug: string, problem = ''): string {
   const one = singular(category.label);
   return page(`Value ${/^[aeiou]/i.test(one) ? 'an' : 'a'} ${one}`, `
 <p><a href="/value">← Something else</a></p>
-<h1>Value ${/^[aeiou]/i.test(one) ? 'an' : 'a'} ${esc(one)}</h1>
+<h2>Value ${/^[aeiou]/i.test(one) ? 'an' : 'a'} ${esc(one)}</h2>
 ${problem ? `<p class="card" role="alert">${esc(problem)}</p>` : ''}
 <form class="card" method="post" action="/value">
 <input type="hidden" name="category" value="${esc(category.slug)}">
@@ -136,8 +154,10 @@ ${FIELDS[category.slug] ?? FIELDS['other']!}
 <fieldset><legend>Condition</legend>${grades}</fieldset>
 <button class="btn btn-primary">Check the value</button>
 <p class="muted">Free and non-binding. We never ask for your name or number to check a value.</p>
-</form>`, rules.playbook.whatsapp, 1);
+</form>`, rules.playbook.whatsapp, 1, ESTIMATE_STAGE);
 }
+
+const ESTIMATE_STAGE = heroStage(PHONE_SCAN, 'Discover your estimate.', 'Intelligent product assessment');
 
 /** "Phones (iPhone and Android)" → "phone": for "Value a phone", "Check another phone". */
 function singular(label: string): string {
@@ -433,10 +453,46 @@ function nextSteps(check: CheckRow, answer: ValuationAnswer | null): string {
     <p class="muted">Pawn: you keep ownership and collect it when you repay. Sell: more cash now, and the item is ours.</p></div>`;
 }
 
+/**
+ * The check, as the application's estimate record. Read from the evidence
+ * already gathered (`research: 'never'`), so choosing Pawn or Sell never
+ * starts a search. The figures are stored only where the visitor was allowed
+ * to see a range — the same gate as the page they just read; otherwise the
+ * application goes on "with pricing pending" and our team values it. The
+ * engine's market value is kept either way: it sizes the proof of purchase
+ * asked for, never a figure shown.
+ */
+async function precheckFrom(options: ValueCheckerOptions, check: CheckRow): Promise<string> {
+  const { rules, store } = options;
+  const attributes = JSON.parse(check.attributes) as Partial<ItemAttributes>;
+  const answer = options.service
+    ? await options.service.value({ categorySlug: check.category_slug, variant: null, description: check.description, attributes, origin: 'public', research: 'never', count: false })
+    : null;
+  const valuation = answer?.appraisal ? valuationFrom(answer.appraisal, rules) : null;
+  const shown = answer?.rangeAllowed && valuation ? valuation : null;
+  const { minimumLoanCents } = rules.playbook.loanSizing;
+  const quote = shown ? {
+    marketValueCents: shown.basis.amountCents, assessedValueCents: shown.assessedValueCents,
+    loanCents: shown.suggestedLoanCents, buyNowCents: shown.buyNowCents,
+    fromAdjustment: false, belowMinimum: shown.belowMinimum, minimumLoanCents,
+  } : null;
+  const description = answer?.product.label ?? check.description;
+  const outcome = evaluatePrecheck(rules, {
+    phase: 'estimate', category: check.category_slug, variant: null, description, answers: {},
+    quote, marketValueCents: valuation?.basis.amountCents ?? null, withheld: Boolean(valuation && !quote),
+  });
+  const id = store.recordPrecheck({
+    categorySlug: check.category_slug, variant: null, description, answers: outcome.answers, status: outcome.status,
+    loanCents: outcome.quote?.loanCents ?? null, buyNowCents: outcome.quote?.buyNowCents ?? null,
+  });
+  store.db.prepare('UPDATE prechecks SET quote_market_cents=? WHERE id=?').run(valuation?.basis.amountCents ?? null, id);
+  return id;
+}
+
 function nextStepLink(rules: Rules, check: CheckRow, step: 'pawn' | 'sell' | 'team', label?: string): string {
-  if (step === 'pawn') return `/apply?category=${encodeURIComponent(check.category_slug)}`;
+  // Only for the team, or where the application cannot be opened here.
   const number = rules.playbook.whatsapp.replace(/\D/g, '').replace(/^0/, '264');
-  const wants = step === 'sell' ? "I'd like to sell" : "I'd like a valuation for";
+  const wants = step === 'sell' ? "I'd like to sell" : step === 'pawn' ? "I'd like to pawn" : "I'd like a valuation for";
   return `https://wa.me/${number}?text=${encodeURIComponent(`Hi, ${wants} my ${label || check.description}. (Value check ${check.id.slice(0, 6).toUpperCase()})`)}`;
 }
 
