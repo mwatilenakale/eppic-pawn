@@ -68,14 +68,17 @@ Requests; agreed fees; collections done; collected → signed.
 
 ## 10. Today vs. target
 
-| | Today | Target |
+| | Today (11 December 2026, `main` @ ba4d5c4) | Target |
 |---|---|---|
-| Information | `/collection` page, which already reads the fee and the size limit from the playbook (`server.ts:281`) | unchanged, plus a link to start the request |
-| Request | a `home` option in a dropdown in the private application | a step in the crossover, with fee agreement |
-| Owner confirmation | none | yes |
+| Information | `/collection` reads the fixed N$70.00 fee and the size limit from the playbook; collection is within Windhoek only | unchanged |
+| Request | **built 11 December:** WhatsApp *Come to me* and the website application both take the fee confirmation and a Windhoek address before anything is saved; vehicles see the office only | **planned:** not offered until the critical uploads are in (spec 01, section 12 *U*); a 30-minute slot, as for a visit |
+| Owner confirmation | none — the booking stands once the fee is confirmed | yes (open decision 3 below) |
 
 ## 11. Open decisions
 
-1. **Service area:** where do we collect? (Playbook §12 says it is unconfirmed.)
+0. ~~**Service area and fee**~~ — **answered 11 December 2026:** within
+   Windhoek only; the fee is fixed at N$70.00; outside Windhoek the customer
+   is asked to contact us.
+1. ~~**Service area:** where do we collect?~~ — see 0.
 2. **When is the fee paid**, and is it kept if the item fails inspection or the customer is not home?
 3. **Who collects**, and how is custody recorded during the trip? (§12: "custody/handover arrangements remain unconfirmed".)

@@ -52,7 +52,7 @@ someone walks in without an enquiry.
 | Arrive with no ID | *"We need your ID to finish. Can you come back with it today?"* | item not received; rebook |
 | Final figure lower than the preliminary one | the reason from the inspection, in one line | accept, or take the item home, no charge |
 | Want more money | *"That's for our team, I've asked."* | owner decides |
-| Arrive unbooked | served the same way, starting at spec 01 step C at the counter | A |
+| Arrive unbooked | *(11 December 2026, planned)* asked to complete the online steps on the website first, on their own phone — see section 12 | A, once done |
 | Arrive late, after the follow-up | welcomed; the booking is reopened | A |
 
 ## 6. Decisions
@@ -96,6 +96,21 @@ owner takes to release; how often the final figure differs from the preliminary 
 
 ## 11. Open decisions
 
-1. **Final figure lower than preliminary:** is there a margin within which staff
-   may tell the customer at once, or does every change go to the owner? (Today:
-   every change goes to the owner. Recommended: keep it so.)
+1. ~~**Final figure lower than preliminary**~~ — **answered 11 December 2026
+   (D8): back to Lukas, unchanged.** No margin for staff. *"The inspection
+   sets the final amount — people often leave out certain things."* The
+   estimate is never the offer; every customer-facing estimate says the final
+   amount depends on the inspection.
+
+## 12. Agreed 11 December 2026 — planned, not built
+
+- **Walk-ins** (replaces *"Arrive unbooked"* in section 5): a customer who has
+  not done the online steps is told to complete them **on the website first**,
+  on their own phone at the counter — item, details, estimate, acceptance and
+  the critical uploads. Staff do not fill it in for them. A printed card at the
+  counter carries the link and a QR code. Then they are served from step A.
+- **Nobody reaches step A without the critical uploads** (spec 01, section 12
+  *U*). At step C the inspector compares the original ID — for a car, the
+  paper certified copy too — with the uploads and the person.
+- **A missed car visit** prompts staff to phone the customer (D7; spec 01,
+  section 12 *S*).

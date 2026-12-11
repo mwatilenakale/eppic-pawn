@@ -24,6 +24,11 @@ No change to colours, type, layout, rates, terms or fees.
 
 ## Owner decisions (needed before the tasks marked ⛔)
 
+**All answered by 11 December 2026** (`docs/agency-briefs/2026-12-11-owner-decisions.md`):
+D1 holidays checked; D2 slots kept, 30 min × 2; D3 Windhoek, N$70.00 fixed;
+D4 the wording below, sent only with a payment method; D5 and D6 reworded;
+D7 yes; D8 back to Lukas, unchanged. The table below is kept as asked.
+
 | # | Question | Needed by | Recommendation |
 |---|---|---|---|
 | D1 | **Public holidays:** list the year's dates in the playbook header (you add proclaimed days)? | T4 | yes, one table under *Opening hours* |
@@ -59,3 +64,51 @@ No change to colours, type, layout, rates, terms or fees.
 T1, T6, T9 and T12 have no dependencies and can run in parallel.
 
 **Every task:** `npm test` and `npm run typecheck` pass; no figure, rate or fee typed into code; the owner's approval is untouched or faster; the design system is unchanged.
+
+---
+
+## Round 2 — Lukas's decisions of 11 December 2026 (for sign-off; nothing built)
+
+T1–T13 are built and live (`main` @ ba4d5c4). This round builds the brief
+`docs/agency-briefs/2026-12-11-owner-decisions.md`, in **Lukas's order**. The
+process is in spec 01 section 12, spec 02 section 12, spec 05 and spec 00.
+
+### Before vs. after (website, one customer, uncleared category)
+
+| | Today | After |
+|---|---|---|
+| Pages to a figure | 2 (form → result page) | **1** (result under the form) |
+| Fields before a figure | item + condition | item + condition + Yes/No box and charger + **name, phone** |
+| Fields after choosing Pawn/Sell | name, phone, email | **email only** (name and phone already given) |
+| Who sets a new figure | nobody — *"our team values it"*, no route to Lukas | **Lukas**, within 5 min on the page, or later on WhatsApp |
+| Visit possible with documents missing | yes, both channels | **no**, both channels |
+| Paid messages | the update template for late reminders; loan reminders | loan reminders only (their decision unchanged); none for figures or visit reminders |
+
+The bottleneck moves to **Lukas's answer time** on website figures — a
+protected gate: faster (one-tap buttons, T7, already built), never skipped.
+
+### Tasks, in dependency order
+
+| # | What | Process | Where | Acceptance (Given / When / Then) | Size |
+|---|---|---|---|---|---|
+| **R1** | The result on the same page as the form: the post renders `/value/<id>` as the form, filled in and editable, with the result under it | 01 §12 *W2* | `web/value-checker.ts` | Given a check, when the result shows, then the form with their answers is on the same page and *Check again* re-runs it | S |
+| **R2** | A new figure to Lukas first: name and phone on the form; uncleared → the WhatsApp approval message (*from the website*); the page waits up to the playbook wait, then **Get my figure on WhatsApp** (`wa.me`, reference typed in); out of hours, no wait; the approved figure stored as data; one pending approval per phone; a daily ceiling | 01 §12 *W1–W4* | `value-checker.ts`, `approval/`, `router.ts`, playbook header | Given an uncleared check, when Lukas approves within the wait, then the figure is on the page and an `approvals` row records who, when and how much. Given he is silent past the wait, then the button shows and no message is sent until the customer writes. Given it is 22:00, then no wait. Given the customer never taps, then nothing is sent | L |
+| **R3** | Box and charger: Yes / No on both channels; laptops require the charger (playbook §5); a missing charger takes off a **replacement price per category** from the playbook; the box's 3% moves to the playbook. Replacement prices researched with sources for Lukas to confirm **before** they go in | 01 §12 *B* | `valuator/condition.ts`, `valuator/standards.ts`, `value-checker.ts`, `intake/`, playbook §3/§5 | Given a phone with no charger, then the estimate is less the playbook's replacement price and says so. Given a laptop with no charger, then nothing is priced and the customer is told to bring it. Given the form, then nothing is pre-answered | M |
+| **R4** | The critical uploads gate: a checklist; submit, slots and collection unavailable until complete; cars a certified copy; WhatsApp offers no visit until received; the list per category in playbook §5 | 01 §12 *U*, 05 | `web/applications.ts`, `intake/agent.ts`, `requirements.ts`, playbook §5 | Given an application missing the ID, when they try to submit or book, then they cannot, and the checklist says what is missing. Given a car, then a certified copy is asked. Given WhatsApp, then *"I'll bring it"* is answered with *"we need it before we can book you in"* | M |
+| **R5** | Visit slots: 30 min, 2 per slot, from the playbook; full slots not offered; reminders only inside the 24-hour window; the paid update-template fallback switched off; the D4 template behind one playbook switch (*paid reminders: off*) | 01 §12 *S* | `visits/`, `intake/agent.ts`, `web/applications.ts`, playbook header | Given two bookings at 10:00, then 10:00 is not offered to a third. Given a reminder due outside the window and paid reminders off, then nothing is sent and the visit record says so | M |
+| **R6** | Car no-show: *"Phone this customer"* to staff and Lukas, and on the dashboard, instead of the automatic follow-up | 01 §12 *S*, 02 §12 | `visits/reminders.ts`, `dashboard/` | Given a car visit an hour past, when it is missed, then staff get the prompt and the customer gets no automatic message | S |
+| R7 | The order of the steps (instruction 5) on the step bar, the menu and WhatsApp | 00 | `steps.ts`, `pages.ts` | Given any page, then the bar shows the agreed steps in order | S |
+| R8 | Walk-in card: a printable page with the link and a QR code drawn on the site | 02 §12 | `web/` (staff page) | Given the staff link, then a printable card with no outside resource | S |
+
+R1 first (it is the page R2 builds on). R3–R6 do not depend on R2. R7 and R8
+follow sign-off of the step order (owner decision 3 in the summary).
+
+**Every task:** tests and typecheck pass; every amount, time and list in
+`docs/playbook.md`; no figure reaches a customer without Lukas or a cleared
+category; nothing to `main` without the chief of staff's approval.
+
+### Measure (once live)
+
+Checks per day, and how many go to Lukas; minutes from check to his answer;
+share answered inside the wait; *Get my figure* taps; accepted → uploads
+complete → booked → arrived; messages sent per month against Meta's 1,000.

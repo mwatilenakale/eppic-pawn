@@ -1,6 +1,6 @@
 # 01 — Enquiry to visit
 
-**Status:** Draft, 10 December 2026
+**Status:** Draft, 10 December 2026; section 12 added 11 December 2026 (planned, for sign-off)
 **Owner of decisions:** Lukas
 **Channel:** WhatsApp. The website follows the same steps through its own pages.
 
@@ -402,3 +402,104 @@ All counted from stored conversations.
 4. ~~**The reminder**~~ — **answered 10 December 2026:** *"Whatever you
    suggest."* The plan is in step G: confirmation, the evening before, *"are
    you on your way?"* an hour before, and one follow-up after a missed visit.
+
+## 12. Agreed 11 December 2026 — planned, not built
+
+Lukas's decisions of 11 December (`docs/agency-briefs/2026-12-11-owner-decisions.md`).
+Checked against `main` @ ba4d5c4 the same day. **Nothing in this section is
+built yet**; it is the target the plan (R1–R8 in
+`research/2026-12-process-review/04_EXECUTION_PLAN.md`) builds to, once Lukas
+signs off. Every figure, time limit and list named here goes in
+`docs/playbook.md`, in a form its loader reads — never in code.
+
+### W — The website value check: one page, and a new figure goes to Lukas first
+
+**Today:** `/value` is anonymous. The form posts, and the result opens at
+`/value/<id>`. A cleared category that passes the gate shows a range; anything
+else shows asking prices and *"our team values each one personally"*, and no
+figure ever reaches Lukas from there.
+
+| State | Customer sees | Customer might do | We do | Next | Leaves when | On silence / timeout | Owner | Records |
+|---|---|---|---|---|---|---|---|---|
+| **W1 Form** | the item questions, condition, box and charger as **Yes / No** (nothing pre-answered), then **name and phone** | leave a field blank; say *No* to a laptop charger | a laptop without its charger is told *"we need the charger with a laptop — please bring it"* before anything else is asked (B below) | W2 | they submit | nothing stored until they submit | — | — |
+| **W2 Result, same page** | the form, still filled in and editable, with the result **under it** at a link they can keep | change an answer and check again | cleared category and gate passed → the estimate, *"the final amount depends on the inspection"*. Otherwise → *"Our team is checking this figure"* and the approval message to Lukas — the WhatsApp intake's own, with *"from the website"* and no photos (none exist yet) | W3, or acceptance (step F) | — | — | — | the check, the phone number |
+| **W3 Waiting** | *"Our team is checking — this usually takes a few minutes"*; the page updates itself (no script needed) | leave the page | wait up to **the playbook's wait (5 minutes)**. **Outside opening hours** (header hours and holidays) there is no wait: straight to W4, saying *"when we open"* | W2 with the figure, or W4 | Lukas answers | the wait ends → W4 | **Lukas: APPROVE / APPROVE amount / DECLINE** | his answer as data: who, when, the amount |
+| **W4 After the wait** | *"Our team will send your figure on WhatsApp."* and a **Get my figure on WhatsApp** button: a `wa.me` link to the shop with the check's reference typed in | tap it; or come back to the page later | their message opens WhatsApp's 24-hour window; the figure is sent in it **once Lukas has answered**. The page shows the figure too, whenever they come back | acceptance (step F), in either channel | they read it | no paid message, ever: if they never tap, the figure waits on the page; the check ends at the playbook silence limit | Lukas, as W3 | as W3 |
+
+**Branches:** Lukas declines → the page and WhatsApp say *"our team can't make
+an offer on this one"*, as in WhatsApp step E. He adjusts → his figure. The
+customer taps before he answers → *"our team is still checking; I'll send it
+here"*. The same phone checks the same item again → the pending approval is
+reused, not sent to him twice.
+
+**Abuse and volume.** Today's limits per visitor: 20 checks an hour, 3 new
+price searches a day (`PUBLIC_LIMITS`). With this change, **every uncleared
+check becomes a WhatsApp to Lukas**. Proposed: one pending approval per phone
+number at a time, and a daily ceiling on website approvals in the playbook,
+above which the page offers WhatsApp straight away. How many to expect: **not
+measured yet** — the count is on the staff Prices page (task T1), which the
+agency cannot open; see the owner summary.
+
+**Cost — corrected, 11 December 2026.** The brief assumed messages inside the
+24-hour window are free. Meta changed that on **1 October 2026**: every
+service message is now charged per message after **1,000 free per business
+phone number per month**, and without a payment method Meta stops delivering
+after the 1,000th (Meta, [pricing](https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing),
+[non-template messages](https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing/non-template-messages.md)).
+This counts **every** message the agent sends, not only figures. Templates
+(loan reminders, the update template) are charged from the first.
+
+### U — Nothing goes forward until the critical uploads are in
+
+**Today:** the website says *"Submit … even if something is outstanding"*, and
+WhatsApp books a visit with a list of what is still needed (*"You can bring
+those with you"*).
+
+**Target, both channels:** after acceptance, the customer is shown a checklist
+of the critical uploads for their category. **The submit button, the visit
+slots and the collection option stay unavailable until every item is in.**
+
+| Upload | Every category | Cars |
+|---|---|---|
+| ID | clear photos of it | a **certified copy**, scanned; the paper original is brought to the visit or collection |
+| Ownership | the proof of ownership, or the declaration the playbook allows for that value (§5: a signed declaration below N$5,000; the police declaration only where there is no proof) | same |
+| Item photos | those the category's checklist asks for (§6) | same |
+
+The list per category goes in playbook §5. Photos are still deleted after 5
+days if no contract is signed. **Silence:** the playbook silence limit, as
+today. **"I'll bring it with me"** → *"We need it before we can book you in —
+a photo is enough."* **Owner decision:** may Lukas still waive one (§5
+*Waiving*) so a customer can book? Recommended: yes, his alone, on the record.
+
+### B — Box and charger
+
+- **Laptops must come with their charger** — a requirement in playbook §5, not
+  a deduction. *No* → told it must be brought, before anything else.
+- **Phones:** charger and box are explicit **Yes / No** answers, on both
+  channels.
+- **A missing charger costs a replacement**, per category, from the playbook —
+  replacing the hard-coded 3% (`CONDITION.missingAccessoryPct`). The figure
+  says *"no charger: less N$X for a replacement"*. Amounts proposed with
+  sources at build step R3, for Lukas to confirm.
+- **The box** keeps today's 3%, moved into the playbook (owner decision).
+
+### S — Visit slots, and reminders without paid messages
+
+- **30-minute slots, 2 customers each** (D2), in the playbook header. A full
+  slot is not offered. WhatsApp offers a day, then free slots; the website the
+  same on the application page, after the uploads.
+- **Reminders stay inside the 24-hour window** unless Lukas adds a payment
+  method (D4). Today a reminder outside the window falls back to the paid
+  update template; that fallback is switched off. The D4 template
+  (*"Hi {{1}}, a reminder of your visit to Eppic Pawn Shop on {{2}} at {{3}}.
+  Reply YES, or a better time."*) is submitted to Meta and used only once a
+  payment method is on the account — one playbook switch.
+- **Car no-shows (D7):** instead of the automatic *"We missed you"*, staff and
+  Lukas get *"Phone this customer"* with the name, number, car and slot, and
+  the dashboard shows it. The other reminders are unchanged (assumption).
+
+### Walk-ins
+
+Told to complete steps 1–5 on the website first, on their own phone. Staff do
+not fill it in. A printed card at the counter with the link and a QR code
+(drawn by the site itself, no outside service).
