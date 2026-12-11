@@ -37,6 +37,16 @@ export const BUSINESS = {
   place: 'Windhoek, Namibia',
 } as const;
 
+/**
+ * The shop's physical address, as the playbook header gives it: "the address
+ * goes on every loan agreement, the website…" (Lukas, 10 December 2026).
+ * `BUSINESS.place` stays the short "Windhoek, Namibia" for page footers;
+ * a document a customer signs, or a contact block, carries the street.
+ */
+export function businessAddress(rules: Rules): string {
+  return `${rules.playbook.shop.address}, Namibia`;
+}
+
 export interface ContractInput {
   number: string;
   customer: Customer;
@@ -119,7 +129,7 @@ function buildSections(input: ContractInput, rules: Rules, terms: LoanTerms, dat
     {
       heading: 'Parties',
       rows: [
-        ['Pawnbroker', `${BUSINESS.name} t/a ${BUSINESS.tradingAs}, ${BUSINESS.place} (WhatsApp ${rules.playbook.whatsapp})`],
+        ['Pawnbroker', `${BUSINESS.name} t/a ${BUSINESS.tradingAs}, ${businessAddress(rules)} (WhatsApp ${rules.playbook.whatsapp})`],
         ['Customer', input.customer.name ?? '(name to be confirmed at handover)'],
         ['Customer ID number', input.customer.id_number ?? '(to be confirmed at handover)'],
         ['Customer phone', input.customer.phone],

@@ -114,6 +114,14 @@ describe('the contract document', () => {
     assert.doesNotMatch(document.html, /<script>/);
     assert.match(document.html, /&lt;script&gt;/);
   });
+
+  // The playbook header: "the address goes on every loan agreement".
+  test('names the pawnbroker at the street address in the playbook header', () => {
+    const customer = store.upsertCustomer('+264819999998', 'Address Tester');
+    const item = store.createItem({ customerId: customer.id, categorySlug: 'phones', description: 'iPhone 13' });
+    const document = buildContract({ number: 'EPP-2026-0002', customer, item, principalCents: 200_000, startDate: '2026-01-15' }, rules);
+    assert.match(document.html, /Eppic Pawn Shop, 11 Delius Street, Windhoek West, Windhoek, Namibia \(WhatsApp/);
+  });
 });
 
 describe('issuing', () => {

@@ -42,7 +42,7 @@
  */
 
 import { escapeHtml } from '../html.ts';
-import { BUSINESS } from '../contract/document.ts';
+import { BUSINESS, businessAddress } from '../contract/document.ts';
 import type { Rules } from '../playbook/index.ts';
 import { THEME } from './theme.ts';
 
@@ -270,7 +270,7 @@ export function privacyPage(rules: Rules): string {
 
     <div class="card">
       <p><strong>${escapeHtml(BUSINESS.name)}</strong> t/a ${escapeHtml(BUSINESS.tradingAs)}<br>
-      ${escapeHtml(BUSINESS.place)}<br>
+      ${escapeHtml(businessAddress(rules))}<br>
       Email: <a href="mailto:${CONTACT_EMAIL}">${CONTACT_EMAIL}</a><br>
       WhatsApp: ${escapeHtml(whatsapp)}</p>
     </div>`,
@@ -373,7 +373,7 @@ export function termsPage(rules: Rules): string {
 
     <div class="card">
       <p><strong>${escapeHtml(BUSINESS.name)}</strong> t/a ${escapeHtml(BUSINESS.tradingAs)}<br>
-      ${escapeHtml(BUSINESS.place)}<br>
+      ${escapeHtml(businessAddress(rules))}<br>
       Email: <a href="mailto:${CONTACT_EMAIL}">${CONTACT_EMAIL}</a><br>
       WhatsApp: ${escapeHtml(whatsapp)}</p>
     </div>`,
@@ -482,7 +482,7 @@ export function dataDeletionPage(rules: Rules): string {
 
     <div class="card">
       <p><strong>${escapeHtml(BUSINESS.name)}</strong> t/a ${escapeHtml(BUSINESS.tradingAs)}<br>
-      ${escapeHtml(BUSINESS.place)}<br>
+      ${escapeHtml(businessAddress(rules))}<br>
       Email: <a href="mailto:${CONTACT_EMAIL}">${CONTACT_EMAIL}</a><br>
       WhatsApp: ${escapeHtml(whatsapp)}</p>
     </div>`,

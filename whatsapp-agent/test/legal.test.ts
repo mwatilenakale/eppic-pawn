@@ -63,6 +63,12 @@ describe('Meta can reach them', () => {
     }
   });
 
+  test('each contact block gives the street address from the playbook header', async () => {
+    for (const path of PAGES) {
+      assert.match((await get(path)).html, /11 Delius Street, Windhoek West, Windhoek, Namibia<br>/, path);
+    }
+  });
+
   test('they are not behind a token, a cookie or a session', async () => {
     // The staff dashboard needs a token and 404s without one. These must not.
     for (const path of PAGES) {
