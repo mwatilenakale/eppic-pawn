@@ -89,13 +89,17 @@ WhatsApp ${escapeHtml(whatsapp)}<br>
  *
  * Lukas asked for the shop to be prominent rather than buried, and a visitor
  * who came to browse stock should not have to work out that the valuation
- * form is somewhere else. Three links, no menu to open, no script.
+ * form is somewhere else. Four links, no menu to open, no script: process
+ * review blueprint Q6. A customer with an application gets back to it from
+ * the top, not the footer; somebody deciding whether to come sees where and
+ * when. Collection is on "Visit us", alongside the office.
  */
 function siteNav(): string {
   return `<nav class="site-nav" aria-label="Main">
     <a href="/">Value an item</a>
+    <a href="/application/login">My item</a>
+    <a href="/visit">Visit us</a>
     <a href="/shop">Shop</a>
-    <a href="/collection">Collection</a>
   </nav>`;
 }
 

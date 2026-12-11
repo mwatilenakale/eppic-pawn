@@ -609,6 +609,15 @@ describe('the shop', () => {
     }
   });
 
+  // Process review, blueprint Q6: four items, and every one resolves.
+  test('the menu is Value an item, My item, Visit us, Shop, and every link works', async () => {
+    const { html } = await get('/');
+    const nav = html.match(/<nav class="site-nav"[\s\S]*?<\/nav>/)![0];
+    const links = [...nav.matchAll(/href="([^"]+)">([^<]+)</g)].map((match) => [match[1], match[2]]);
+    assert.deepEqual(links.map(([, label]) => label), ['Value an item', 'My item', 'Visit us', 'Shop']);
+    for (const [href] of links) assert.equal((await get(href!)).status, 200, `${href} does not resolve`);
+  });
+
   test("never lists an item that is still somebody else's", async () => {
     // The guard is in the query, not the page: `sellableItems()` reads only
     // authorisations that are approved *and* photographed. An item under a
