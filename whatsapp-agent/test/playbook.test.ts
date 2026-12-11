@@ -271,6 +271,9 @@ describe('the collection service', () => {
     assert.equal(typeof service.feeCents, 'number');
     assert.ok(service.feeCents > 0, 'a free call-out is not what the document says');
     assert.ok(Number.isInteger(service.feeCents), 'money is kept in whole cents');
+    // Lukas, 11 December 2026: "the fee must be fixed at N$70.00". A change
+    // to the playbook figure should fail here and be a deliberate decision.
+    assert.equal(service.feeCents, 7_000);
     assert.match(service.largestItem, /65/, 'the ceiling is a 65-inch television');
     assert.equal(service.vehiclesExcluded, true);
   });

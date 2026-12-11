@@ -867,6 +867,10 @@ and bring the item back. Outside Windhoek the customer is asked to contact us
 to discuss availability — the shop is not "Windhoek only", the collection
 service is (Lukas, 11 December 2026).
 
+**The fee is fixed at N$70.00** — the same anywhere in Windhoek, never
+quoted per location or per item (Lukas, 11 December 2026). The figure in the
+table above is the one charged.
+
 **The fee is quoted and confirmed before the visit is booked.** A collection
 that arrives unexpected and then asks for money is a collection that gets
 refused at the door.
