@@ -58,8 +58,12 @@ Add a proclaimed day as a new row; add next year's before December.
 | 2027-12-25 | Christmas Day |
 | 2027-12-27 | Family Day (26 December is a Sunday) |
 
-Listed from the Act and the 2024 proclamation of 28 May, 11 December 2026 —
-**[decide]** Lukas to check them against the Government Gazette.
+Listed from the Act and the 2024 proclamation of 28 May, 11 December 2026.
+Checked online the same day (Lukas: "check the holidays online and apply
+those"): every date above matches the published calendars, Easter 2027 falls
+on 28 March, and Genocide Remembrance Day (28 May) has been a yearly public
+holiday since 2025. No extra day has been proclaimed for 2027 yet; add one
+here if the President proclaims it.
 
 **Customers are told "our team", never a name.** Every message a customer
 reads says the decision is our team's — not Lukas's. He is named freely in

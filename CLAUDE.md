@@ -36,10 +36,18 @@ loan terms; it's unresolved and matters.
   decision routes to Lukas via WhatsApp and waits for his reply. This is
   permanent, not a v1 stand-in — do not build a path that skips it, even
   behind a flag.
-  - The website *does* show the customer an estimate (Lukas's decision,
-    August 2026). That is not a loosening of the rule: the figure is
-    labelled an estimate, carries the verification banner, and binds
-    nobody. What must never happen is a figure presented as final, or an
+  - The website shows the customer an estimate straight away **only for
+    items in a category Lukas has cleared** (it passed its accuracy test
+    and he signed it off), labelled an estimate, with the verification
+    banner, binding nobody.
+  - **Any other figure — a new one — goes to Lukas first** (Lukas, 11
+    December 2026). The customer's page waits while he approves or
+    adjusts it on WhatsApp, and the figure appears on that same page once
+    he has. If he hasn't answered within the wait set in
+    `docs/playbook.md`, the page says our team will send it on WhatsApp,
+    and the customer gets it there once he has approved it — so the
+    customer gives their phone number before the check.
+  - What must never happen is a figure presented as final, or an
     application progressing, without his reply.
 - **Sized for the actual team**: Lukas, plus one hire who inspects items
   but has no approval authority. Do not build multi-tier approval roles,
