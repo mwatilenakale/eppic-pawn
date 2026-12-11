@@ -878,7 +878,7 @@ export class IntakeAgent {
    * Returns true when the question currently being asked was settled here.
    */
   #applyUnderstanding(customer: Customer, conversationId: string, state: IntakeState, understood: Understanding, current: Question): boolean {
-    const live = liveQuestions(this.#plan(state), this.#photoKinds(state));
+    const live = liveQuestions(this.#plan(state), this.#photoKinds(state), state.answers);
     const outstanding = new Map(live.filter((question) => !(question.id in state.answers)).map((question) => [question.id, question]));
 
     // The same item, more fully described.
@@ -1343,7 +1343,7 @@ export class IntakeAgent {
       // customer does not have yet: a person who genuinely cannot tell must
       // not be asked a third time, and the gap goes to Lukas instead.
       if (confirmation === 'unsure') {
-        const advice = this.#adviceFor(question.ask);
+        const advice = this.#adviceFor([question.ask, ...(question.about ?? [])].join('\n'));
         const asked = (state.unsureAsks ??= {});
         if (advice && !asked[question.id]) {
           asked[question.id] = 1;
@@ -1409,7 +1409,7 @@ export class IntakeAgent {
     // Item facts visible in the picture — battery health, mileage, model.
     if (understood.itemDescription) this.#applyUnderstanding(customer, conversationId, state, { ...understood, answers: [] }, current);
 
-    const live = liveQuestions(this.#plan(state), this.#photoKinds(state));
+    const live = liveQuestions(this.#plan(state), this.#photoKinds(state), state.answers);
     const wanted = live.find((question) => question.kind === 'photo' && !(question.id in state.answers)
       && !DOCUMENT_PHOTO_KINDS.has(question.photoKind ?? '') && (question.photoKind ?? 'item') === reading.kind);
 
@@ -1506,7 +1506,7 @@ export class IntakeAgent {
    * "Find My is off" said in passing); only what is *asked* follows the phase.
    */
   #asking(state: IntakeState): Question[] {
-    const live = liveQuestions(this.#plan(state), this.#photoKinds(state));
+    const live = liveQuestions(this.#plan(state), this.#photoKinds(state), state.answers);
     return phaseNow(state) === 'after' ? live : live.filter((question) => inPhase(question, 'price'));
   }
 
@@ -1552,8 +1552,12 @@ export class IntakeAgent {
    * of them before this existed.
    */
   #adviceFor(ask: string): string | null {
+    // A plain question covering several checks gets every hint that applies:
+    // "have all accounts been removed…?" stands for iCloud, Find My and
+    // Activation Lock, and each has its own how-to-check in section 6.
     const asked = ask.toLowerCase();
-    return this.#rules.playbook.howToCheck.find((hint) => asked.includes(hint.phrase))?.advice ?? null;
+    const advice = [...new Set(this.#rules.playbook.howToCheck.filter((hint) => asked.includes(hint.phrase)).map((hint) => hint.advice))];
+    return advice.length ? advice.join('\n\n') : null;
   }
 
   #storePhoto(
@@ -1587,7 +1591,7 @@ export class IntakeAgent {
     const plan = this.#plan(state);
     const answers = Object.values(state.answers);
     const flagged = answers.filter((answer) => (answer.confirmed === false || answer.confirmed === null) && (answer.kind === 'confirm' || answer.kind === 'photo'));
-    const missing = liveQuestions(plan, this.#photoKinds(state)).filter((question) => !question.optional && !(question.id in state.answers));
+    const missing = liveQuestions(plan, this.#photoKinds(state), state.answers).filter((question) => !question.optional && !(question.id in state.answers));
     this.#store.updateItem(item.id, { declaredDetails: state.answers });
     this.#store.saveInspection({
       itemId: item.id, stage: 'remote', results: answers,
@@ -1633,7 +1637,7 @@ export class IntakeAgent {
     // at all, and hiding that from Lukas is the part that costs money.
     const unusable = new Set(state.unusableAnswers ?? []);
     const photoKinds = this.#store.photos(created.id).map((photo) => photo.kind);
-    const open = liveQuestions(plan, photoKinds).filter(
+    const open = liveQuestions(plan, photoKinds, state.answers).filter(
       (question) => !question.optional && (!(question.id in state.answers) || unusable.has(question.id)),
     );
     // Missing now means missing from the price phase. The after-phase
@@ -1690,7 +1694,7 @@ export class IntakeAgent {
     if (!conversation?.state) return false;
     const state = JSON.parse(conversation.state) as IntakeState;
     if (!state.categorySlug || state.categorySlug === OTHER_CATEGORY) return false;
-    const left = liveQuestions(this.#plan(state), this.#photoKinds(state)).filter((question) => !inPhase(question, 'price') && !(question.id in state.answers));
+    const left = liveQuestions(this.#plan(state), this.#photoKinds(state), state.answers).filter((question) => !inPhase(question, 'price') && !(question.id in state.answers));
     if (left.length === 0) return false;
     state.step = 'offered';
     this.#store.saveConversationState(conversationId, state);

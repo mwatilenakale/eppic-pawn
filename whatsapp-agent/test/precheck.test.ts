@@ -29,13 +29,14 @@ describe('the website asks what WhatsApp asks', () => {
   test('no phone form drops the declaration or the lock checks', () => {
     // The old eight-question cap cut these off the end of the phone forms.
     for (const variant of [null, ...rules.variantsFor('phones').map((group) => group.variant)]) {
-      const ids = precheckQuestions(rules, 'phones', variant).map((question) => question.id);
+      // Asked once in plain words, covering the checks behind it.
+      const ids = precheckQuestions(rules, 'phones', variant).flatMap((question) => question.covers ?? [question.id]);
       assert.ok(
         ids.some((id) => id.startsWith('declaration-')),
         `phones/${variant} never asks whether it was bought outright`,
       );
     }
-    const android = precheckQuestions(rules, 'phones', 'android').map((question) => question.id);
+    const android = precheckQuestions(rules, 'phones', 'android').flatMap((question) => question.covers ?? [question.id]);
     assert.ok(android.includes('fraud-android-4'));
   });
 
@@ -129,7 +130,8 @@ describe('a pre-check with a problem', () => {
     // whether Activation Lock was off was told "there is something to sort out
     // first" and shown no estimate at all.
     const questions = precheckQuestions(rules, 'phones', 'iphone');
-    const mustHave = questions.find((question) => /signed out/i.test(question.ask))!;
+    // The plain question about locks, which covers "iCloud/account signed out".
+    const mustHave = questions.find((question) => (question.about ?? []).some((text) => /signed out/i.test(text)))!;
     const base = { category: 'phone', variant: 'iphone' };
 
     const unsure = evaluatePrecheck(rules, {
@@ -137,10 +139,10 @@ describe('a pre-check with a problem', () => {
       answers: { ...answerAll('phones', 'iphone', 'yes'), [mustHave.id]: 'not sure' },
     });
     assert.equal(unsure.status, 'ready', 'not knowing is not an obstacle');
-    assert.ok(unsure.weWillCheck.some((entry) => /signed out/i.test(entry.question)));
+    assert.ok(unsure.weWillCheck.some((entry) => /accounts and passwords/i.test(entry.question)));
     // And it says where to look, from the playbook's own hint list.
     assert.match(
-      unsure.weWillCheck.find((entry) => /signed out/i.test(entry.question))!.howToCheck ?? '',
+      unsure.weWillCheck.find((entry) => /accounts and passwords/i.test(entry.question))!.howToCheck ?? '',
       /settings/i,
     );
 

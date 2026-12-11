@@ -160,15 +160,15 @@ describe('the conversation is understood, not pattern-matched', () => {
     openai.turns.push({
       intent: 'answer', category: 'cars',
       answers: [
-        { question_id: 'cars-1.1', answer: 'yes', customer_words: "it's fully paid off" },
-        { question_id: 'cars-1.2', answer: 'yes', customer_words: 'registered in my name' },
+        { question_id: 'topic-encumbrance', answer: 'yes', customer_words: "it's fully paid off" },
+        { question_id: 'topic-ownership', answer: 'yes', customer_words: 'registered in my name' },
       ],
       reply: 'Great, paid off and in your name. Now that photo of the dashboard, please.', reply_asks: 'photo-odometer',
     });
     await say("it's fully paid off and registered in my name");
 
-    assert.equal(state().answers['cars-1.1']?.confirmed, true);
-    assert.equal(state().answers['cars-1.2']?.confirmed, true);
+    assert.equal(state().answers['topic-encumbrance']?.confirmed, true);
+    assert.equal(state().answers['topic-ownership']?.confirmed, true);
   });
 
   test('a sentence that is not a name is not taken for one', async () => {
@@ -341,7 +341,7 @@ describe('the rules hold whatever the AI writes', () => {
 
   test('a later item question may be asked first, and the answer lands on it', async () => {
     await hiluxOpening();
-    openai.turns.push({ intent: 'question', reply: 'Is the bakkie fully paid off, with nothing owed to a bank?', reply_asks: 'cars-1.1' });
+    openai.turns.push({ intent: 'question', reply: 'Is the bakkie fully paid off, with nothing owed to a bank?', reply_asks: 'topic-encumbrance' });
     await say('what do you need to know about it?');
     assert.equal(lastToCustomer(), 'Is the bakkie fully paid off, with nothing owed to a bank?');
 
@@ -349,7 +349,7 @@ describe('the rules hold whatever the AI writes', () => {
     // against the question that was asked, not the first one on its list.
     openai.turns.push(new Error('down'));
     await say('yes');
-    assert.equal(state().answers['cars-1.1']?.confirmed, true);
+    assert.equal(state().answers['topic-encumbrance']?.confirmed, true);
     assert.ok(!state().answers['photo-odometer'], 'the photo is not marked as sent');
   });
 

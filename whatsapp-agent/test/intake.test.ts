@@ -104,14 +104,73 @@ function introduce(name = 'Aina Shipanga') {
   return agent.handle(CUSTOMER, { text: name });
 }
 
+/**
+ * What a plan covers: each plain question's own words plus the internal
+ * checks it stands for. The customer reads only the first; the second is
+ * how a check is shown not to have been dropped.
+ */
+const covered = (plan: ReturnType<typeof buildQuestionPlan>) =>
+  plan.questions.map((question) => [question.ask, ...(question.about ?? [])].join(' | ')).join('\n');
+const customerReads = (plan: ReturnType<typeof buildQuestionPlan>) => plan.questions.map((question) => question.ask).join('\n');
+
 describe('question plan', () => {
   test('asks the customer only what can be answered remotely', () => {
     const plan = buildQuestionPlan(rules, 'phones', 'iphone');
-    const asked = plan.questions.map((question) => question.ask).join(' | ');
+    const asked = covered(plan);
 
-    assert.match(asked, /iCloud/i, 'the playbook screening question is asked');
-    assert.match(asked, /Activation Lock/i, 'the architecture fraud check is asked');
+    assert.match(asked, /iCloud/i, 'the playbook screening question is covered');
+    assert.match(asked, /Activation Lock/i, 'the architecture fraud check is covered');
     assert.doesNotMatch(asked, /watch for/i, 'a "watch for" pattern is a staff check, not a question');
+  });
+
+  // Lukas, 11 December 2026: WhatsApp uses the website's plain-question layer.
+  test('the customer reads plain questions: no checklist wording, no duplicates, nothing staff check', () => {
+    for (const [category, variant] of [['phones', 'iphone'], ['phones', 'android'], ['cars', null], ['laptops', null], ['tvs', null], ['consoles', null]] as const) {
+      const plan = buildQuestionPlan(rules, category, variant);
+      const reads = customerReads(plan);
+      assert.doesNotMatch(reads, /Can you confirm|test call|Face ID check|MDM|Knox|enrolment|settlement letter|\(flags|borrower|certified copy of id/i, `${category}: checklist wording`);
+      const asks = plan.questions.map((question) => question.ask);
+      assert.equal(new Set(asks).size, asks.length, `${category}: a question asked twice`);
+      assert.equal(plan.questions.filter((question) => /accounts and passwords/.test(question.ask)).length <= 1, true);
+    }
+    // What is not asked is still checked, by staff with the item in hand.
+    const worksheet = buildQuestionPlan(rules, 'phones', 'iphone').inPersonChecks.map((check) => check.text).join('\n');
+    assert.match(worksheet, /test call for speakers/);
+    assert.match(worksheet, /Face ID check/);
+  });
+
+  test('the website asks exactly the questions WhatsApp asks', () => {
+    // One layer, used by both: the web form's confirmations are the plan's.
+    for (const category of ['phones', 'cars', 'laptops']) {
+      const plan = buildQuestionPlan(rules, category, category === 'phones' ? 'iphone' : null);
+      const confirms = plan.questions.filter((question) => question.kind === 'confirm');
+      assert.ok(confirms.every((question) => question.covers && question.covers.length > 0), `${category}: every confirmation says which checks it covers`);
+    }
+  });
+
+  // Lukas, 11 December 2026: which questions come before the price is the
+  // playbook's, marked per line.
+  test('before the price is what the playbook marks, line by line', () => {
+    const iphone = buildQuestionPlan(rules, 'phones', 'iphone');
+    const before = iphone.questions.filter((question) => question.phase === 'price').map((question) => question.id);
+    assert.deepEqual(before.sort(), ['item-description', 'photo-battery', 'photo-model-screen', 'topic-accounts', 'topic-encumbrance'].sort());
+    const imei = iphone.questions.find((question) => question.id === 'photo-imei')!;
+    assert.equal(imei.phase, 'after', 'the IMEI line carries no marker');
+    assert.doesNotMatch(customerReads(iphone), /before the price/i, 'the marker never reaches a customer');
+    assert.doesNotMatch(iphone.inPersonChecks.map((check) => check.text).join('\n'), /before the price/i, 'nor the worksheet');
+  });
+
+  test('moving the marker in the playbook moves the question, with no code change', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'eppic-marker-'));
+    const paths = defaultRulesPaths();
+    const edited = readFileSync(paths.playbook, 'utf8')
+      .replace("the phone's own diagnostics [before the price]", "the phone's own diagnostics")
+      .replace('photograph what comes up', 'photograph what comes up [before the price]');
+    writeFileSync(join(dir, 'playbook.md'), edited);
+    const moved = loadRules({ ...paths, playbook: join(dir, 'playbook.md') });
+    const plan = buildQuestionPlan(moved, 'phones', 'iphone');
+    assert.equal(plan.questions.find((question) => question.id === 'photo-battery')!.phase, 'after');
+    assert.equal(plan.questions.find((question) => question.id === 'photo-imei')!.phase, 'price');
   });
 
   test('defers in-person-only checks to the verification list', () => {
@@ -222,7 +281,7 @@ describe('intake conversation', () => {
     const beforeFigure = transcript.slice(0, transcript.findIndex((line) => /sent your application/i.test(line.text)) + 1)
       .filter((line) => line.from === 'agent').map((line) => line.text).join('\n');
     assert.match(beforeFigure, /battery health/i);
-    assert.match(beforeFigure, /under finance/i);
+    assert.match(beforeFigure, /fully paid off/i);
     assert.doesNotMatch(beforeFigure, /photo of the item itself|Activation Lock|Find My|your ID|proof of ownership|police declaration|IMEI/i);
     assert.ok(submission.afterwards!.length > 0);
   });
@@ -309,13 +368,13 @@ describe('intake conversation', () => {
         : /how much are you hoping/i.test(last)
           ? agent.handle(CUSTOMER, { text: 'not sure' })
           : /Reply \*yes\*/.test(last)
-            ? agent.handle(CUSTOMER, { text: /iCloud/i.test(last) ? 'no' : 'yes' })
+            ? agent.handle(CUSTOMER, { text: /accounts and passwords/i.test(last) ? 'no' : 'yes' })
             : agent.handle(CUSTOMER, { text: transcriptAnswers.shift() ?? 'yes' });
       submission = outcome.submission;
     }
 
     const flagged = submission!.flagged.map((answer) => answer.question).join(' | ');
-    assert.match(flagged, /iCloud/i, 'the unanswered-safely check is flagged');
+    assert.match(flagged, /accounts and passwords/i, 'the unanswered-safely check is flagged');
     assert.equal(submission!.requestedAmountCents, null);
     assert.equal(submission!.item.status, 'awaiting-approval');
   });
@@ -471,7 +530,7 @@ describe('who this is', () => {
     agent.handle(CUSTOMER, { text: 'phone' });
     const { replies } = agent.handle(CUSTOMER, { text: 'laptop' });
 
-    assert.match(replies.join('\n'), /Laptops/);
+    assert.match(replies.join('\n'), /processor, memory and storage/, "the laptop's description, not the phone's");
   });
 
   test('a name and an item in one message gives up both', () => {
@@ -526,14 +585,15 @@ describe('"how much can I get?"', () => {
 describe('the finance check (the Spectra case)', () => {
   test('every customer is asked whether the item is on an account', () => {
     for (const category of rules.categories) {
-      const asks = buildQuestionPlan(rules, category.slug).questions.map((question) => question.ask).join('\n');
-      assert.match(asks, /bought outright, not on an account/i, `${category.slug} never asks about finance`);
+      const plan = buildQuestionPlan(rules, category.slug);
+      assert.match(covered(plan), /bought outright, not on an account/i, `${category.slug} never covers finance`);
+      assert.match(customerReads(plan), /fully paid off, with no outstanding finance/i, `${category.slug} never asks about finance`);
     }
   });
 
   test('it is asked before any document is collected', () => {
     const questions = buildQuestionPlan(rules, 'phones', 'android').questions;
-    const finance = questions.findIndex((question) => /bought outright/i.test(question.ask));
+    const finance = questions.findIndex((question) => /fully paid off/i.test(question.ask));
     const firstDocument = questions.findIndex((question) => question.source === 'documents' && question.kind === 'photo');
 
     assert.ok(finance >= 0 && firstDocument >= 0);
@@ -546,8 +606,7 @@ describe('the finance check (the Spectra case)', () => {
   test('a requirement that is not a document is still asked, not dropped', () => {
     // The loader used to silently skip any section 5 line that matched no
     // photo pattern, which is how this check went missing in the first place.
-    const asks = buildQuestionPlan(rules, 'laptops').questions.map((question) => question.ask).join('\n');
-    assert.match(asks, /bought outright/i);
+    assert.match(covered(buildQuestionPlan(rules, 'laptops')), /bought outright/i);
   });
 
   test('a policy line is not turned into a question', () => {
@@ -556,7 +615,8 @@ describe('the finance check (the Spectra case)', () => {
   });
 
   test('Android is asked about financing locks specifically', () => {
-    const asks = buildQuestionPlan(rules, 'phones', 'android').questions.map((question) => question.ask).join('\n');
+    // Covered by the one plain question about locks, in the customer's words.
+    const asks = covered(buildQuestionPlan(rules, 'phones', 'android'));
 
     assert.match(asks, /knox guard/i);
     assert.match(asks, /device administrator/i);
@@ -841,7 +901,7 @@ describe('a check belongs to whoever can actually answer it', () => {
       ['phones', 'android', /factory reset protection/i],
       ['phones', 'android', /knox guard/i],
     ] as [string, string | null, RegExp][]) {
-      assert.match(asked(slug, variant), lock, `not asked: ${lock}`);
+      assert.match(covered(buildQuestionPlan(rules, slug, variant)), lock, `not asked: ${lock}`);
       assert.ok(sheet(slug, variant).some((line) => lock.test(line)), `not re-checked in person: ${lock}`);
     }
   });
@@ -988,7 +1048,7 @@ describe('several pictures in a row', () => {
     for (let i = 0; i < 8; i += 1) {
       const out = send(undefined, true);
       assert.ok(out.replies.length > 0, 'something comes back');
-      assert.match(out.replies.join('\n'), /confirm|send|photo of|hoping to borrow/i,
+      assert.match(out.replies.join('\n'), /Reply \*yes\*|send|photo of|hoping to borrow/i,
         `reply ${i} carries the pending question: ${out.replies.join(' | ')}`);
     }
   });
@@ -1000,7 +1060,7 @@ describe('several pictures in a row', () => {
     assert.ok(extras <= 12, `kept ${extras} extras; a customer holding down send must not fill the disk`);
     const out = send(undefined, true);
     assert.match(out.replies.join('\n'), /plenty of pictures/i);
-    assert.match(out.replies.join('\n'), /confirm|send|photo of|hoping to borrow/i, 'and still says what is needed');
+    assert.match(out.replies.join('\n'), /Reply \*yes\*|send|photo of|hoping to borrow/i, 'and still says what is needed');
   });
 });
 
@@ -1024,11 +1084,11 @@ describe('a customer who does not know', () => {
       ...(withPhoto ? { media: { content: photo() } } : {}) });
 
   /** Drives the conversation to a named confirm question and stops there. */
-  function upTo(pattern: RegExp): string {
+  function upTo(pattern: RegExp, item = 'iPhone', description = 'iPhone 13 Pro, 256GB, good condition'): string {
     send('hello');
     send('Aina');
-    send('iPhone');
-    let last = send('iPhone 13 Pro, 256GB, good condition');
+    send(item);
+    let last = send(description);
     for (let turn = 0; turn < 30; turn += 1) {
       const asked = last.replies.join(' ');
       if (pattern.test(asked)) return asked;
@@ -1039,41 +1099,46 @@ describe('a customer who does not know', () => {
     throw new Error(`never reached ${pattern}`);
   }
 
+  // One plain question about locks covers iCloud, Find My, the Apple ID and
+  // Activation Lock, so a customer who is not sure gets every approved hint
+  // for those checks at once (playbook section 6, "How to check").
   test('the first "not sure" gets the playbook hint and the question again', () => {
-    upTo(/Activation Lock/i);
+    upTo(/accounts and passwords/i);
     const reply = send('not sure').replies.join('\n');
 
     assert.match(reply, /here is how to check/i);
     assert.match(reply, /online activation/, 'the approved safe hint from playbook section 6');
     assert.match(reply, /informed consent/);
-    assert.match(reply, /Activation Lock/, 'and the question again, so they can answer it');
+    assert.match(reply, /Find My/, 'each covered check brings its own hint');
+    assert.match(reply, /accounts and passwords/, 'and the question again, so they can answer it');
     assert.match(reply, /check it for you when you bring the item in/i, 'and a way out');
   });
 
   test('the second "not sure" is carried, not asked a third time', () => {
-    upTo(/Activation Lock/i);
+    upTo(/accounts and passwords/i);
     send('not sure');
     const reply = send('not sure').replies.join('\n');
 
     assert.doesNotMatch(reply, /how to check/i, 'the same hint twice helps nobody');
-    assert.doesNotMatch(reply, /Activation Lock/, 'the conversation has moved on');
+    assert.doesNotMatch(reply, /accounts and passwords/, 'the conversation has moved on');
   });
 
   test('a question with no hint is carried straight away', () => {
     // No hint in the document means the question behaves exactly as it did
-    // before any of this existed. "no MDM/school-management profile" has no
-    // matching phrase in section 6's list — deliberately, since there is no
-    // short honest answer to where a customer looks for that.
-    const asked = upTo(/MDM/i);
-    assert.match(asked, /MDM/i);
+    // before any of this existed. A console's account and factory-reset
+    // checks have no matching phrase in section 6's list.
+    const asked = upTo(/accounts and passwords/i, 'console', 'PS5 disc edition, 825GB, two controllers');
+    const plan = buildQuestionPlan(rules, 'consoles');
+    const lock = plan.questions.find((question) => question.id === 'topic-accounts')!;
     assert.equal(
-      rules.playbook.howToCheck.filter((hint) => asked.toLowerCase().includes(hint.phrase)).length,
+      rules.playbook.howToCheck.filter((hint) => [lock.ask, ...(lock.about ?? [])].join(' ').toLowerCase().includes(hint.phrase)).length,
       0,
       'the fixture only works while this question really has no hint',
     );
+    assert.match(asked, /accounts and passwords/i);
     const reply = send('not sure').replies.join('\n');
     assert.doesNotMatch(reply, /how to check/i);
-    assert.doesNotMatch(reply, /MDM/i, 'the conversation moves on');
+    assert.doesNotMatch(reply, /accounts and passwords/i, 'the conversation moves on');
   });
 });
 
@@ -1143,8 +1208,10 @@ describe('a document added to the playbook is actually asked for', () => {
       'Proof of address — a utility bill',
       'The item has never been reported to an insurer as lost or stolen',
     );
-    const asked = buildQuestionPlan(edited, 'phones', 'iphone').questions.map((q) => q.ask).join('\n');
-    assert.match(asked, /Can you confirm: The item has never been reported to an insurer/);
+    const plan = buildQuestionPlan(edited, 'phones', 'iphone');
+    // Covered, and asked in the customer's words through the shared layer.
+    assert.match(covered(plan), /The item has never been reported to an insurer/);
+    assert.match(customerReads(plan), /free of any report as lost or stolen/);
   });
 
   test('a new document is chased on the dashboard until it arrives', () => {

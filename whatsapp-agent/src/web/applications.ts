@@ -4,7 +4,6 @@
  */
 import { randomBytes, randomUUID, createHash, timingSafeEqual } from 'node:crypto';
 import { sameOrigin } from './origin.ts';
-import { questionsForCustomers } from './ask-a-customer.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Store } from '../store/index.ts';
 import type { Rules } from '../playbook/index.ts';
@@ -138,16 +137,13 @@ function readable(ask: string): string {
 }
 
 function askedQuestions(plan: ReturnType<typeof buildQuestionPlan>, kinds: string[]): Asked[] {
-  const live = liveQuestions(plan, kinds).filter(q => q.kind !== 'photo');
-  const asked: Asked[] = live
-    .filter(q => q.kind !== 'confirm')
-    .map(q => ({ id: q.id, ask: readable(q.ask), kind: q.kind, optional: Boolean(q.optional), covers: [q.id] }));
-
-  const confirms = live.filter(q => q.kind === 'confirm');
-  for (const q of questionsForCustomers(confirms.map(c => ({ id: c.id, text: c.ask, mustHave: !c.optional })))) {
-    asked.push({ id: q.id, ask: q.ask, kind: 'confirm', optional: !q.mustHave, covers: q.covers });
-  }
-  return asked;
+  // The plan's confirmations are already the plain questions
+  // (`questionsForCustomers`, applied in `buildQuestionPlan`), so the website
+  // and WhatsApp ask exactly the same ones. `covers` still carries the
+  // internal check ids each answer is written back against.
+  return liveQuestions(plan, kinds)
+    .filter(q => q.kind !== 'photo')
+    .map(q => ({ id: q.id, ask: readable(q.ask), kind: q.kind, optional: Boolean(q.optional), covers: q.covers ?? [q.id] }));
 }
 
 function missing(store: Store, rules: Rules, app: Application, uploads: Upload[]): string[] {

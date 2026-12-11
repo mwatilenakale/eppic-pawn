@@ -196,7 +196,11 @@ describe('still missing documents', () => {
     assert.equal(today.missingDocuments.length, 1);
     const line = today.missingDocuments[0]!;
     assert.match(line.missingDocuments.join(' '), /copy of ID/);
-    assert.match(line.missingDocuments.join(' '), /police declaration/);
+    assert.match(line.missingDocuments.join(' '), /proof of ownership/);
+    // Playbook section 5, and Lukas on 11 December 2026: the declaration is
+    // only for somebody with no proof. Nobody has said so here, so nobody is
+    // chased for it.
+    assert.doesNotMatch(line.missingDocuments.join(' '), /police declaration/);
     assert.ok(line.unansweredQuestions > 0);
   });
 

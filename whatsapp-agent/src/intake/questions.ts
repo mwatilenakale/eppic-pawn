@@ -16,6 +16,9 @@
  */
 
 import type { ChecklistItem, Rules } from '../playbook/index.ts';
+import { exampleFor, questionsForCustomers } from '../web/ask-a-customer.ts';
+
+const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 
 export type QuestionKind = 'text' | 'confirm' | 'photo';
 
@@ -38,8 +41,17 @@ export interface Question {
    * police station is friction for nothing.
    */
   unlessPhoto?: string;
-  /** Asked before the figure, or once the customer has accepted it (`phaseOf`). */
+  /** Asked before the figure, or once the customer has accepted it — see `QuestionPhase`. */
   phase?: QuestionPhase;
+  /**
+   * The internal checks one plain question stands for (`questionsForCustomers`).
+   * "Have all accounts been removed…?" covers iCloud signed out, Find My off,
+   * Activation Lock and the MDM profile: one question to a customer, four
+   * lines on the worksheet. The website writes its answer against each id.
+   */
+  covers?: string[];
+  /** Those checks' own wording, for matching the playbook's how-to-check hints. */
+  about?: string[];
 }
 
 export interface QuestionPlan {
@@ -206,9 +218,9 @@ export function buildQuestionPlan(
     {
       id: 'item-description',
       kind: 'text',
-      ask: category
-        ? `Tell me exactly what you have — make, model, storage/size, and its condition. (${category.label})`
-        : 'Tell me exactly what you have — make, model, and its condition.',
+      // The website's own words for each category (`exampleFor`), so a car is
+      // not asked for its "storage/size" and both channels ask alike.
+      ask: `Tell me exactly what you have — ${lowerFirst(exampleFor(category?.slug).hint)}`,
       source: 'item',
       optional: false,
     },
@@ -240,22 +252,29 @@ export function buildQuestionPlan(
   // errand, and asking for the hard ones first means a customer who gives up
   // has at least given the shop the item details.
   for (const photo of category ? rules.detailPhotosFor(category.slug) : []) {
+    const { text, beforePrice } = priceMark(photo.ask);
     questions.push({
       id: `photo-${photo.kind}`,
       kind: 'photo',
       photoKind: photo.kind,
-      ask: `Please send ${photo.ask}`,
+      ask: `Please send ${text}`,
       source: 'playbook',
       optional: false,
+      phase: beforePrice ? 'price' : 'after',
     });
   }
 
   const inPersonChecks: ChecklistItem[] = [];
 
-  const asked: string[] = [];
+  // What a customer could be asked to confirm, gathered first and put into
+  // plain words together below — one question per thing, not one per line.
+  const confirms: { check: ChecklistItem; beforePrice: boolean }[] = [];
 
   const checklist = category ? rules.checklistFor(category.slug, variant) : [];
-  for (const { check, inPerson } of checklist.flatMap(classifyClauses)) {
+  for (const clause of checklist.flatMap(classifyClauses)) {
+    const { text, beforePrice } = priceMark(clause.check.text);
+    const check = { ...clause.check, text };
+    const inPerson = clause.inPerson;
     // Architecture section 2.3 is the shop's own verification list, not a
     // questionnaire. It says so in its own words — "model and storage
     // verified inside settings (**not just asked**)" — and playbook section 7
@@ -298,46 +317,64 @@ export function buildQuestionPlan(
         ask: photoCheck.ask,
         source: check.source,
         optional: true,
+        // Car papers are proof of ownership, a document: after, whatever the line says.
+        phase: beforePrice && photoCheck.photoKind !== 'ownership' ? 'price' : 'after',
       });
       continue;
     }
 
     // The two documents overlap ("Must be a Smart TV" / "Smart TV only") — ask
     // once rather than twice.
-    if (asked.some((previous) => saysTheSameThing(previous, check.text))) continue;
-    asked.push(check.text);
-
-    questions.push({
-      id: check.id,
-      kind: 'confirm',
-      ask: `Can you confirm: ${stripLeadIn(check.text)}\n\nReply *yes*, *no*, or *not sure*.`,
-      source: check.source,
-      optional: false,
-    });
+    if (confirms.some((previous) => saysTheSameThing(previous.check.text, check.text))) continue;
+    confirms.push({ check, beforePrice });
   }
 
-  // Asked before anything is collected: a "no, it is still on an account"
-  // should end the conversation before the customer has been made to
-  // photograph their ID.
+  // Playbook section 5's "must also be able to confirm" lines. A "no, it is
+  // still on an account" should end the conversation before the customer has
+  // been made to photograph their ID.
   for (const declaration of rules.playbook.declarations) {
-    const id = `declaration-${slug(declaration)}`;
-    if (questions.some((question) => question.id === id)) continue;
+    const { text, beforePrice } = priceMark(declaration);
+    const id = `declaration-${slug(text)}`;
+    if (confirms.some((previous) => previous.check.id === id)) continue;
+    confirms.push({ check: { id, text: stripLeadIn(text), source: 'playbook', provisional: false }, beforePrice });
+  }
 
+  // The same plain-question layer the website uses (`questionsForCustomers`),
+  // so the two channels ask the same things in the same words — Lukas,
+  // 11 December 2026. Checklist wording is the shop's: "Can you confirm:
+  // Activation Lock removed?", "Find My iPhone off?", "Apple ID signed out?"
+  // were three questions to a customer about one thing. Now each topic is
+  // asked once, in plain words, and the checks it covers ride along with it.
+  const byId = new Map(confirms.map((entry) => [entry.check.id, entry]));
+  const plainly = questionsForCustomers(confirms.map(({ check }) => ({ id: check.id, text: check.text, mustHave: true })));
+  for (const asked of plainly) {
+    const covered = asked.covers.map((id) => byId.get(id)!);
     questions.push({
-      id,
+      id: asked.id,
       kind: 'confirm',
-      ask: `Can you confirm: ${stripLeadIn(declaration)}\n\nReply *yes*, *no*, or *not sure*.`,
-      source: 'documents',
-      optional: false,
+      ask: `${asked.ask}\n\nReply *yes*, *no*, or *not sure*.`,
+      // Only wholly-architecture topics count as `fraud`; anything that is
+      // partly Lukas's own checklist is his.
+      source: covered.every((entry) => entry.check.source === 'fraud') ? 'fraud' : 'playbook',
+      optional: !asked.mustHave,
+      covers: asked.covers,
+      about: covered.map((entry) => entry.check.text),
+      // Before the price when the playbook marks any line it stands for.
+      phase: covered.some((entry) => entry.beforePrice) ? 'price' : 'after',
     });
+  }
+  // What cannot be put to a customer in plain words is not asked at all — a
+  // "test call for speakers" or a "Face ID check" is something staff do with
+  // the phone in hand. It goes on the worksheet instead, never dropped.
+  const coveredIds = new Set(plainly.flatMap((asked) => asked.covers));
+  for (const { check } of confirms) {
+    if (!coveredIds.has(check.id) && !check.id.startsWith('declaration-')) inPersonChecks.push(check);
   }
 
   for (const requirement of rules.playbook.requirements) {
     if (NOT_COLLECTED_REMOTELY.test(requirement)) continue;
 
-    const request = /copy of id/i.test(requirement)
-      ? { photoKind: 'id', ask: `Please send a photo of your ID document: ${requirement.toLowerCase()}.` }
-      : DOCUMENT_REQUESTS.find((entry) => entry.pattern.test(requirement)) ?? askFor(requirement);
+    const request = DOCUMENT_REQUESTS.find((entry) => entry.pattern.test(requirement)) ?? askFor(requirement);
     if (questions.some((question) => question.photoKind === request.photoKind)) continue;
 
     questions.push({
@@ -356,41 +393,45 @@ export function buildQuestionPlan(
   // declaration before being asked for a receipt has been sent to a police
   // station for nothing.
   questions.sort((a, b) => Number(Boolean(a.unlessPhoto)) - Number(Boolean(b.unlessPhoto)));
-  for (const question of questions) question.phase = phaseOf(question);
+  for (const question of questions) question.phase ??= standingPhase(question);
 
   return { categorySlug, variant, questions, inPersonChecks: oneLineEach(inPersonChecks) };
 }
 
 /**
  * Price first, then the rest — Lukas, 10 December 2026 (process spec
- * `docs/processes/01-enquiry-to-visit.md`, step C; playbook section 10: "the
- * rule that the agent asks as few questions as possible is about pricing,
- * not about vetting").
+ * `docs/processes/01-enquiry-to-visit.md`, step C).
  *
- * Before the figure: what moves the price — the description and the
- * screenshots that carry a printed figure (battery health, the settings or
- * system screen, the odometer, the model label) — and the ownership
- * questions that end an enquiry cheaply when the answer is no: paid off,
- * accounts signed out, registered in their name.
- *
- * After the customer accepts the figure: everything else, still on WhatsApp
- * and still before the visit (playbook section 7) — the item photo, IMEI
- * and VIN, the remaining lock checks, and the documents. Nothing is dropped;
- * it is asked of somebody who has already said yes.
+ * Which questions come before the figure is the playbook's to say, line by
+ * line: a check, a detail photo or a declaration marked `[before the price]`
+ * is asked before it; everything else once the customer has accepted the
+ * figure, still on WhatsApp and still before the visit. Nothing is dropped.
+ * A plain question that stands for several lines is asked before the price
+ * when any of them is marked. Lukas, 11 December 2026: *"Which questions come
+ * before the price belongs in the playbook, marked per line."*
  */
 export type QuestionPhase = 'price' | 'after';
 
-/** Screenshots whose printed answer moves the price. IMEI and VIN identify; they do not price. */
-const PRICING_PHOTO_KINDS = new Set(['battery', 'model-screen', 'odometer', 'specs-screen', 'storage-screen', 'back-label', 'underside-label']);
+/** The playbook's per-line marker. */
+const BEFORE_THE_PRICE = /\s*\[before the price\]/i;
 
-/** The ownership answers worth having before anyone values the item. */
-const PRICE_PHASE_CHECKS = /under finance|still on an account|paid off|bought outright|payment plan|registered in|signed out|sign[- ]?out|accounts? removed|login removed/i;
+/** A playbook line without its marker, and whether it had one. */
+function priceMark(text: string): { text: string; beforePrice: boolean } {
+  return { text: text.replace(BEFORE_THE_PRICE, '').replace(/\s+([,;.?])/g, '$1').trim(), beforePrice: BEFORE_THE_PRICE.test(text) };
+}
 
-export function phaseOf(question: Question): QuestionPhase {
-  if (question.id === 'item-description') return 'price';
-  if (question.kind === 'photo') return question.source !== 'documents' && PRICING_PHOTO_KINDS.has(question.photoKind ?? '') ? 'price' : 'after';
-  if (question.kind === 'confirm') return PRICE_PHASE_CHECKS.test(question.ask) && !/settlement letter/i.test(question.ask) ? 'price' : 'after';
-  return 'after';
+/**
+ * The questions that are not a playbook line, so carry no marker:
+ *
+ *   - the description is what is priced, so it always comes first;
+ *   - the documents come after — playbook section 5: "Certification is
+ *     required only once the customer chooses Pawn or Sell outright, never
+ *     for an anonymous preliminary estimate";
+ *   - the photo of the item itself comes after, until Lukas says otherwise
+ *     (he is deciding the item and ID photos separately).
+ */
+function standingPhase(question: Question): QuestionPhase {
+  return question.id === 'item-description' ? 'price' : 'after';
 }
 
 /** The questions for one phase. A plan from before phases existed counts as all `price`. */
@@ -437,7 +478,7 @@ function oneLineEach(checks: ChecklistItem[]): ChecklistItem[] {
  * instruction with a pass/fail against it, not a question.
  */
 function asATickBox(text: string): string {
-  return text.replace(/^\[[^\]]*\]\s*(—|-{1,2})?\s*/, '').trim();
+  return priceMark(text).text.replace(/^\[[^\]]*\]\s*(—|-{1,2})?\s*/, '').trim();
 }
 
 function slug(text: string): string {
@@ -580,19 +621,33 @@ export function readConfirmation(text: string): Confirmation | null {
   return null;
 }
 
+/** An answer as the intake records it; only whether it was a "no" matters here. */
+type AnswerLike = { confirmed?: boolean | null };
+
 /**
- * Is this question still needed, given the photos already in?
+ * Is this fallback needed yet?
  *
  * Only `unlessPhoto` is considered — whether the question has been *answered*
- * is the caller's business. Playbook section 5: a customer who has shown proof
- * of ownership is never asked for the police declaration as well.
+ * is the caller's business. Playbook section 5: "Police declaration of
+ * ownership — only if there is no proof of ownership." So it is needed only
+ * once the customer has **said** they have no proof — not while the proof is
+ * simply not in yet, and never once it is. Lukas, 11 December 2026: *"Only
+ * ask for a police declaration when there's no proof of ownership."* Until
+ * then it is not asked, not listed as missing, and nobody chases it.
  */
-export function stillNeeded(question: Question, photos: string[]): boolean {
-  return !question.unlessPhoto || !photos.includes(question.unlessPhoto);
+function fallbackNeeded(plan: QuestionPlan, question: Question, photos: string[], answers: Record<string, unknown>): boolean {
+  if (!question.unlessPhoto) return true;
+  if (photos.includes(question.unlessPhoto)) return false;
+  return plan.questions.some((other) =>
+    other.photoKind === question.unlessPhoto && (answers[other.id] as AnswerLike | undefined)?.confirmed === false);
 }
 
-/** The plan with superseded fallbacks dropped. */
-export function liveQuestions(plan: QuestionPlan, photos: string[]): Question[] {
-  return plan.questions.filter((question) => stillNeeded(question, photos));
+/**
+ * The plan as it stands for this customer: a fallback appears only once what
+ * it stands in for has been declined. `answers` is the intake's answers by
+ * question id; without them, no fallback is live.
+ */
+export function liveQuestions(plan: QuestionPlan, photos: string[], answers: Record<string, unknown> = {}): Question[] {
+  return plan.questions.filter((question) => fallbackNeeded(plan, question, photos, answers));
 }
 

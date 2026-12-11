@@ -159,7 +159,7 @@ describe('his answer', () => {
     await router.handle(from(CUSTOMER, 'Apple Watch Series 9, 45mm, steel, box and charger'));
     // On to the next thing that prices it (the item photo waits until they
     // accept a figure — Lukas, 10 December 2026).
-    assert.match(transport.to(CUSTOMER).at(-1)!, /Bought outright/i);
+    assert.match(transport.to(CUSTOMER).at(-1)!, /fully paid off/i);
   });
 
   test('REFUSE tells the customer, with his reason', async () => {

@@ -239,14 +239,14 @@ describe('the playbook survives being edited in a Markdown app', () => {
       '- Must be a [[Smart TV]]; account/login removed',
     );
     const asked = buildQuestionPlan(rulesFrom(linked), 'tvs').questions.map((question) => question.ask).join('\n');
-    assert.match(asked, /Must be a Smart TV/);
+    assert.match(asked, /Is it a Smart TV\?/);
     assert.doesNotMatch(asked, /\[\[|\]\]/, 'the brackets used to go out as written');
   });
 
   test('a piped wiki-link keeps the words he meant to show', () => {
     const linked = real().replace('- Must be a Smart TV', '- Must be a [[smart-tv-note|Smart TV]]');
     const asked = buildQuestionPlan(rulesFrom(linked), 'tvs').questions.map((question) => question.ask).join('\n');
-    assert.match(asked, /Must be a Smart TV/);
+    assert.match(asked, /Is it a Smart TV\?/);
     assert.doesNotMatch(asked, /smart-tv-note/, 'the link target is not for the customer to read');
   });
 

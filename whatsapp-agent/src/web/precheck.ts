@@ -125,7 +125,8 @@ function adviceFor(rules: Rules, question: string): string | null {
 }
 
 export function isMustHave(question: Question): boolean {
-  return MUST_HAVES.some((pattern) => pattern.test(question.ask));
+  // A plain question is a must-have when any check it stands for is one.
+  return [question.ask, ...(question.about ?? [])].some((text) => MUST_HAVES.some((pattern) => pattern.test(text)));
 }
 
 export interface PrecheckSubmission {
@@ -206,9 +207,11 @@ export function evaluatePrecheck(rules: Rules, submission: PrecheckSubmission): 
     notes.push(`The playbook treats this as a condition of taking the item in: ${answer.question}`);
   }
 
+  const asWritten = new Map(questions.map((question) => [question.id, [question.ask, ...(question.about ?? [])].join('\n')]));
   const weWillCheck = unanswered.map((answer) => ({
     question: answer.question,
-    howToCheck: adviceFor(rules, answer.question),
+    // Matched on the checks the plain question covers, not only its own words.
+    howToCheck: adviceFor(rules, asWritten.get(answer.questionId) ?? answer.question),
   }));
 
   // Playbook section 5: above the threshold the proof has to be the receipt or

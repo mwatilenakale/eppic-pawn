@@ -42,7 +42,7 @@ export function outstandingFor(store: Store, rules: Rules, itemId: string): Outs
   const waived = new Set(store.waivedFor(itemId));
 
   const plan = buildQuestionPlan(rules, item.category_slug, item.variant);
-  const missing = liveQuestions(plan, photos).filter((question) => !question.optional).filter((question) => {
+  const missing = liveQuestions(plan, photos, answered).filter((question) => !question.optional).filter((question) => {
     if (question.kind === 'photo') return !photos.includes(question.photoKind ?? 'item');
     if (!(question.id in answered)) return true;
 
@@ -79,7 +79,7 @@ export function outstandingIds(store: Store, rules: Rules, itemId: string): stri
   const answered = answersFor(store, item);
   const described = item.description.trim().length > 0;
 
-  return liveQuestions(buildQuestionPlan(rules, item.category_slug, item.variant), photos)
+  return liveQuestions(buildQuestionPlan(rules, item.category_slug, item.variant), photos, answered)
     .filter((question) => !question.optional)
     .filter((question) => {
       if (question.kind === 'photo') return !photos.includes(question.photoKind ?? 'item');

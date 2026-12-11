@@ -122,7 +122,9 @@ const TOPICS: { id: string; matches: RegExp; ask: string }[] = [
     // the Android checklist asked "No 'managed by your organisation'
     // notice?" as its own question — a double negative answered yes or no,
     // which is a question nobody can get right.
-    matches: /icloud|apple id|google account|activation lock|find my|signed out|account\/profile removed|factory reset|passwords?\/accounts?|account\/login|bios|knox|device administrator|managed by your organi[sz]ation|samsung account|google\/samsung/i,
+    // MDM, school management and an organisation's enrolment are the same
+    // thing again: somebody else can reclaim or lock the device.
+    matches: /icloud|apple id|google account|activation lock|find my|signed out|account\/profile removed|factory reset|passwords?\/accounts?|account\/login|bios|knox|device administrator|managed by your organi[sz]ation|samsung account|google\/samsung|\bmdm\b|school-management|enrol(l)?ment/i,
     ask: 'Have all accounts and passwords been removed, and is the item free of any lock or management by someone else?',
   },
   {

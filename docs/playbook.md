@@ -280,7 +280,7 @@ approved business requirement, not a statement about a legal requirement.
 
 The customer must also be able to confirm:
 
-- Bought outright, not on an account or payment plan
+- Bought outright, not on an account or payment plan [before the price]
 
 Policy: **proof of purchase required above N$5,000** market value — the
 original receipt, or a settlement letter where it was bought on credit.
@@ -347,8 +347,15 @@ So the two ends are deliberately different, and that is the point:
 
 ## 6. Item screening checklists
 
+**Asked before the price.** A check, detail photo or declaration marked
+**[before the price]** is asked before the customer is given a figure;
+everything else is asked once they have accepted it — still on WhatsApp,
+still before the visit. Lukas, 11 December 2026: which questions come first
+is decided here, line by line, not in code. Move the marker to change it. The
+documents in section 5 always come after the figure.
+
 **Cars**
-- Paid off, registered in the borrower's own name; certified copy of ID, car papers
+- Paid off [before the price], registered in the borrower's own name [before the price]; certified copy of ID, car papers
 - Inspected by a mechanic before acceptance — **customer covers the N$50
   inspection fee** (not built into cost base), but he keeps using his own
   trusted mechanic rather than letting the customer pick one, to avoid a
@@ -356,10 +363,10 @@ So the two ends are deliberately different, and that is the point:
   no loan, he bears that cost himself.
 
 **Phones (iPhone / Android)**
-- Box present? iCloud/account signed out, activation verified by staff, diagnostic mode to
+- Box present? iCloud/account signed out [before the price], activation verified by staff, diagnostic mode to
   check all features, test call for speakers, Face ID check
 - Proof of ownership, ID, signed agreement
-- Not under finance — a handset still on an account can be switched off
+- Not under finance [before the price] — a handset still on an account can be switched off
   remotely by whoever is owed the money
 
 **Watches (Apple / Android, newer models only)**
@@ -369,10 +376,10 @@ So the two ends are deliberately different, and that is the point:
 
 **TVs**
 - Box present? (still accepted without one, priced significantly lower)
-- Must be a Smart TV; account/login removed
+- Must be a Smart TV; account/login removed [before the price]
 
 **Laptops**
-- Box, proof of ownership/declaration, ID; passwords/accounts removed;
+- Box, proof of ownership/declaration, ID; passwords/accounts removed [before the price];
   BIOS-locked laptops unlocked before accepting
 
 **Consoles**
@@ -395,39 +402,39 @@ what makes section 7's "the in-person visit becomes confirmation, not data
 collection" true.
 
 Each line below is `kind: what the customer is asked to send`. The agent asks
-for them one at a time, after the general photo of the item and before the
-documents. They are not optional in the sense of being skippable silently —
+for them one at a time: those marked **[before the price]** before the figure,
+the rest after the general photo of the item and before the documents. They are not optional in the sense of being skippable silently —
 the same ask-twice-then-carry-the-gap rule applies as for any document.
 
 **Cars**
-- odometer: a photo of the dashboard with the ignition on, showing the mileage
+- odometer: a photo of the dashboard with the ignition on, showing the mileage [before the price]
 - vin-plate: a photo of the VIN plate or sticker (usually the door frame or
   windscreen)
 
 **Phones (iPhone / Android)**
 - battery: a screenshot of the battery health screen — on an iPhone,
   Settings > Battery > Battery Health; on Android, the battery section in
-  Settings or the phone's own diagnostics
+  Settings or the phone's own diagnostics [before the price]
 - model-screen: a screenshot of the settings screen showing the exact model
-  and the storage size
+  and the storage size [before the price]
 - imei: a photo of the IMEI — dial `*#06#` and photograph what comes up
 
 **TVs**
 - back-label: a photo of the back of the TV, close enough to read the model
-  and serial number on the label
+  and serial number on the label [before the price]
 - screen-on: a photo of the screen switched on and showing a picture, taken
   straight on
 
 **Laptops**
 - specs-screen: a screenshot of the system information — model, processor,
-  memory and storage
+  memory and storage [before the price]
 - underside-label: a photo of the label underneath the laptop showing the
-  model and serial number
+  model and serial number [before the price]
 
 **Consoles**
 - back-label: a photo of the label on the back or underneath, showing the
-  model and serial number
-- storage-screen: a photo of the storage/system information screen
+  model and serial number [before the price]
+- storage-screen: a photo of the storage/system information screen [before the price]
 
 **[decide]** — the TV and phone lines are Lukas's own words. The rest (cars,
 consoles, the IMEI line, and which of these the shop can realistically expect

@@ -17,10 +17,10 @@ const CATEGORIES: [string, string | null][] = [
   ['laptops', null], ['tvs', null], ['consoles', null],
 ];
 
+// The plan's confirmations are already the plain questions — the layer is
+// applied once, in `buildQuestionPlan`, for the website and WhatsApp alike.
 const asked = (slug: string, variant: string | null) =>
-  questionsForCustomers(
-    precheckQuestions(rules, slug, variant).map((q) => ({ id: q.id, text: q.ask, mustHave: false })),
-  );
+  precheckQuestions(rules, slug, variant).map((q) => ({ id: q.id, ask: q.ask.split('\n')[0]!, covers: q.covers ?? [q.id] }));
 
 describe('internal reasoning never reaches a customer', () => {
   // The question the Cars page actually asked, verbatim.
@@ -100,11 +100,14 @@ describe('the same thing is not asked three times', () => {
 
   test('every question covers at least one real rule, so nothing is invented', () => {
     for (const [slug, variant] of CATEGORIES) {
-      const internalIds = new Set(precheckQuestions(rules, slug, variant).map((q) => q.id));
+      // A real rule: a line of the playbook's or the architecture's checklist
+      // (a clause of one is `<line id>.<n>`), or a section 5 declaration.
+      const lines = rules.checklistFor(slug, variant).map((check) => check.id);
+      const real = (id: string) => id.startsWith('declaration-') || lines.some((line) => id === line || id.startsWith(`${line}.`));
       for (const question of asked(slug, variant)) {
         assert.ok(question.covers.length > 0, `${slug}: "${question.ask}" covers nothing`);
         for (const id of question.covers) {
-          assert.ok(internalIds.has(id), `${slug}: "${question.ask}" cites unknown rule ${id}`);
+          assert.ok(real(id), `${slug}: "${question.ask}" cites unknown rule ${id}`);
         }
       }
     }
