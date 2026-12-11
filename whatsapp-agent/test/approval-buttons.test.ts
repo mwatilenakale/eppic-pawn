@@ -99,7 +99,7 @@ describe('one-tap approval buttons', () => {
     assert.ok(message!.buttons.every((b) => b.title.length <= REPLY_BUTTON_TITLE_LIMIT));
     assert.match(message!.body, /N\$3,750\.00/);
     // The typed commands are still in the message itself.
-    assert.match(transport.to(OWNER).at(-1)!, new RegExp(`APPROVE ${reference}`));
+    assert.ok(transport.to(OWNER).some((body) => body.includes(`APPROVE ${reference}`)));
     // The customer heard no figure and no buttons.
     assert.doesNotMatch(transport.to(CUSTOMER).join('\n'), /N\$\s?\d/);
   });

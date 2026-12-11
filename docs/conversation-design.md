@@ -397,21 +397,28 @@ The owner chose (a) below, and that the rest is collected on WhatsApp once
 the customer accepts (process spec 01, step C; screening in playbook section
 7 is unchanged: every check is still asked, just after the figure).
 
-- **Before the figure** (`questions.ts` `phaseOf`): the description, the
-  photos that price the item (battery, model or specs screen, storage,
-  odometer, labels), and the finance and accounts questions. An iPhone goes
-  from 18 questions to 7. The approval message says what is still to come.
-- **The figure** keeps the conversation open when anything is left, and ends
-  *"Would you like to go ahead? Reply YES … or NO"* instead of *"Reply here to
-  arrange a time"*. A decline, or nothing left to ask, closes it as before.
-- **YES**: the item photo, the lock and fraud checks and the documents, one at
-  a time. Then the customer gets the what-to-bring list (and anything still
-  needed, said plainly), and the owner gets *"the customer went ahead, and
-  the remaining details are in"*, with anything to look at first.
+- **Before the figure**: the description, and whatever the playbook marks
+  *[before the price]* — per checklist line, detail photo and declaration
+  (Lukas, 11 December 2026: "belongs in the playbook, marked per line").
+  Move the marker and the order changes; no pattern in `questions.ts` decides
+  it. Every question goes through the website's plain-question layer
+  (`questionsForCustomers`), so both channels ask the same thing in the same
+  words. The approval message says what is still to come.
+- **The figure** (process spec 01, step F; 11 December 2026) shows both ways
+  — pawn it, with the terms, and sell it — and ends *"Would you like to pawn
+  it, sell it, or think about it?"*, with those three as reply buttons. A
+  plain *yes* is asked which; *think about it* keeps the figure open.
+- **Pawn or sell**: the item photo, the lock and fraud checks and the
+  documents, one at a time. The owner hears the choice, then *"the remaining
+  details are in"*, with anything to look at first.
+- **Step G**: the next two open days (playbook header hours and holiday
+  table), then a time inside that day's hours, then the confirmation: the
+  bring list, the address with a map link, the hours and the reference. The
+  reminders follow (`src/visits/`); *RECEIVED <ref>* stops them.
 - **NO**: thanked, nothing more asked, thread closed. *"Too low"* is a
-  counter-offer and goes to the owner, as before.
-- An open offer is never treated as a stale conversation: a YES a week later
-  is just a YES.
+  counter-offer and goes to the owner, as before — but while a visit is being
+  arranged, *"can you do 10?"* is about the time unless it names money.
+- An open offer or a booked visit is never treated as a stale conversation.
 
 ### Why item 3 was not built at first
 

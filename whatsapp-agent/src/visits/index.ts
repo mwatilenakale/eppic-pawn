@@ -1,0 +1,179 @@
+/**
+ * Getting them in: the visit a customer agreed after accepting a figure, and
+ * the reminders that make sure they arrive (process spec 01, step G and "The
+ * reminder plan"; Lukas, 10 and 11 December 2026: "Communication must be
+ * excellent… reminders. Are you on the way…").
+ *
+ * The plan, as the spec writes it:
+ *
+ *   | straight away        | the confirmation: time, what to bring, where, reference |
+ *   | evening before       | only if the visit is the next day or later              |
+ *   | about an hour before | "are you still on your way?"                             |
+ *   | an hour after a miss | "we missed you — would another time suit?"               |
+ *   | after that           | nothing                                                  |
+ *
+ * and the rules it keeps: one follow-up after a missed visit, then stop;
+ * never between 20:00 and 08:00 Windhoek time (a visit at opening has no
+ * hour-before inside those hours, so the evening-before asks "still coming
+ * at 8?" instead); a reply resets the plan; check-in stops it.
+ */
+
+import { randomUUID } from 'node:crypto';
+import { addBusinessDays, businessDate, type BusinessDate } from '../business-date.ts';
+import type { Shop } from '../playbook/playbook.ts';
+import type { Store } from '../store/index.ts';
+import { atLocal, dayLabel, hoursOn, hoursText, localTime, mapLink } from './calendar.ts';
+
+export type VisitChoice = 'pawn' | 'sell';
+export type ReminderKind = 'evening-before' | 'hour-before' | 'missed';
+
+export interface Visit {
+  id: string;
+  item_id: string;
+  conversation_id: string | null;
+  approval_id: string | null;
+  choice: VisitChoice;
+  visit_at: string;
+  status: 'booked' | 'arrived' | 'missed' | 'cancelled' | 'moved';
+  reminders: string;
+  arrived_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SentReminder { kind: ReminderKind; at: string; sent: boolean; note?: string }
+
+/** The evening message goes at this Windhoek time, the day before. */
+const EVENING = '18:00';
+const QUIET_FROM = '20:00';
+const QUIET_UNTIL = '08:00';
+
+const isQuiet = (at: Date) => { const time = localTime(at); return time >= QUIET_FROM || time < QUIET_UNTIL; };
+
+/** When each reminder in the plan is due, for a visit booked at `bookedAt`. */
+export function reminderPlan(visitAt: Date, bookedAt: Date): { kind: ReminderKind; at: Date; stillComing?: boolean }[] {
+  const plan: { kind: ReminderKind; at: Date; stillComing?: boolean }[] = [];
+  const visitDay = businessDate(visitAt);
+  const hourBefore = new Date(visitAt.getTime() - 60 * 60_000);
+  const noHourBefore = isQuiet(hourBefore);
+
+  // Evening before — only when the visit is on a later day than the booking.
+  if (visitDay > businessDate(bookedAt)) {
+    const evening = atLocal(addBusinessDays(visitDay, -1), EVENING);
+    if (evening > bookedAt) plan.push({ kind: 'evening-before', at: evening, stillComing: noHourBefore });
+  }
+  // About an hour before — unless that falls in the quiet hours, or has already passed.
+  if (!noHourBefore && hourBefore > bookedAt) plan.push({ kind: 'hour-before', at: hourBefore });
+  // One follow-up an hour after a missed visit; held to the morning if that is quiet.
+  let missed = new Date(visitAt.getTime() + 60 * 60_000);
+  if (isQuiet(missed)) {
+    const morningOf = localTime(missed) >= QUIET_FROM ? addBusinessDays(businessDate(missed), 1) : businessDate(missed);
+    missed = atLocal(morningOf, QUIET_UNTIL);
+  }
+  plan.push({ kind: 'missed', at: missed });
+  return plan;
+}
+
+export class VisitBook {
+  readonly #store: Store;
+  readonly #now: () => Date;
+
+  constructor(store: Store, now: () => Date = () => new Date()) {
+    this.#store = store;
+    this.#now = now;
+  }
+
+  /** Books a visit, replacing any visit still booked for the same item (a reply resets the plan). */
+  book(input: { itemId: string; conversationId: string | null; approvalId: string | null; choice: VisitChoice; at: Date }): Visit {
+    const now = this.#now().toISOString();
+    this.#store.db.prepare("UPDATE visits SET status = 'moved', updated_at = ? WHERE item_id = ? AND status IN ('booked', 'missed')").run(now, input.itemId);
+    const visit: Visit = {
+      id: randomUUID(), item_id: input.itemId, conversation_id: input.conversationId, approval_id: input.approvalId,
+      choice: input.choice, visit_at: input.at.toISOString(), status: 'booked', reminders: '[]', arrived_at: null,
+      created_at: now, updated_at: now,
+    };
+    this.#store.db.prepare(
+      'INSERT INTO visits (id, item_id, conversation_id, approval_id, choice, visit_at, status, reminders, arrived_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    ).run(visit.id, visit.item_id, visit.conversation_id, visit.approval_id, visit.choice, visit.visit_at, visit.status, visit.reminders, visit.arrived_at, visit.created_at, visit.updated_at);
+    this.#store.audit({ actor: 'agent', action: 'visit.booked', entity: 'item', entityId: input.itemId, details: { visitId: visit.id, at: visit.visit_at, choice: visit.choice } });
+    return visit;
+  }
+
+  /** The visit that is current for an item: booked, or missed and not yet rebooked. */
+  current(itemId: string): Visit | null {
+    return (this.#store.db.prepare("SELECT * FROM visits WHERE item_id = ? AND status IN ('booked', 'missed', 'arrived') ORDER BY created_at DESC, rowid DESC LIMIT 1").get(itemId) as Visit | undefined) ?? null;
+  }
+
+  /** Check-in: staff have the customer in front of them. Stops every reminder. */
+  arrived(itemId: string, by: string): Visit | null {
+    const visit = this.current(itemId);
+    if (!visit || visit.status === 'arrived') return visit;
+    const now = this.#now().toISOString();
+    this.#store.db.prepare("UPDATE visits SET status = 'arrived', arrived_at = ?, updated_at = ? WHERE id = ?").run(now, now, visit.id);
+    this.#store.audit({ actor: by, action: 'visit.arrived', entity: 'item', entityId: itemId, details: { visitId: visit.id, bookedFor: visit.visit_at } });
+    return this.current(itemId);
+  }
+
+  /** Visits with a reminder due now, and which. */
+  due(): { visit: Visit; kind: ReminderKind; stillComing: boolean }[] {
+    const now = this.#now();
+    const rows = this.#store.db.prepare("SELECT * FROM visits WHERE status = 'booked'").all() as unknown as Visit[];
+    const due: { visit: Visit; kind: ReminderKind; stillComing: boolean }[] = [];
+    for (const visit of rows) {
+      const visitAt = new Date(visit.visit_at);
+      const done = new Set((JSON.parse(visit.reminders) as SentReminder[]).map((entry) => entry.kind));
+      for (const step of reminderPlan(visitAt, new Date(visit.created_at))) {
+        if (done.has(step.kind) || step.at > now) continue;
+        // A reminder about a visit that has already started is noise; skip it.
+        if (step.kind !== 'missed' && now >= visitAt) continue;
+        due.push({ visit, kind: step.kind, stillComing: Boolean(step.stillComing) });
+      }
+    }
+    return due;
+  }
+
+  /** Records a reminder as dealt with, sent or not, so it is never attempted twice. */
+  noteReminder(visitId: string, entry: SentReminder): void {
+    const row = this.#store.db.prepare('SELECT reminders FROM visits WHERE id = ?').get(visitId) as { reminders: string } | undefined;
+    if (!row) return;
+    const reminders = [...(JSON.parse(row.reminders) as SentReminder[]), entry];
+    const missed = entry.kind === 'missed';
+    this.#store.db.prepare(`UPDATE visits SET reminders = ?, ${missed ? "status = 'missed', " : ''}updated_at = ? WHERE id = ?`)
+      .run(JSON.stringify(reminders), this.#now().toISOString(), visitId);
+  }
+}
+
+/** The messages. Every one answerable with one word or one time (spec rule 3). */
+export const visitCopy = {
+  askDay: (labels: string[]) => `Great — we'll be expecting you. When suits you: ${labels.join(', or ')}?`,
+  askDayAgain: (labels: string[]) => `Which day suits you — ${labels.join(' or ')}?`,
+  askTime: (label: string, hours: string) => `What time ${label}? We're open ${hours}. Just reply with a time, like 10 or 2pm.`,
+  outsideHours: (label: string, hours: string) => `We're open ${hours} ${label}. What time in those hours suits you?`,
+  confirmation: (input: { when: string; time: string; bring: string[]; address: string; hours: string; reference: string }) =>
+    `Perfect — see you ${input.when} at about ${input.time}.\n\n` +
+    (input.bring.length ? `Bring:\n${input.bring.map((line) => `• ${line}`).join('\n')}\n\n` : '') +
+    `Where: ${input.address} — ${mapLink(input.address)}\nWe're open ${input.hours} that day.\n` +
+    `Your reference: *${input.reference}*.\n\n` +
+    "I'll check in with you before you come. If anything changes, just reply here.",
+  eveningBefore: (time: string) => `Looking forward to seeing you tomorrow at about ${time}. Remember your ID and the item. Reply if anything changes.`,
+  stillComing: (time: string) => `Looking forward to seeing you tomorrow — are you still coming at ${time}? Reply YES, or tell me a better time.`,
+  hourBefore: (time: string) => `Hi! Are you still on your way for ${time}? Reply YES, or tell me a better time and I'll move it.`,
+  missed: "We missed you today — no problem. Would another time suit you?",
+  onTheWay: 'Great, see you soon.',
+  stillBooked: (when: string, time: string) => `You're booked for ${when} at about ${time}. If that changes, just reply with a better day or time.`,
+};
+
+/** The reminder text for one step of the plan. */
+export function reminderText(kind: ReminderKind, visitAt: Date, stillComing: boolean): string {
+  const time = localTime(visitAt);
+  if (kind === 'evening-before') return stillComing ? visitCopy.stillComing(time) : visitCopy.eveningBefore(time);
+  if (kind === 'hour-before') return visitCopy.hourBefore(time);
+  return visitCopy.missed;
+}
+
+/** "today at about 10:00", as the confirmation and a reminder say it. */
+export function describeVisit(shop: Shop, visitAt: Date, now: Date): { when: string; time: string; hours: string } {
+  const date: BusinessDate = businessDate(visitAt);
+  const hours = hoursOn(shop, date);
+  return { when: dayLabel(date, now), time: localTime(visitAt), hours: hours ? hoursText(hours) : '' };
+}

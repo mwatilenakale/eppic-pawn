@@ -85,8 +85,15 @@ async function intakeWithoutTheDeclaration(through: 'price' | 'all' = 'price', p
   await answerUntil(/sent your application/i, proof);
   if (through === 'price') return;
   await say(OWNER, 'APPROVE');
-  await say(CUSTOMER, 'yes');
-  await answerUntil(/our team has your details/i, proof);
+  await say(CUSTOMER, 'Pawn it');
+  // Every detail in (or said to be still needed), and asked which day suits.
+  await answerUntil(/When suits you/, proof);
+}
+
+/** Picks the second day offered, at 11 — inside the hours on any open day. */
+async function bookAVisit(): Promise<void> {
+  await say(CUSTOMER, 'the second one');
+  await say(CUSTOMER, '11am');
 }
 
 const itemId = () => (store.db.prepare('SELECT id FROM items LIMIT 1').get() as { id: string }).id;
@@ -136,8 +143,9 @@ describe('the customer end never moves', () => {
   });
 
   test('and after approval they are still told to bring it', async () => {
-    await intakeWithoutTheDeclaration();
-    await say(OWNER, 'APPROVE');
+    // The bring list comes with the agreed visit (process spec 01, step G).
+    await intakeWithoutTheDeclaration('all');
+    await bookAVisit();
 
     // Still told to bring proof — never told it is not needed. At this value
     // (N$9,000, over the N$5,000 line) the proof has to be the receipt or a
@@ -170,9 +178,10 @@ describe('what they are told to bring after approval', () => {
       store, rules, transport, ownerPhone: OWNER,
       valuator: { async estimate() { return [{ source: 'Marketplace', amountCents: options.marketCents }]; } },
     });
-    // The documents come after the figure now, so what to bring is settled —
-    // and said — once they are in: the last message of the after phase.
+    // The documents come after the figure, so what to bring is settled once
+    // they are in — and said with the agreed visit (process spec 01, step G).
     await intakeWithoutTheDeclaration('all', options.proof);
+    await bookAVisit();
     return transport.to(CUSTOMER).at(-1)!;
   }
 

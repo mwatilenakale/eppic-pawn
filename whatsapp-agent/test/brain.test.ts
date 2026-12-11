@@ -273,10 +273,10 @@ describe('photographs are looked at', () => {
       const last = replies.at(-1) ?? '';
       const outcome = /photo|screenshot/i.test(last)
         ? agent.handle(CUSTOMER, { media: { content: png, extension: 'png', mimeType: 'image/png' } })
-        : agent.handle(CUSTOMER, { text: /how much are you hoping/i.test(last) ? '30000' : 'yes' });
+        : agent.handle(CUSTOMER, { text: /how much are you hoping/i.test(last) ? '30000' : /pawn it, sell it/i.test(last) ? 'pawn' : 'yes' });
       replies = outcome.replies;
-      // The ID comes after the figure: our team approves, and the next "yes" goes ahead.
-      if (outcome.submission) agent.offerMade(outcome.submission.conversationId);
+      // The ID comes after the figure: our team approves, and the customer chooses to pawn it.
+      if (outcome.submission) { agent.offerMade(outcome.submission.conversationId); replies = ['Would you like to pawn it, sell it, or think about it?']; }
     }
     assert.match(replies.at(-1)!, /your ID/i);
 

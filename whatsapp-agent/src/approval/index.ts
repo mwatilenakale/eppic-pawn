@@ -43,6 +43,13 @@ export interface DecisionResult {
   ownerMessage: string;
   /** What the customer is told, once there is a decision to tell them. */
   customerMessage?: string;
+  /**
+   * The same approval as step F of process spec 01 tells it: both figures,
+   * and "pawn it, sell it, or think about it?". Sent instead of
+   * `customerMessage` when a WhatsApp conversation is there to carry the
+   * answer; the bring list then comes with the booked visit.
+   */
+  offerMessage?: string;
   customerPhone?: string;
   approval?: Approval;
 }
@@ -78,7 +85,22 @@ export const ARRANGE_A_TIME = '\n\nReply here to arrange a time.';
  * then the remaining checks and documents once they say yes (Lukas,
  * 10 December 2026; process spec 01, step F).
  */
-export const GO_AHEAD = "\n\nWould you like to go ahead? Reply *YES* and I'll take the last few details now, so your visit is quick — or *NO* if you'd rather not.";
+export const GO_AHEAD = '\n\nWould you like to pawn it, sell it, or think about it?';
+
+/**
+ * Step F (process spec 01): the approved figure, both ways. One question at
+ * the end, answerable with one word or a tap. "About", and "subject to the
+ * in-person check", because the visit can still change it — the AI never
+ * approves, and a figure is never presented as final.
+ */
+export function offerText(input: { item: string; loanCents: number; sellCents: number; terms: { ratePct: number; termDays: number; totalDueCents: number; graceDays: number } }): string {
+  const { terms } = input;
+  return `Good news — our team has checked your ${input.item}.\n\n` +
+    `*Pawn it:* about ${formatAmount(input.loanCents)} now. ${terms.ratePct}% over ${terms.termDays} days, so ${formatAmount(terms.totalDueCents)} to collect it, with a ${terms.graceDays}-day grace period. It's kept safe and comes back to you when you repay.\n\n` +
+    `*Sell it:* about ${formatAmount(input.sellCents)}, paid once we've checked it.\n\n` +
+    'Both are subject to the in-person check when you bring it in.' +
+    GO_AHEAD;
+}
 
 export class ApprovalWorkflow {
   readonly #store: Store;
@@ -257,7 +279,22 @@ export class ApprovalWorkflow {
         'This is subject to the in-person check when you bring the item in. Please bring:\n' +
         whatToBring(this.#store, this.#rules, approval.item_id).map((line) => `• ${line}`).join('\n') +
         ARRANGE_A_TIME,
+      offerMessage: offerText({
+        item: item.description || 'item', loanCents: amountCents, terms, sellCents: this.#sellFigure(approval, amountCents),
+      }),
     };
+  }
+
+  /**
+   * What we would pay to buy it outright. The figure Lukas adjusted, if he
+   * approved the loan he adjusted; otherwise the approved loan plus the
+   * playbook's buy-now markup (section 3), so a sell figure is never below
+   * what we would lend.
+   */
+  #sellFigure(approval: Approval, loanCents: number): number {
+    const figures = this.#figuresFor(approval);
+    if (figures.loanCents === loanCents && figures.buyNowCents > loanCents) return figures.buyNowCents;
+    return loanCents + Math.round((loanCents * this.#rules.playbook.loanSizing.buyNowMarkupPct) / 100);
   }
 
   /**

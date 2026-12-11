@@ -42,6 +42,11 @@ beforeEach(() => {
 
 afterEach(() => store.close());
 
+/** Step F asks pawn or sell; a "yes" there is answered with the same question. */
+const PAWN_OR_SELL = /\*pawn\* it|pawn it, sell it/i;
+/** Every detail is in, and the customer is asked which day suits (spec 01, step G). */
+const atBooking = (outcome: IntakeOutcome) => outcome.replies.some((reply) => /When suits you/.test(reply));
+
 /**
  * Drives the conversation to completion, answering everything positively —
  * both phases: the price questions, then (our team having approved, and the
@@ -86,12 +91,13 @@ function runFullIntake(opts: { category?: string; variant?: string; withoutDocum
   for (let turn = 0; turn < 40 && !submission; turn += 1) submission = answer().submission;
   assert.ok(submission, 'intake did not complete');
 
-  // Our team approves the figure; the customer goes ahead.
+  // Our team approves the figure; the customer chooses to pawn it (spec 01,
+  // step F). The after phase ends when they are asked which day suits (step G).
   let final: IntakeOutcome = { replies: [] };
   if (agent.offerMade(submission.conversationId)) {
-    final = say('yes');
-    for (let turn = 0; turn < 40 && !final.close; turn += 1) final = answer();
-    assert.ok(final.close, 'the after phase did not complete');
+    final = say('pawn');
+    for (let turn = 0; turn < 40 && !atBooking(final); turn += 1) final = answer();
+    assert.ok(atBooking(final), 'the after phase did not complete');
   }
   return { transcript, submission, final, photoKinds: store.photos(submission.item.id).map((row) => row.kind) };
 }
@@ -286,7 +292,7 @@ describe('intake conversation', () => {
     assert.ok(submission.afterwards!.length > 0);
   });
 
-  test('a YES a week after the figure is just a YES, not "is this still about your phone?"', () => {
+  test('a choice a week after the figure is just a choice, not "is this still about your phone?"', () => {
     const { submission } = (() => {
       agent.handle(CUSTOMER, { text: 'hi' });
       introduce();
@@ -305,8 +311,10 @@ describe('intake conversation', () => {
     const weekAgo = new Date(Date.now() - 7 * 86_400_000).toISOString();
     store.db.prepare('UPDATE messages SET created_at = ? WHERE conversation_id = ?').run(weekAgo, submission.conversationId);
 
-    const reply = agent.handle(CUSTOMER, { text: 'yes' }).replies.join('\n');
-    assert.match(reply, /a few last details now/);
+    // A bare yes is not a choice between pawn and sell.
+    assert.match(agent.handle(CUSTOMER, { text: 'yes' }).replies.join('\n'), /pawn\* it.*sell\* it/s);
+    const reply = agent.handle(CUSTOMER, { text: 'pawn' }).replies.join('\n');
+    assert.match(reply, /we'll pawn it\. A few last details now/);
     assert.doesNotMatch(reply, /still about/i);
   });
 
@@ -327,8 +335,12 @@ describe('intake conversation', () => {
       return { submission: outcome.submission! };
     })();
     assert.ok(agent.offerMade(submission.conversationId));
-    const unclear = agent.handle(CUSTOMER, { text: 'hmm let me think' });
-    assert.match(unclear.replies[0]!, /Reply \*YES\*/);
+    const thinking = agent.handle(CUSTOMER, { text: 'hmm let me think' });
+    assert.match(thinking.replies[0]!, /whenever you're ready/);
+    assert.notEqual(thinking.close, true, 'thinking about it keeps the figure open');
+    const unclear = agent.handle(CUSTOMER, { text: 'hmm' });
+    assert.match(unclear.replies[0]!, /pawn it, sell it, or think about it/);
+    assert.equal(unclear.buttons?.length, 3);
     const no = agent.handle(CUSTOMER, { text: 'no thanks' });
     assert.match(no.replies[0]!, /No problem/);
     assert.equal(no.close, true);
@@ -454,7 +466,19 @@ describe('intake conversation', () => {
   });
 
   test('after submitting, the customer is told it is with Lukas — not approved', () => {
-    runFullIntake({ category: 'phone', variant: 'iPhone' });
+    // Submitted, and our team has not replied yet.
+    agent.handle(CUSTOMER, { text: 'hi' });
+    introduce();
+    agent.handle(CUSTOMER, { text: 'phone' });
+    agent.handle(CUSTOMER, { text: 'iPhone' });
+    let outcome: IntakeOutcome = { replies: [] };
+    for (let turn = 0; turn < 30 && !outcome.submission; turn += 1) {
+      const last = store.messages(store.activeConversation(store.customerByPhone(CUSTOMER)!.id)!.id).filter((m) => m.direction === 'out').at(-1)!.body;
+      outcome = /screenshot|photo/i.test(last) ? agent.handle(CUSTOMER, { media: { content: photo() } })
+        : /how much/i.test(last) ? agent.handle(CUSTOMER, { text: '3000' })
+          : agent.handle(CUSTOMER, { text: /Reply \*yes\*/.test(last) ? 'yes' : 'iPhone 13 Pro, 256GB, good condition' });
+    }
+    assert.ok(outcome.submission);
     const { replies } = agent.handle(CUSTOMER, { text: 'any news?' });
     assert.match(replies[0]!, /with our team/i);
     assert.doesNotMatch(replies[0]!, /approved/i);
@@ -751,8 +775,8 @@ describe('proof of ownership, and the declaration behind it', () => {
       const outcome = /photo|screenshot/i.test(last) ? agent.handle(CUSTOMER, { media: { content: photo() } })
         : /exactly what you have/i.test(last) ? agent.handle(CUSTOMER, { text: 'iPhone 15, 128GB, good condition' })
           : /how much are you hoping/i.test(last) ? agent.handle(CUSTOMER, { text: '3000' })
-            : agent.handle(CUSTOMER, { text: 'yes' });
-      // Documents come after the figure: our team approves, and the next "yes" goes ahead.
+            : agent.handle(CUSTOMER, { text: PAWN_OR_SELL.test(last) ? 'pawn' : 'yes' });
+      // Documents come after the figure: our team approves, and the customer chooses to pawn it.
       if (outcome.submission) agent.offerMade(outcome.submission.conversationId);
     }
     assert.fail('never reached the proof-of-ownership request');
@@ -808,7 +832,7 @@ describe('proof of ownership, and the declaration behind it', () => {
   test('a complete application needs only one of the two', () => {
     upToDocuments();
     let final: IntakeOutcome = agent.handle(CUSTOMER, { media: { content: photo() } });
-    for (let turn = 0; turn < 20 && !final.close; turn += 1) {
+    for (let turn = 0; turn < 20 && !atBooking(final); turn += 1) {
       const conversation = store.activeConversation(store.customerByPhone(CUSTOMER)!.id)!;
       const last = store.messages(conversation.id).filter((m) => m.direction === 'out').at(-1)!.body;
       final = /photo/i.test(last)
@@ -817,7 +841,7 @@ describe('proof of ownership, and the declaration behind it', () => {
     }
 
     const said = store.db.prepare("SELECT body FROM messages WHERE direction = 'out' ORDER BY created_at DESC, rowid DESC LIMIT 3").all() as { body: string }[];
-    assert.ok(final.close, `intake completes without a police declaration; last said: ${said.map((row) => row.body.slice(0, 80)).join(' | ')}`);
+    assert.ok(atBooking(final), `intake completes without a police declaration; last said: ${said.map((row) => row.body.slice(0, 80)).join(' | ')}`);
     assert.doesNotMatch(final.ownerMessages!.join('\n'), /Still to come|Look at these first/, 'and nothing is reported outstanding');
     const item = store.db.prepare('SELECT id FROM items ORDER BY created_at DESC LIMIT 1').get() as { id: string };
     const kinds = store.photos(item.id).map((row) => row.kind);
@@ -1094,7 +1118,7 @@ describe('a customer who does not know', () => {
       if (pattern.test(asked)) return asked;
       // Past the price phase: our team approves, and the "yes" below is the customer going ahead.
       if (last.submission) agent.offerMade(last.submission.conversationId);
-      last = /send|screenshot|photo of/i.test(asked) ? send(undefined, true) : send(/how much are you hoping/i.test(asked) ? '3000' : 'yes');
+      last = /send|screenshot|photo of/i.test(asked) ? send(undefined, true) : send(/how much are you hoping/i.test(asked) ? '3000' : PAWN_OR_SELL.test(asked) ? 'pawn' : 'yes');
     }
     throw new Error(`never reached ${pattern}`);
   }

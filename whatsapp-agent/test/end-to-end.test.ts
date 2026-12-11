@@ -76,14 +76,17 @@ async function completeIntake(): Promise<void> {
 }
 
 /**
- * The second half (Lukas, 10 December 2026): the figure was approved, the
- * customer says YES, and the remaining checks and documents come in.
+ * The second half (Lukas, 10 and 11 December 2026; process spec 01, steps F
+ * and G): the figure was approved, the customer chooses to pawn it, the
+ * remaining checks and documents come in, and they pick a day and a time.
  */
 async function goAhead(): Promise<void> {
-  await router.handle(fromCustomer('yes'));
+  await router.handle(fromCustomer('Pawn it'));
   for (let turn = 0; turn < 40; turn += 1) {
     const last = transport.to(CUSTOMER).at(-1) ?? '';
-    if (/that's everything/i.test(last)) return;
+    if (/see you/i.test(last)) return;
+    if (/When suits you/.test(last)) { await router.handle(fromCustomer('the second one')); continue; }
+    if (/What time/.test(last)) { await router.handle(fromCustomer('11am')); continue; }
     if (/photo|screenshot/i.test(last)) await router.handle(fromCustomer());
     else await router.handle(fromCustomer('yes'));
   }
@@ -117,9 +120,10 @@ describe('end to end: message to decision', () => {
     assert.match(toCustomer, /N\$3,750\.00/);
     assert.match(toCustomer, new RegExp(`${standard.ratePct}% over ${standard.termDays} days`));
     assert.match(toCustomer, /subject to the in-person check/i);
-    // Price first: the rest is still to come, so they are asked to go ahead
-    // rather than to arrange a time.
-    assert.match(toCustomer, /Would you like to go ahead\? Reply \*YES\*/);
+    // Step F: both figures, and pawn it, sell it, or think about it.
+    assert.match(toCustomer, /\*Pawn it:\* about N\$3,750\.00/);
+    assert.match(toCustomer, /\*Sell it:\* about N\$/);
+    assert.match(toCustomer, /pawn it, sell it, or think about it\?/);
     assert.doesNotMatch(toCustomer, /arrange a time/);
 
     // 4. The record says who decided, and when.
@@ -141,12 +145,26 @@ describe('end to end: message to decision', () => {
     assert.equal(conversationRow().status, 'active');
     assert.match(store.messages(conversationRow().id).at(-1)!.body, /N\$3,750\.00/);
 
-    // 6. They go ahead: the ID and the rest come in, Lukas is told, and
-    //    only then is the thread closed.
+    // 6. They choose to pawn it: the ID and the rest come in, they pick a
+    //    time, and are told what to bring and where. Lukas is told each step.
     await goAhead();
     assert.ok(store.photos(approval.item_id).some((photo) => photo.kind === 'id'), 'the ID came after the figure');
-    assert.match(transport.to(CUSTOMER).at(-1)!, /bring/i);
-    assert.match(transport.to(OWNER).at(-1)!, /the remaining details are in/);
+    const confirmation = transport.to(CUSTOMER).at(-1)!;
+    assert.match(confirmation, /at about 11:00/);
+    assert.match(confirmation, /Bring:/);
+    assert.match(confirmation, new RegExp(rules.playbook.shop.address));
+    assert.match(confirmation, /maps\.google\.com/);
+    assert.match(confirmation, new RegExp(reference));
+    const toOwner = transport.to(OWNER).join('\n');
+    assert.match(toOwner, /chose to \*pawn\* it/);
+    assert.match(toOwner, /the remaining details are in/);
+    assert.match(toOwner, /is coming in .* at about 11:00/);
+    const visit = store.db.prepare('SELECT status, choice FROM visits WHERE item_id = ?').get(approval.item_id) as { status: string; choice: string };
+    assert.deepEqual({ ...visit }, { status: 'booked', choice: 'pawn' });
+    // The thread stays open until they arrive: a reply can still move the visit.
+    assert.equal(conversationRow().status, 'active');
+    await router.handle({ from: OWNER, messageId: 'wamid.owner-received', type: 'text', text: `received ${reference}` });
+    assert.equal((store.db.prepare('SELECT status FROM visits WHERE item_id = ?').get(approval.item_id) as { status: string }).status, 'arrived');
     assert.equal(conversationRow().status, 'closed');
     const transcript = store.messages(conversationRow().id);
     assert.ok(transcript.length > 15);

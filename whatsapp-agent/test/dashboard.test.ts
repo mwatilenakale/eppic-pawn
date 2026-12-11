@@ -140,9 +140,10 @@ describe('ready for the office', () => {
   test('approved with everything in means exactly that', async () => {
     await completeIntake('+264811000031', 'Aina Shipanga', 'iPhone 15, 128GB, boxed, battery 95%');
     await say(OWNER, 'APPROVE');
-    // Price first: they go ahead, and the documents come in after the figure.
-    await say('+264811000031', 'yes');
-    for (let turn = 0; turn < 30 && !/that's everything/i.test(transport.to('+264811000031').at(-1) ?? ''); turn += 1) {
+    // Price first: they choose to pawn it, and the documents come in after the
+    // figure, until they are asked which day suits.
+    await say('+264811000031', 'Pawn it');
+    for (let turn = 0; turn < 30 && !/When suits you/.test(transport.to('+264811000031').at(-1) ?? ''); turn += 1) {
       if (/photo|screenshot/i.test(transport.to('+264811000031').at(-1) ?? '')) await say('+264811000031', undefined, `md${++counter}`);
       else await say('+264811000031', 'yes');
     }

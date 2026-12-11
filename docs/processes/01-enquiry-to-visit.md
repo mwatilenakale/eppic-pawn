@@ -318,16 +318,16 @@ All counted from stored conversations.
 | | Today | Target |
 |---|---|---|
 | Greeting | *"I can start a pawn application for you"* | customer language: cash for your item, what it's worth |
-| Questions | **built 10 December 2026:** step C asks only what prices it (an iPhone: 7 questions, not 18); our team is asked then; once they approve and the customer replies *YES*, the remaining checks, item photo and documents are collected on WhatsApp, and our team is told when they are in. *NO* ends it politely | — |
-| Pawn or sell at step F | the figure is the pawn loan only, and the customer is asked *YES* or *NO* | pawn, sell, or think about it |
+| Questions | **built 10–11 December 2026:** step C asks only what prices it — the lines marked *[before the price]* in the playbook, in the website's plain wording; our team is asked then; once they approve and the customer chooses pawn or sell, the remaining checks, item photo and documents are collected on WhatsApp, and our team is told when they are in. *NO* ends it politely | — |
+| Pawn or sell at step F | **built 11 December 2026:** both figures (sell = the adjusted buy-now, or the loan plus the playbook's markup), *Pawn it / Sell it / Think about it* as reply buttons inside the 24-hour window, typed answers read the same; the choice is recorded and our team told | — |
 | Screenshot shortcut | photos are read | say so in each question, so customers use it |
 | Our team sees photos | **built:** the pricing photos themselves follow the approval message, inside the owner's 24-hour window; identity and ownership documents never leave the server | — |
-| Step G — where and when | address and hours now in the playbook header; **nothing reads them yet** | the confirmation, the `/visit` page and the booking all read them from the playbook |
+| Step G — where and when | **built 11 December 2026 for WhatsApp:** the confirmation gives the address from the playbook header with a map link, that day's hours, the bring list and the reference | the `/visit` page reads them too |
 | Loan agreement | pawnbroker shown as *"Windhoek, Namibia"*, hard-coded in `src/contract/document.ts` | the address from the playbook, as the WhatsApp number already is |
-| Public holidays | not known to the system | the year's dates, plus any day the President proclaims, so none is ever offered |
-| Agreeing a visit time | not asked | *"today, or tomorrow?"* before anything else |
-| Reminders | none | the plan in step G |
-| Check-in on arrival | none | staff mark the customer arrived; reminders stop |
+| Public holidays | **listed 11 December 2026** in a table in the playbook header (to Dec 2027), never offered; **[decide]** Lukas to check them against the Gazette | — |
+| Agreeing a visit time | **built 11 December 2026:** the next two open days as buttons, then a time inside that day's hours; a reply with a new day or time moves it | — |
+| Reminders | **built 11 December 2026:** evening before (18:00), about an hour before, one follow-up an hour after a miss; never 20:00–08:00; a reply resets the plan; `visits` table records each | — |
+| Check-in on arrival | **built 11 December 2026:** *RECEIVED <ref>* marks the visit arrived, stops reminders and closes the booking thread | — |
 | Reminder template for later visits | none | one utility template approved by Meta |
 | Measures | conversations are stored | counts per step, visible to the owner |
 | An agreed counter-offer | can only be typed as a message, which changes no figure; *APPROVE* works only while pending | the owner can record the agreed figure, so the shop sees it when the customer arrives |

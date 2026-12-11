@@ -183,6 +183,12 @@ export interface Playbook {
    * direction.
    */
   enquiryPhotoDays: number | null;
+  /**
+   * Where the shop is and when it is open — the header, beside the WhatsApp
+   * number (Lukas, 10 December 2026). What a customer is offered as a visit
+   * time, and where they are told to come, is read from here.
+   */
+  shop: Shop;
   /** Documents the customer brings in (section 5). */
   requirements: string[];
   /**
@@ -261,11 +267,65 @@ export function loadPlaybook(path: string): Playbook {
     collections: readCollections(path, need(SECTIONS.collections, 'default & collections')),
     collectionService: readCollectionService(path, markdown),
     enquiryPhotoDays: readEnquiryPhotoDays(markdown),
+    shop: readShop(path, markdown),
     ...readRequirements(path, need(SECTIONS.requirements, 'requirements')),
     screening,
     detailPhotos: readDetailPhotos(path, need(SECTIONS.screening, 'item screening checklists')),
     howToCheck: readHowToCheck(path, need(SECTIONS.screening, 'item screening checklists')),
   };
+}
+
+/** Opening and closing time on one day, `HH:MM` in Windhoek time. */
+export interface OpeningHours { open: string; close: string }
+
+export interface Shop {
+  address: string;
+  /** By weekday, 0 = Sunday. Null when the shop is closed that day. */
+  hours: (OpeningHours | null)[];
+  /** Days the shop is shut although the weekday says open (the header's holiday table). */
+  holidays: { date: string; name: string }[];
+}
+
+const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+
+/**
+ * The header's address line, opening-hours table and public-holiday table.
+ *
+ * Hours rows read "Monday to Friday | 08:00 – 17:00", "Saturday | 09:00 –
+ * 15:00", "Sunday | Closed". A day no row names is closed — offering a
+ * customer a time the document never said is open is the failure to avoid.
+ * Holiday rows are "2026-12-25 | Christmas Day"; the table may be absent, in
+ * which case no holiday is known (and the diagnostics page says so).
+ */
+function readShop(path: string, markdown: string): Shop {
+  const header = markdown.slice(0, /^## /m.exec(markdown)?.index ?? markdown.length);
+  const address = /^\*{0,2}Address:\s*(.+?)\.?\*{0,2}\s*$/im.exec(header)?.[1]?.replace(/\*+$/, '').trim();
+  if (!address) throw new PlaybookError(path, 'the header gives no "Address:" line');
+
+  const hoursBlock = /opening hours/i.exec(header);
+  if (!hoursBlock) throw new PlaybookError(path, 'the header gives no opening hours');
+  const hours: (OpeningHours | null)[] = WEEKDAYS.map(() => null);
+  for (const [days = '', open = ''] of tableRows(header.slice(hoursBlock.index))) {
+    const span = plain(days).toLowerCase();
+    const range = /^(\w+)\s+to\s+(\w+)$/.exec(span);
+    const from = WEEKDAYS.indexOf(range ? range[1]! : span);
+    const to = range ? WEEKDAYS.indexOf(range[2]!) : from;
+    if (from < 0 || to < 0) continue; // "Public holidays | Closed" — handled by the holiday table
+    const times = /(\d{1,2}):(\d{2})\s*[–-]\s*(\d{1,2}):(\d{2})/.exec(open);
+    for (let day = from; day <= to; day += 1) {
+      hours[day] = times ? { open: `${times[1]!.padStart(2, '0')}:${times[2]}`, close: `${times[3]!.padStart(2, '0')}:${times[4]}` } : null;
+    }
+  }
+  if (hours.every((day) => day === null)) throw new PlaybookError(path, 'the opening hours table opens on no day');
+
+  const holidays: Shop['holidays'] = [];
+  const holidayBlock = /^\|\s*Date\s*\|\s*Public holiday/im.exec(header);
+  if (holidayBlock) {
+    for (const [date = '', name = ''] of tableRows(header.slice(holidayBlock.index))) {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(plain(date))) holidays.push({ date: plain(date), name: plain(name) });
+    }
+  }
+  return { address, hours, holidays };
 }
 
 function readWebsitePolicy(path: string, body: string): Playbook['website'] {

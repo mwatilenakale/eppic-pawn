@@ -28,10 +28,29 @@ rules in it matter for booking: when a holiday falls on a **Sunday, the
 Monday after is a holiday too** (section 1(2)); and the **President can
 declare extra holidays by proclamation** (section 1(3)) — as for President
 Geingob's funeral in February 2024, which also made the following Monday a
-holiday. **[decide]** The year's dates still need to be listed somewhere the
-system can read, in a form Lukas can add a proclaimed day to on short notice.
-Until they are, nothing stops a customer being offered a visit on a day the
-shop is shut.
+holiday. The dates are listed below, and no visit is offered on any of them.
+Add a proclaimed day as a new row; add next year's before December.
+
+| Date | Public holiday |
+|---|---|
+| 2026-12-25 | Christmas Day |
+| 2026-12-26 | Family Day |
+| 2027-01-01 | New Year's Day |
+| 2027-03-22 | Independence Day (21 March is a Sunday) |
+| 2027-03-26 | Good Friday |
+| 2027-03-29 | Easter Monday |
+| 2027-05-01 | Workers' Day |
+| 2027-05-04 | Cassinga Day |
+| 2027-05-06 | Ascension Day |
+| 2027-05-25 | Africa Day |
+| 2027-05-28 | Genocide Remembrance Day |
+| 2027-08-26 | Heroes' Day |
+| 2027-12-10 | Human Rights Day |
+| 2027-12-25 | Christmas Day |
+| 2027-12-27 | Family Day (26 December is a Sunday) |
+
+Listed from the Act and the 2024 proclamation of 28 May, 11 December 2026 —
+**[decide]** Lukas to check them against the Government Gazette.
 
 **Customers are told "our team", never a name.** Every message a customer
 reads says the decision is our team's — not Lukas's. He is named freely in

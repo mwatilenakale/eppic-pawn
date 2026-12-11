@@ -1142,6 +1142,30 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE value_checks ADD COLUMN cache TEXT CHECK (cache IN ('hit', 'miss'));
   ALTER TABLE value_checks ADD COLUMN duration_ms INTEGER CHECK (duration_ms >= 0);
   `,
+
+  // 30 — the visit a customer agreed after accepting a figure (process spec
+  // 01, steps F and G; Lukas, 11 December 2026). `choice` is pawn or sell, as
+  // they chose it. `visit_at` is a UTC instant; the customer was told the
+  // Windhoek clock time. `reminders` is the plan as sent — each entry's kind,
+  // when it went, and whether it went — so a reminder is never sent twice and
+  // the record shows every one. `arrived_at` is the check-in that stops them.
+  `
+  CREATE TABLE visits (
+    id              TEXT PRIMARY KEY,
+    item_id         TEXT NOT NULL REFERENCES items(id),
+    conversation_id TEXT REFERENCES conversations(id),
+    approval_id     TEXT REFERENCES approvals(id),
+    choice          TEXT NOT NULL CHECK (choice IN ('pawn', 'sell')),
+    visit_at        TEXT NOT NULL,
+    status          TEXT NOT NULL DEFAULT 'booked' CHECK (status IN ('booked', 'arrived', 'missed', 'cancelled', 'moved')),
+    reminders       TEXT NOT NULL DEFAULT '[]',
+    arrived_at      TEXT,
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL
+  );
+  CREATE INDEX visits_status ON visits(status, visit_at);
+  CREATE INDEX visits_item ON visits(item_id);
+  `,
 ];
 
 

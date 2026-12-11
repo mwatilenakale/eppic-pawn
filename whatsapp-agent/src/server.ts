@@ -159,6 +159,8 @@ export function buildServer(
   // through the router's delivery path so a failure reaches the owner. Only on a
   // database this server opened itself: a test's store gets no timer.
   const stopCollections = ownsStore ? new CollectionsScheduler(store, router.collections).start() : () => {};
+  // Visit reminders (process spec 01, the reminder plan) — same rule: never on a test's store.
+  const stopVisitReminders = ownsStore ? router.visitReminders.start() : () => {};
   const inFlight = new Set<Promise<void>>();
   const mailer = overrides.verificationMailer ?? verificationMailer(config);
   const server = createServer((request, response) => {
@@ -174,6 +176,7 @@ export function buildServer(
     stopRefresh();
     stopRetention();
     stopCollections();
+    stopVisitReminders();
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
     await Promise.allSettled([...inFlight]);
     if (ownsStore) store.close();

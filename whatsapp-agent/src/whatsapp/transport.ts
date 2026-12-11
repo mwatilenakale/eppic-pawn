@@ -276,6 +276,8 @@ export class MemoryTransport implements WhatsAppTransport {
 
   async sendButtons(message: OutboundButtons): Promise<string> {
     this.buttons.push(message);
+    // The body is read like any other message; the transcript shows it.
+    this.sent.push({ to: message.to, body: message.body, about: message.about, kind: message.kind });
     return `local.buttons.${this.buttons.length}`;
   }
   readonly media = new Map<string, DownloadedMedia>();

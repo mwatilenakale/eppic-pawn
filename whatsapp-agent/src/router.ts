@@ -9,7 +9,9 @@
 
 import type { Rules } from './playbook/index.ts';
 import type { Store, User } from './store/index.ts';
-import { IntakeAgent, initialState, type IntakeState, type IntakeSubmission } from './intake/agent.ts';
+import { IntakeAgent, initialState, OFFER_BUTTONS, type IntakeState, type IntakeSubmission } from './intake/agent.ts';
+import { VisitBook } from './visits/index.ts';
+import { VisitReminders } from './visits/reminders.ts';
 import { CategoryGate, parseCategoryReply, type CategoryDecisionResult } from './intake/unknown.ts';
 import { OTHER } from './intake/questions.ts';
 import { HandoverDesk, detectHandover, parseHandoverCommand, type Handover } from './intake/handover.ts';
@@ -39,7 +41,7 @@ import { referenceFor } from './reference.ts';
 import { ReleaseGate, parseReleaseCommand } from './approval/release.ts';
 import { AgreedFigure, parseAgreedCommand } from './approval/agreed.ts';
 import { approvalButtons, parseApprovalButton, askAmount, askReason, referenceOfAsk, isBareAmount, readsAsReason, ASK_OPEN_MS } from './approval/buttons.ts';
-import { WindowAwareTransport, type WhatsAppTransport, type OutboundMessage } from './whatsapp/transport.ts';
+import { MOST_REPLY_BUTTONS, REPLY_BUTTON_BODY_LIMIT, REPLY_BUTTON_TITLE_LIMIT, WindowAwareTransport, type WhatsAppTransport, type OutboundMessage } from './whatsapp/transport.ts';
 import { Collections } from './book/collections.ts';
 import { QuoteService } from './valuator/quotes.ts';
 import type { EstimateInput } from './valuator/prompt.ts';
@@ -87,6 +89,7 @@ export interface RouterOptions {
 export class AgentRouter {
   /** Callable by the future scheduler; construction never starts a timer. */
   readonly collections: Collections;
+  readonly visitReminders: VisitReminders;
   readonly #store: Store;
   readonly #transport: WhatsAppTransport;
   readonly #intake: IntakeAgent;
@@ -127,7 +130,10 @@ export class AgentRouter {
       lastInboundAt: (phone) => options.store.lastInboundAt(phone), clock: options.clock, onFailure,
     }), options.store);
     this.collections = new Collections(options.store, options.rules, options.transport, { clock: options.clock, onFailure });
-    this.#intake = new IntakeAgent(options.store, options.rules);
+    this.#intake = new IntakeAgent(options.store, options.rules, options.clock);
+    // Visit reminders through the same window-aware path as every other
+    // customer message (spec 01, reminder plan). The server starts its timer.
+    this.visitReminders = new VisitReminders(options.store, this.#transport, options.clock);
     this.#approvals = new ApprovalWorkflow(options.store, options.rules);
     this.#ownerPhone = options.ownerPhone;
     this.#owner = options.store.ensureUser({
@@ -314,7 +320,11 @@ export class AgentRouter {
     }
 
     // A profile nickname must not overwrite a customer's stated or signed name.
-    for (const reply of outcome.replies) await this.#transport.sendText({ to: event.from, body: reply });
+    const lastReply = outcome.replies.length - 1;
+    for (const [index, reply] of outcome.replies.entries()) {
+      if (index === lastReply && outcome.buttons?.length) await this.#sendChoices(event.from, reply, outcome.buttons);
+      else await this.#transport.sendText({ to: event.from, body: reply });
+    }
 
     // "Can we take a smartwatch?" — a question, not an approval request.
     for (const message of outcome.ownerMessages ?? []) {
@@ -413,6 +423,26 @@ export class AgentRouter {
     await this.#transport.sendText({ to: this.#ownerPhone, body: request.ownerMessage, about: submission.conversationId, kind: 'approval' });
     await this.#sendItemPhotos(submission.item.id, request.reference, submission.conversationId);
     await this.#sendApprovalButtons(request.reference, request.valuation?.suggestedLoanCents ?? null, submission.conversationId);
+  }
+
+  /**
+   * A customer question with tap-to-answer buttons (spec 01, steps F and G).
+   * The buttons are a convenience: where they cannot go — no support, a body
+   * over Meta's limit, outside the 24-hour window — the same words go as
+   * text, and a typed answer is read the same way.
+   */
+  async #sendChoices(to: string, body: string, buttons: { id: string; title: string }[]): Promise<void> {
+    const fits = buttons.length <= MOST_REPLY_BUTTONS && body.length <= REPLY_BUTTON_BODY_LIMIT
+      && buttons.every((button) => button.title.length <= REPLY_BUTTON_TITLE_LIMIT);
+    if (this.#transport.sendButtons && fits) {
+      try {
+        await this.#transport.sendButtons({ to, body, buttons, kind: 'reply' });
+        return;
+      } catch (error) {
+        logError('customer.buttons_not_sent', error);
+      }
+    }
+    await this.#transport.sendText({ to, body });
   }
 
   /**
@@ -680,7 +710,14 @@ export class AgentRouter {
    * the AI: the keyword triggers, exactly as before.
    */
   async #handOverIfNeeded(event: InboundEvent, text: string, note: string | undefined, understood: import('./brain/types.ts').Understanding | null): Promise<boolean> {
-    const keyword = detectHandover(text);
+    let keyword = detectHandover(text);
+    // While a visit is being arranged, "can you do 10?", "how about Tuesday"
+    // and "make it 4pm" are about the time, not the figure. Haggling still
+    // names money — a currency or an amount — and still goes to a person.
+    if (keyword?.reason === 'negotiating' && !/owner-only/.test(keyword.why) && this.#arrangingAVisit(event.from)
+      && !/n\$|\bnad\b|\bdollars?\b|\bmoney\b|\bprice\b|\boffer\b|\bmore\b|\d{3,}/i.test(text.replace(/\d{1,2}[:h.]\d{2}/g, ''))) {
+      keyword = null;
+    }
     const always = keyword && (keyword.reason === 'ownership' || /owner-only decision command/.test(keyword.why)) ? keyword : null;
     let handover: Handover | null;
     if (understood) {
@@ -691,6 +728,15 @@ export class AgentRouter {
     }
     if (!handover) return false;
     return this.#handedToAPerson(event, handover, note);
+  }
+
+  /** Whether this customer's open conversation is choosing or holding a visit time. */
+  #arrangingAVisit(phone: string): boolean {
+    const customer = this.#store.customerByPhone(phone);
+    const state = customer ? this.#store.activeConversation(customer.id)?.state : null;
+    if (!state) return false;
+    const step = (JSON.parse(state) as IntakeState).step;
+    return step === 'booking-day' || step === 'booking-time' || step === 'booked';
   }
 
   async #handedToAPerson(event: InboundEvent, handover: Handover, note?: string): Promise<boolean> {
@@ -1010,13 +1056,15 @@ export class AgentRouter {
 
     if (result.customerMessage && result.customerPhone) {
       const conversationId = result.approval?.conversation_id;
-      // Price first, then the rest (Lukas, 10 December 2026): an approved
-      // figure with checks and documents still to come keeps the thread
-      // open and asks the customer whether to go ahead. Anything else —
-      // a decline, or nothing left to ask — closes it as before.
+      // Step F (process spec 01; Lukas, 10 and 11 December 2026): an
+      // approved figure keeps the WhatsApp thread open and asks pawn it,
+      // sell it, or think about it — then the remaining details, then a
+      // visit. Without an intake conversation to carry that (a decline, or
+      // an application from elsewhere) the message stands as it was.
       const offered = result.approval?.status === 'approved' && conversationId ? this.#intake.offerMade(conversationId) : false;
-      const body = offered ? result.customerMessage.replace(ARRANGE_A_TIME, GO_AHEAD) : result.customerMessage;
-      await this.#transport.sendText({ to: result.customerPhone, body });
+      const body = offered ? (result.offerMessage ?? result.customerMessage.replace(ARRANGE_A_TIME, GO_AHEAD)) : result.customerMessage;
+      if (offered) await this.#sendChoices(result.customerPhone, body, OFFER_BUTTONS);
+      else await this.#transport.sendText({ to: result.customerPhone, body });
 
       // Keep the customer's own transcript complete.
       if (conversationId) {
@@ -1175,6 +1223,12 @@ export class AgentRouter {
 
     const result = recordReceipt(this.#store, command, actor, {
       onReceived: (itemId, approvalId) => {
+        // Check-in (spec 01, reminder plan): they are here, so every
+        // reminder stops, and the booking conversation is finished.
+        const visit = new VisitBook(this.#store).arrived(itemId, actor.id);
+        if (visit?.conversation_id && this.#store.conversationById(visit.conversation_id)?.status === 'active') {
+          this.#store.closeConversation(visit.conversation_id);
+        }
         // The inspection becomes real work the moment the item is here.
         // docs/tasks/002 put this at approval time; receipt is the better
         // trigger now that there is one, because a queue full of items that
