@@ -1171,6 +1171,15 @@ export const MIGRATIONS: string[] = [
   CREATE INDEX visits_status ON visits(status, visit_at);
   CREATE INDEX visits_item ON visits(item_id);
   `,
+
+  // 31 — collection asked for on the website (process review T10; Lukas,
+  // 11 December 2026). Where in Windhoek, and the fee the customer ticked to
+  // accept — the playbook's fixed N$70.00 at the time, kept as they saw it.
+  // Both stay NULL for an office visit.
+  `
+  ALTER TABLE web_applications ADD COLUMN collection_address TEXT;
+  ALTER TABLE web_applications ADD COLUMN collection_fee_cents INTEGER CHECK (collection_fee_cents >= 0);
+  `,
 ];
 
 

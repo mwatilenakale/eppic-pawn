@@ -92,7 +92,7 @@ test('gaps remain outstanding after submission; remote intake creates no loan or
   const pending=await fetch(base+app.path,{headers:{cookie:app.cookie}});
   assert.match(await pending.text(),/outstanding requirements remain outstanding/);
   const plan=buildQuestionPlan(loadRules(),'phones','iphone');
-  const answers:Record<string,string>={csrf:app.csrf,intent:'save',visit:'home'};
+  const answers:Record<string,string>={csrf:app.csrf,intent:'save',visit:'home',collection_fee:'accept',collection_address:'5 Nelson Mandela Ave, Klein Windhoek'};
   for(const q of plan.questions) {
     if(q.kind==='photo' && q.photoKind) assert.equal((await upload(app,q.photoKind)).status,303);
     else answers[q.id]=q.kind==='confirm'?'not sure':'Fixture response';
@@ -103,6 +103,30 @@ test('gaps remain outstanding after submission; remote intake creates no loan or
   assert.equal(row.status,'submitted');assert.equal(row.visit,'home');
   assert.equal(store.db.prepare('SELECT COUNT(*) n FROM ledger_entries').get()!.n,0);
   assert.equal(transport.sent.length,0,'no outbound messages from website submissions');
+});
+test('collection is saved only with the fee accepted and an address in Windhoek',async()=>{
+  const app=await application();const id=app.path.split('/').pop()!;
+  const form=await (await fetch(base+app.path,{headers:{cookie:app.cookie}})).text();
+  assert.match(form,/I accept the collection fee of N\$70\.00/);
+  assert.match(form,/Outside Windhoek\? Contact us to discuss availability and make arrangements\./);
+  const noFee=await post(app.path,{csrf:app.csrf,intent:'save',visit:'home',collection_address:'5 Nelson Mandela Ave, Klein Windhoek'},app.cookie);
+  assert.equal(noFee.status,400);assert.match(await noFee.text(),/tick to accept the N\$70\.00 fee/);
+  const noAddress=await post(app.path,{csrf:app.csrf,intent:'save',visit:'home',collection_fee:'accept'},app.cookie);
+  assert.equal(noAddress.status,400);assert.match(await noAddress.text(),/your address in Windhoek/);
+  let row=store.db.prepare('SELECT * FROM web_applications WHERE id=?').get(id)!;
+  assert.equal(row.visit,'shop','nothing was saved');assert.equal(row.collection_fee_cents,null);
+  assert.equal((await post(app.path,{csrf:app.csrf,intent:'save',visit:'home',collection_fee:'accept',collection_address:'5 Nelson Mandela Ave, Klein Windhoek'},app.cookie)).status,303);
+  row=store.db.prepare('SELECT * FROM web_applications WHERE id=?').get(id)!;
+  assert.equal(row.visit,'home');assert.equal(row.collection_fee_cents,7000);assert.equal(row.collection_address,'5 Nelson Mandela Ave, Klein Windhoek');
+  assert.equal((await post(app.path,{csrf:app.csrf,intent:'save',visit:'shop'},app.cookie)).status,303);
+  row=store.db.prepare('SELECT * FROM web_applications WHERE id=?').get(id)!;
+  assert.equal(row.collection_fee_cents,null,'an office visit carries no fee');
+});
+test('a vehicle is offered the office only, and a forged collection request is refused',async()=>{
+  const app=await application();store.db.prepare("UPDATE prechecks SET category_slug='cars', variant=NULL WHERE id=?").run(app.id);
+  const form=await (await fetch(base+app.path,{headers:{cookie:app.cookie}})).text();
+  assert.doesNotMatch(form,/value="home"/);assert.match(form,/we don't collect vehicles/);
+  assert.equal((await post(app.path,{csrf:app.csrf,intent:'save',visit:'home',collection_fee:'accept',collection_address:'5 Nelson Mandela Ave'},app.cookie)).status,400);
 });
 test('high-value ownership rules cannot be satisfied by declaration alone',async()=>{
   const app=await application();store.db.prepare('UPDATE prechecks SET quote_market_cents=? WHERE id=?').run(10000000,app.id);

@@ -12,13 +12,15 @@ import { proofOfPurchaseFor } from '../requirements.ts';
 import { evidenceFormat } from '../whatsapp/media.ts';
 import { can } from '../staff/access.ts';
 import { escapeHtml as esc } from '../html.ts';
-import { page } from './pages.ts';
+import { OUTSIDE_WINDHOEK, page } from './pages.ts';
+import { formatAmount } from '../money.ts';
 import type { VerificationMailer } from './email.ts';
 
 interface Application {
   id: string; precheck_id: string; session_hash: string; expires_at: number;
   name: string; phone: string; email: string; option: 'pawn' | 'sell';
   amount_cents: number; answers: string; visit: 'shop' | 'home'; status: 'draft' | 'submitted';
+  collection_address: string | null; collection_fee_cents: number | null;
   email_verified_at: string | null;
   review_stage: 'pending' | 'reviewing' | 'visit-requested';
 }
@@ -83,6 +85,32 @@ function send(res: ServerResponse, status: number, text: string, html = false): 
 }
 function files(store: Store, id: string): Upload[] {
   return store.db.prepare('SELECT * FROM web_application_uploads WHERE application_id=? ORDER BY created_at').all(id) as unknown as Upload[];
+}
+/**
+ * Whether this item may be collected at all. Playbook section 9: vehicles
+ * are never collected, so a car application is offered the office only —
+ * the same rule WhatsApp applies.
+ */
+function collectable(store: Store, rules: Rules, app: Application): boolean {
+  return !(store.precheck(app.precheck_id)!.category_slug === 'cars' && rules.playbook.collectionService.vehiclesExcluded);
+}
+/**
+ * The final-checks choice (spec 01 step G; process review T10). Collection is
+ * within Windhoek only, at the playbook's fixed fee, and is not saved unless
+ * the customer has ticked to accept that fee and said where (Lukas, 11
+ * December 2026). Plain HTML, no script: both fields sit under the choice and
+ * the server enforces them.
+ */
+function visitChoice(store: Store, rules: Rules, app: Application): string {
+  const fee = formatAmount(rules.playbook.collectionService.feeCents);
+  const office = `<option value="shop">Bring it to our office for final checks</option>`;
+  if (!collectable(store, rules, app)) {
+    return `<label class="input-label" for="visit">How would you like to do the final checks?</label><select class="input" name="visit" id="visit">${office}</select><p>A vehicle is checked at our office — we don't collect vehicles.</p>`;
+  }
+  return `<label class="input-label" for="visit">How would you like to do the final checks?</label><select class="input" name="visit" id="visit">${office}<option value="home"${app.visit === 'home' ? ' selected' : ''}>Request assessment and collection at my location within Windhoek (fee ${fee})</option></select>
+    <div class="input-group"><label class="input-label" for="collection_address">For collection: your address in Windhoek</label><textarea class="input" id="collection_address" name="collection_address" maxlength="300">${esc(app.collection_address ?? '')}</textarea></div>
+    <p><label><input type="checkbox" name="collection_fee" value="accept"${app.collection_fee_cents !== null ? ' checked' : ''}> For collection: I accept the collection fee of ${fee}</label></p>
+    <p>${esc(OUTSIDE_WINDHOEK)}</p>`;
 }
 function applicationPlan(store: Store, rules: Rules, app: Application) {
   const precheck = store.precheck(app.precheck_id)!;
@@ -200,7 +228,7 @@ function customerPage(store: Store, rules: Rules, app: Application, secret: stri
     ${outstanding.length ? `<details><summary>View ${outstanding.length} outstanding checks and uploads</summary><ul class="plain">${outstanding.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></details>` : ''}
     <p>Application reference: <code>${esc(app.id)}</code>. Keep this reference. Browser access expires after seven days; <a href="/application/login">request a fresh email link</a> if needed. Your email is verified for access; your phone and identity still need staff verification.</p></div>
     <form class="card" action="${action}" method="post">${hidden}<h2>Detailed item checks</h2><p>Answer what you know. “No” or “not sure” flags something for staff to check; it never establishes approval.</p><p>${esc(rules.playbook.website.resetSafety)}</p>
-    ${questions}<label class="input-label" for="visit">How would you like to proceed?</label><select class="input" name="visit" id="visit"><option value="shop">Bring it to our office for final checks</option><option value="home"${app.visit === 'home' ? ' selected' : ''}>Request assessment and collection at my location (Windhoek; fee confirmed before booking)</option></select><p>${esc(rules.playbook.website.homeAssistance)}</p><button class="btn btn-primary" name="intent" value="save">Save answers</button></form>
+    ${questions}${visitChoice(store, rules, app)}<p>${esc(rules.playbook.website.homeAssistance)}</p><button class="btn btn-primary" name="intent" value="save">Save answers</button></form>
     <div class="card"><h2>Upload documents and item pictures</h2><p>Required: ${esc(rules.playbook.requirements.find(r=>/^id\b|copy of id/i.test(r)) ?? 'ID document')}. Staff compare this with the original ID and the customer during inspection. Uploads are encrypted and restricted to your application and authorised staff. Uploading a document does not verify it.</p><ul class="plain">${uploads.map(f=>`<li>${esc(kinds.get(f.kind) ?? f.kind)} — received</li>`).join('')}</ul>
     ${store.media ? `<form action="${action}/upload" method="post" enctype="multipart/form-data">${hidden}<label for="kind">Document or photo type</label><select class="input" id="kind" name="kind">${[...kinds].map(([k,v])=>`<option value="${esc(k)}">${esc(v)}</option>`).join('')}</select><label for="file">Choose JPEG, PNG, WebP or PDF (maximum 5 MB)</label><input class="input" id="file" name="file" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" required><button class="btn btn-secondary">Upload securely</button></form>` : '<p>Secure upload storage is unavailable. Please contact staff; do not send documents through an unsecured form.</p>'}</div>
     <form class="card" action="${action}" method="post">${hidden}<p>Submit saved answers and uploads for review, even if something is outstanding. Missing evidence remains required; this does not waive a document or create a loan, agreement or payment.</p><button class="btn btn-primary" name="intent" value="submit">Submit for staff review</button></form><form method="post" action="${action}/logout">${hidden}<button class="btn btn-secondary">Sign out of this application</button></form>`, rules.playbook.whatsapp);
@@ -275,7 +303,7 @@ export async function applicationRequest(req: IncomingMessage, res: ServerRespon
       res.writeHead(200,{'content-type':'application/octet-stream','content-disposition':'attachment; filename="evidence.bin"','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','content-security-policy':"default-src 'none'; sandbox"});res.end(content);return true;
     }
     const plan = applicationPlan(store,rules,app);
-    send(res,200,page('Review website application',`<h1>Review ${esc(app.name)}</h1><p>${esc(app.phone)} · ${esc(app.email)} (${app.email_verified_at ? 'email verified; identity and phone unverified' : 'email not verified'})</p><p>${esc(app.option)} · ${esc(app.visit)} · ${esc(app.status)}</p><h2>Submitted answers</h2><dl>${plan.questions.filter(q=>q.kind!=='photo').map(q=>`<dt>${esc(q.ask)}</dt><dd>${esc((JSON.parse(app.answers) as Record<string,string>)[q.id] ?? 'Not answered')}</dd>`).join('')}</dl><h2>Evidence</h2><ul>${uploads.map(f=>f.discarded_at?`<li>${esc(f.kind)} (${f.bytes} bytes) — received ${esc(f.created_at.slice(0,10))}; file deleted ${esc(f.discarded_at.slice(0,10))} when the enquiry ended</li>`:`<li><a href="${url.pathname}/file/${f.id}">${esc(f.kind)} (${f.bytes} bytes)</a></li>`).join('')}</ul><h2>Physical inspection</h2><p>Compare the ID with the customer — and, for a vehicle, with the certified copy. Uploaded evidence and self-reported answers are not verification. Do not approve or disburse from this screen.</p><ul>${plan.inPersonChecks.map(c=>`<li>${esc(c.text)}</li>`).join('')}</ul><p>${esc(rules.playbook.website.resetSafety)} Follow the existing inspection and owner approval workflow.</p><h2>Review progress</h2><p>This does not approve an offer, acceptance, inspection or agreement.</p><form method="post"><input type="hidden" name="csrf" value="${staff[1]}"><label for="stage">Staff review stage</label><select class="input" name="stage" id="stage">${[['pending','Pending review'],['reviewing','Review started'],['visit-requested','Request customer visit']].map(([v,l])=>`<option value="${v}"${app.review_stage===v?' selected':''}>${l}</option>`).join('')}</select><button class="btn btn-secondary">Save review stage</button></form><h2>Outstanding</h2><ul>${missing(store,rules,app,uploads).map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`,rules.playbook.whatsapp),true);return true;
+    send(res,200,page('Review website application',`<h1>Review ${esc(app.name)}</h1><p>${esc(app.phone)} · ${esc(app.email)} (${app.email_verified_at ? 'email verified; identity and phone unverified' : 'email not verified'})</p><p>${esc(app.option)} · ${app.visit === 'home' ? `collection at ${esc(app.collection_address ?? '(no address)')}${app.collection_fee_cents !== null ? ` · fee ${esc(formatAmount(app.collection_fee_cents))} accepted by the customer` : ''}` : 'office'} · ${esc(app.status)}</p><h2>Submitted answers</h2><dl>${plan.questions.filter(q=>q.kind!=='photo').map(q=>`<dt>${esc(q.ask)}</dt><dd>${esc((JSON.parse(app.answers) as Record<string,string>)[q.id] ?? 'Not answered')}</dd>`).join('')}</dl><h2>Evidence</h2><ul>${uploads.map(f=>f.discarded_at?`<li>${esc(f.kind)} (${f.bytes} bytes) — received ${esc(f.created_at.slice(0,10))}; file deleted ${esc(f.discarded_at.slice(0,10))} when the enquiry ended</li>`:`<li><a href="${url.pathname}/file/${f.id}">${esc(f.kind)} (${f.bytes} bytes)</a></li>`).join('')}</ul><h2>Physical inspection</h2><p>Compare the ID with the customer — and, for a vehicle, with the certified copy. Uploaded evidence and self-reported answers are not verification. Do not approve or disburse from this screen.</p><ul>${plan.inPersonChecks.map(c=>`<li>${esc(c.text)}</li>`).join('')}</ul><p>${esc(rules.playbook.website.resetSafety)} Follow the existing inspection and owner approval workflow.</p><h2>Review progress</h2><p>This does not approve an offer, acceptance, inspection or agreement.</p><form method="post"><input type="hidden" name="csrf" value="${staff[1]}"><label for="stage">Staff review stage</label><select class="input" name="stage" id="stage">${[['pending','Pending review'],['reviewing','Review started'],['visit-requested','Request customer visit']].map(([v,l])=>`<option value="${v}"${app.review_stage===v?' selected':''}>${l}</option>`).join('')}</select><button class="btn btn-secondary">Save review stage</button></form><h2>Outstanding</h2><ul>${missing(store,rules,app,uploads).map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`,rules.playbook.whatsapp),true);return true;
   }
   const match = /^\/application\/([a-f0-9-]{36})(\/upload|\/logout)?$/.exec(url.pathname);
   if (!match) return false;
@@ -332,7 +360,22 @@ export async function applicationRequest(req: IncomingMessage, res: ServerRespon
           for(const id of q.covers) answers[id]=value;
         }
         const visit=form.get('visit');if(!['shop','home'].includes(visit ?? '')) {send(res,400,'Invalid visit choice');return true;}
-        store.db.prepare("UPDATE web_applications SET answers=?,visit=?,status='draft',updated_at=? WHERE id=?").run(JSON.stringify(answers),visit!,new Date().toISOString(),app.id);
+        let address:string|null=null, fee:number|null=null;
+        if(visit==='home') {
+          if(!collectable(store,rules,app)) {send(res,400,'Vehicles are checked at our office; we do not collect them');return true;}
+          address=(form.get('collection_address') ?? '').trim();
+          if(address.length>300) {send(res,400,'Invalid address');return true;}
+          // Nothing is saved: the page comes back with the answers they had
+          // and says what is missing, so a collection is never recorded
+          // without the fee accepted and somewhere to go.
+          if(address.length<5 || form.get('collection_fee')!=='accept') {
+            send(res,400,customerPage(store,rules,app,secret,address.length<5 ? 'For collection, please give your address in Windhoek.' : `For collection, please tick to accept the ${formatAmount(rules.playbook.collectionService.feeCents)} fee — or choose to bring it to our office.`),true);
+            return true;
+          }
+          fee=rules.playbook.collectionService.feeCents;
+        }
+        store.db.prepare("UPDATE web_applications SET answers=?,visit=?,collection_address=?,collection_fee_cents=?,status='draft',updated_at=? WHERE id=?").run(JSON.stringify(answers),visit!,address,fee,new Date().toISOString(),app.id);
+        if(visit==='home') store.audit({actor:'website',action:'collection.fee_confirmed',entity:'web_application',entityId:app.id,details:{feeCents:fee}});
       } else {send(res,400,'Invalid action');return true;}
     }
     res.writeHead(303,{location:`/application/${app.id}`,'cache-control':'no-store','referrer-policy':'no-referrer'});res.end();
