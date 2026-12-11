@@ -1145,7 +1145,9 @@ export const MIGRATIONS: string[] = [
 
   // 30 — the visit a customer agreed after accepting a figure (process spec
   // 01, steps F and G; Lukas, 11 December 2026). `choice` is pawn or sell, as
-  // they chose it. `visit_at` is a UTC instant; the customer was told the
+  // they chose it. `place` is the office, or collection at the customer's
+  // `address` within Windhoek for the `fee_cents` they confirmed before it was
+  // booked (Lukas, 11 December 2026). `visit_at` is a UTC instant; the customer was told the
   // Windhoek clock time. `reminders` is the plan as sent — each entry's kind,
   // when it went, and whether it went — so a reminder is never sent twice and
   // the record shows every one. `arrived_at` is the check-in that stops them.
@@ -1156,6 +1158,9 @@ export const MIGRATIONS: string[] = [
     conversation_id TEXT REFERENCES conversations(id),
     approval_id     TEXT REFERENCES approvals(id),
     choice          TEXT NOT NULL CHECK (choice IN ('pawn', 'sell')),
+    place           TEXT NOT NULL DEFAULT 'office' CHECK (place IN ('office', 'collection')),
+    address         TEXT,
+    fee_cents       INTEGER CHECK (fee_cents >= 0),
     visit_at        TEXT NOT NULL,
     status          TEXT NOT NULL DEFAULT 'booked' CHECK (status IN ('booked', 'arrived', 'missed', 'cancelled', 'moved')),
     reminders       TEXT NOT NULL DEFAULT '[]',

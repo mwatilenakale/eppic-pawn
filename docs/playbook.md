@@ -10,9 +10,18 @@ FNB financing for this because of the conflict of interest).
 | Day | Open |
 |---|---|
 | Monday to Friday | 08:00 – 17:00 |
-| Saturday | 09:00 – 15:00 |
+| Saturday | 08:00 – 17:00 |
 | Sunday | Closed |
 | Public holidays | Closed |
+
+**Where we work.** The office is in Windhoek, and **collection — coming to a
+customer for the final checks and taking the item — is offered within
+Windhoek only** (section 9, "Collecting an item from a customer"). That limit
+is the collection service's, not the business's: we may arrange assistance or
+complete agreements elsewhere when travelling or working with local contacts.
+So never describe the shop as "Windhoek only". Customers elsewhere are told:
+*"Outside Windhoek? Contact us to discuss availability and make
+arrangements."* Lukas, 11 December 2026.
 
 Lukas, 10 December 2026. Kept here, not in code, like the WhatsApp number:
 the address goes on every loan agreement, the website and the message telling
@@ -20,8 +29,8 @@ a customer where to come, and a copy typed into any of those goes stale the
 day the shop moves. The same goes for the hours, which decide what visit
 times a customer is offered and when reminders may be sent. Change them here.
 
-Saturdays are open: *"I really don't want to work on Saturdays. Okay, we are
-open on Saturdays actually, from 9 to 3."* Closing them is one line above.
+Saturdays are open the same hours as weekdays, 08:00–17:00 (Lukas, 11
+December 2026; previously 09:00–15:00). Changing them is one line above.
 
 Public holidays are Namibia's, under the Public Holidays Act 26 of 1990. Two
 rules in it matter for booking: when a holiday falls on a **Sunday, the
@@ -287,15 +296,28 @@ now said it himself, so the marker is gone.
 
 Documents to bring:
 
-- Certified copy of ID
+- ID — clear photos of it are enough; for a vehicle, a certified copy
 - Proof of ownership
 - Signed agreement
 - Police declaration of ownership — only if there is no proof of ownership
 
-Certification is required only once the customer chooses Pawn or Sell outright,
-never for an anonymous preliminary estimate. Staff compare the original ID with
-the certified copy and the customer during physical inspection. This is Eppic's
-approved business requirement, not a statement about a legal requirement.
+**When.** No ID or document is asked for to give an estimate or a
+preliminary offer — those come from the item photos and its specifications.
+The ID and the documents are asked for **once the customer accepts the
+preliminary offer** (pawn or sell), and collected, with the draft agreement
+prepared, ahead of the final inspection, so everything is ready the moment the
+item passes its checks. Lukas, 11 December 2026.
+
+**Which ID.** For ordinary items, clear photographs of the ID are sufficient.
+A **vehicle** needs a certified copy of the ID. Staff compare the ID with the
+customer during the final checks. This is Eppic's approved business
+requirement, not a statement about a legal requirement.
+
+**What accepting does not do.** Accepting a preliminary offer, or having a
+draft agreement prepared, bypasses nothing: the item is still physically
+inspected, received, and released by Lukas before anything is signed. Only
+Lukas approves a financial offer and its acceptance; signing follows the
+required checks and his approval.
 
 The customer must also be able to confirm:
 
@@ -366,12 +388,14 @@ So the two ends are deliberately different, and that is the point:
 
 ## 6. Item screening checklists
 
-**Asked before the price.** A check, detail photo or declaration marked
-**[before the price]** is asked before the customer is given a figure;
-everything else is asked once they have accepted it — still on WhatsApp,
-still before the visit. Lukas, 11 December 2026: which questions come first
-is decided here, line by line, not in code. Move the marker to change it. The
-documents in section 5 always come after the figure.
+**Asked before the price.** The item photos and its specifications come
+first — the general photo and every detail photo below — because they are what
+the preliminary assessment and offer are made from. A check or declaration
+marked **[before the price]** is asked before the figure too; everything else
+is asked once the customer has accepted it — still on WhatsApp, still before
+the final checks. Lukas, 11 December 2026: which questions come first is
+decided here, line by line, not in code. Move the marker to change it. The
+ID and documents in section 5 always come after the figure.
 
 **Cars**
 - Paid off [before the price], registered in the borrower's own name [before the price]; certified copy of ID, car papers
@@ -421,39 +445,40 @@ what makes section 7's "the in-person visit becomes confirmation, not data
 collection" true.
 
 Each line below is `kind: what the customer is asked to send`. The agent asks
-for them one at a time: those marked **[before the price]** before the figure,
-the rest after the general photo of the item and before the documents. They are not optional in the sense of being skippable silently —
+for them one at a time, straight after the general photo of the item and
+before the figure (Lukas, 11 December 2026: "Ask for item photos and
+specifications first"). They are not optional in the sense of being skippable silently —
 the same ask-twice-then-carry-the-gap rule applies as for any document.
 
 **Cars**
-- odometer: a photo of the dashboard with the ignition on, showing the mileage [before the price]
+- odometer: a photo of the dashboard with the ignition on, showing the mileage
 - vin-plate: a photo of the VIN plate or sticker (usually the door frame or
   windscreen)
 
 **Phones (iPhone / Android)**
 - battery: a screenshot of the battery health screen — on an iPhone,
   Settings > Battery > Battery Health; on Android, the battery section in
-  Settings or the phone's own diagnostics [before the price]
+  Settings or the phone's own diagnostics
 - model-screen: a screenshot of the settings screen showing the exact model
-  and the storage size [before the price]
+  and the storage size
 - imei: a photo of the IMEI — dial `*#06#` and photograph what comes up
 
 **TVs**
 - back-label: a photo of the back of the TV, close enough to read the model
-  and serial number on the label [before the price]
+  and serial number on the label
 - screen-on: a photo of the screen switched on and showing a picture, taken
   straight on
 
 **Laptops**
 - specs-screen: a screenshot of the system information — model, processor,
-  memory and storage [before the price]
+  memory and storage
 - underside-label: a photo of the label underneath the laptop showing the
-  model and serial number [before the price]
+  model and serial number
 
 **Consoles**
 - back-label: a photo of the label on the back or underneath, showing the
-  model and serial number [before the price]
-- storage-screen: a photo of the storage/system information screen [before the price]
+  model and serial number
+- storage-screen: a photo of the storage/system information screen
 
 **[decide]** — the TV and phone lines are Lukas's own words. The rest (cars,
 consoles, the IMEI line, and which of these the shop can realistically expect
@@ -581,11 +606,31 @@ simply gets no hint, which is the behaviour before this existed.
 Goal: as much of the checklist above happens *before* the customer walks
 in, so in-person time is minimal.
 
-- Customer applies through a website/chat: declares the item, answers the
-  category checklist, uploads photos (item, box, ID, proof of ownership).
-- He pre-screens it remotely and, if it looks acceptable, tells whoever
-  does the in-person check exactly what to verify — the in-person visit
-  becomes confirmation, not data collection.
+- Customer applies through a website/chat: declares the item, sends the item
+  photos and its specifications, and answers what prices it. No ID for an
+  estimate.
+- He pre-screens it remotely and, if it looks acceptable, approves a
+  preliminary offer. The customer chooses to pawn it, sell it, or think
+  about it.
+- **Each stage follows as soon as the one before is complete — the next
+  stage, not the next day.** Once the customer accepts, the ID (section 5)
+  and the remaining documents are collected and the draft agreement is
+  prepared, so a customer whose checks and approval are done can finish the
+  same day.
+- **Two ways to the final checks**, offered once they accept: bring the item
+  to the office, or ask us to come to them **within Windhoek** to do the final
+  checks and collect it. That service has a fee (section 9), quoted and
+  confirmed before it is booked. Outside Windhoek: *"Contact us to discuss
+  availability and make arrangements."* The suggested message:
+
+  > Your item has passed preliminary screening, and you've accepted our
+  > preliminary offer. You can now bring it to our office for final checks,
+  > or request assessment and collection at your location within Windhoek. A
+  > fee applies for this service, which we'll confirm before booking. The
+  > offer remains subject to final checks and approval.
+
+- Whoever does the final checks is told exactly what to verify — the
+  in-person step becomes confirmation, not data collection.
 - The agreement is generated only after recorded receipt, staff inspection
   and Lukas's owner-release decision, then signed using a finger/touch
   signature. Section 6's order governs; signing never precedes handover.
@@ -817,7 +862,12 @@ can actually be carried in a car.
 A 65" TV is the ceiling, not a typical job — it fits, and nothing bigger does.
 Phones, laptops, consoles and smaller televisions are straightforward.
 
-**The fee is agreed with the customer before anyone sets off.** A collection
+**Within Windhoek only.** We go to the customer, do the final checks there,
+and bring the item back. Outside Windhoek the customer is asked to contact us
+to discuss availability — the shop is not "Windhoek only", the collection
+service is (Lukas, 11 December 2026).
+
+**The fee is quoted and confirmed before the visit is booked.** A collection
 that arrives unexpected and then asks for money is a collection that gets
 refused at the door.
 
@@ -940,15 +990,18 @@ receipt/settlement-letter requirement. Only Lukas may record an individual
 exception at the existing release gate. No blanket high-value declaration
 exception, approval shortcut or change to loan calculations is authorised here.
 
-- Home assistance: Visit us—or request assistance at home. We can help you in
-  the comfort of your own home and arrange item collection, subject to confirmation.
-  A fee applies and will be quoted before booking. A request is not an approval
-  of the item, loan, collection or appointment.
+- Home assistance: Bring your item to our office, or ask us to come to you
+  within Windhoek for the final checks and collection. A fee applies and will
+  be quoted and confirmed before booking. Outside Windhoek? Contact us to
+  discuss availability and make arrangements. A request is not an approval of
+  the item, loan, collection or appointment.
 - Reset safety: Do not reset a device to obtain an estimate. Any later reset
   requires informed consent and confirmation of a backup; a Hello screen alone
   is not ownership or Activation Lock evidence. Never upload account passwords
   or verification codes.
 
-Store address, hours, directions, service areas, availability and the home
-inspection/custody/handover arrangements remain unconfirmed. Do not invent them
-or promise approval or signing at home. Home requests are secondary to valuation.
+The address and hours are the ones in this document's header (confirmed 11
+December 2026), and collection covers Windhoek only. Custody and handover
+arrangements at a customer's location are still unconfirmed: do not invent
+them, or promise approval or signing on the spot. Home requests are secondary
+to valuation.

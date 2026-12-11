@@ -143,7 +143,7 @@ test('returning to an application requires a fresh emailed link, not a typed ema
 });
 
 test('the accepted ID requirement comes from the approved playbook',async()=>{
-  const app=await application();assert.match(app.html,/Certified copy of ID/);
+  const app=await application();assert.match(app.html,/ID — clear photos of it are enough; for a vehicle, a certified copy/);
   assert.doesNotMatch(app.html,/ordinary copy of ID/);
   assert.match(app.html,/informed consent/);
 });
@@ -176,7 +176,7 @@ test('iPhone acceptance scenario shows only three figures, then supports Pawn an
     const verified=await post(access.pathname,{token:access.pathname.split('/').pop()!,csrf:confirmationCsrf},confirmation.headers.get('set-cookie')!.split(';')[0]!);
     const appCookie=verified.headers.get('set-cookie')!.split(';')[0]!, path=created.headers.get('location')!;
     const page=await fetch(base+path,{headers:{cookie:appCookie}}), html=await page.text();
-    assert.match(html,/Certified copy of ID/);assert.match(html,/original receipt/);
+    assert.match(html,/ID — clear photos of it are enough; for a vehicle, a certified copy/);assert.match(html,/original receipt/);
     assert.match(html,/police declaration/i,'fallback is explained, not automatically accepted above the threshold');
     assert.equal((await post(path,{csrf:nonce(html),intent:'submit'},appCookie)).status,303,'can submit with gaps for review');
   }

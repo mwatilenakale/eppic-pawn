@@ -22,10 +22,16 @@ import { randomUUID } from 'node:crypto';
 import { addBusinessDays, businessDate, type BusinessDate } from '../business-date.ts';
 import type { Shop } from '../playbook/playbook.ts';
 import type { Store } from '../store/index.ts';
-import { atLocal, dayLabel, hoursOn, hoursText, localTime, mapLink } from './calendar.ts';
+import { atLocal, hoursOn, hoursText, localTime, mapLink, onDay, weekdayName } from './calendar.ts';
 
 export type VisitChoice = 'pawn' | 'sell';
 export type ReminderKind = 'evening-before' | 'hour-before' | 'missed';
+/**
+ * Where the final checks happen: the office, or at the customer's address
+ * within Windhoek, for a fee confirmed before booking (Lukas, 11 December
+ * 2026). Either way nothing is released until the item is checked.
+ */
+export type VisitPlace = 'office' | 'collection';
 
 export interface Visit {
   id: string;
@@ -33,6 +39,9 @@ export interface Visit {
   conversation_id: string | null;
   approval_id: string | null;
   choice: VisitChoice;
+  place: VisitPlace;
+  address: string | null;
+  fee_cents: number | null;
   visit_at: string;
   status: 'booked' | 'arrived' | 'missed' | 'cancelled' | 'moved';
   reminders: string;
@@ -84,18 +93,26 @@ export class VisitBook {
   }
 
   /** Books a visit, replacing any visit still booked for the same item (a reply resets the plan). */
-  book(input: { itemId: string; conversationId: string | null; approvalId: string | null; choice: VisitChoice; at: Date }): Visit {
+  book(input: {
+    itemId: string; conversationId: string | null; approvalId: string | null; choice: VisitChoice; at: Date;
+    place?: VisitPlace; address?: string | null; feeCents?: number | null;
+  }): Visit {
     const now = this.#now().toISOString();
     this.#store.db.prepare("UPDATE visits SET status = 'moved', updated_at = ? WHERE item_id = ? AND status IN ('booked', 'missed')").run(now, input.itemId);
+    const place = input.place ?? 'office';
     const visit: Visit = {
       id: randomUUID(), item_id: input.itemId, conversation_id: input.conversationId, approval_id: input.approvalId,
-      choice: input.choice, visit_at: input.at.toISOString(), status: 'booked', reminders: '[]', arrived_at: null,
+      choice: input.choice, place, address: place === 'collection' ? input.address ?? null : null,
+      fee_cents: place === 'collection' ? input.feeCents ?? null : null,
+      visit_at: input.at.toISOString(), status: 'booked', reminders: '[]', arrived_at: null,
       created_at: now, updated_at: now,
     };
     this.#store.db.prepare(
-      'INSERT INTO visits (id, item_id, conversation_id, approval_id, choice, visit_at, status, reminders, arrived_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    ).run(visit.id, visit.item_id, visit.conversation_id, visit.approval_id, visit.choice, visit.visit_at, visit.status, visit.reminders, visit.arrived_at, visit.created_at, visit.updated_at);
-    this.#store.audit({ actor: 'agent', action: 'visit.booked', entity: 'item', entityId: input.itemId, details: { visitId: visit.id, at: visit.visit_at, choice: visit.choice } });
+      'INSERT INTO visits (id, item_id, conversation_id, approval_id, choice, place, address, fee_cents, visit_at, status, reminders, arrived_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    ).run(visit.id, visit.item_id, visit.conversation_id, visit.approval_id, visit.choice, visit.place, visit.address, visit.fee_cents,
+      visit.visit_at, visit.status, visit.reminders, visit.arrived_at, visit.created_at, visit.updated_at);
+    this.#store.audit({ actor: 'agent', action: 'visit.booked', entity: 'item', entityId: input.itemId,
+      details: { visitId: visit.id, at: visit.visit_at, choice: visit.choice, place: visit.place, feeCents: visit.fee_cents } });
     return visit;
   }
 
@@ -143,37 +160,87 @@ export class VisitBook {
   }
 }
 
-/** The messages. Every one answerable with one word or one time (spec rule 3). */
+/** The tap-to-answer choice of where the final checks happen. */
+export const PLACE_BUTTONS = [
+  { id: 'place-office', title: "I'll bring it in" },
+  { id: 'place-collection', title: 'Come to me' },
+];
+
+/**
+ * The messages. Every one answerable with one word or one time (spec rule 3),
+ * and none says "tomorrow": the next stage follows as soon as the last is
+ * complete, the same day where everything is done (Lukas, 11 December 2026).
+ */
 export const visitCopy = {
-  askDay: (labels: string[]) => `Great — we'll be expecting you. When suits you: ${labels.join(', or ')}?`,
+  /**
+   * Lukas's own wording for the choice, once the offer is accepted
+   * (playbook section 7). A vehicle cannot be collected (section 9), so it
+   * is only offered the office.
+   */
+  options: (collectable: boolean) => collectable
+    ? "Your item has passed preliminary screening, and you've accepted our preliminary offer. You can now bring it to our office for final checks, " +
+      'or request assessment and collection at your location within Windhoek. A fee applies for this service, which we\'ll confirm before booking. ' +
+      'The offer remains subject to final checks and approval.\n\nOutside Windhoek? Contact us to discuss availability and make arrangements.'
+    : "Your item has passed preliminary screening, and you've accepted our preliminary offer. You can now bring it to our office for final checks. " +
+      'The offer remains subject to final checks and approval.',
+  whichPlace: 'Which would you prefer — bring it in, or we come to you?',
+  collectionFee: (fee: string, largest: string) =>
+    `Collection within Windhoek is ${fee}. We do the final checks with you there and bring the item back to the office. ` +
+    `(The largest we can carry: ${largest.replace(/\.$/, '')}.)\n\nShall we go ahead at ${fee}? Reply *YES* or *NO*.`,
+  collectionDeclined: "No problem — you're welcome to bring it to our office instead.",
+  askAddress: 'Where should we come? Please send your street address in Windhoek, or share your location.',
+  askDay: (labels: string[], place: VisitPlace) => {
+    const sameDay = labels[0] === 'today' ? 'We can do the final checks today if that suits you. ' : '';
+    return place === 'collection'
+      ? `${sameDay}When should we come: ${labels.join(', or ')}?`
+      : `${sameDay}When would you like to come in: ${labels.join(', or ')}?`;
+  },
   askDayAgain: (labels: string[]) => `Which day suits you — ${labels.join(' or ')}?`,
-  askTime: (label: string, hours: string) => `What time ${label}? We're open ${hours}. Just reply with a time, like 10 or 2pm.`,
-  outsideHours: (label: string, hours: string) => `We're open ${hours} ${label}. What time in those hours suits you?`,
+  askTime: (when: string, hours: string, place: VisitPlace) =>
+    `What time ${when}? ${place === 'collection' ? 'We can come between' : "We're open"} ${hours}. Just reply with a time, like 10 or 2pm.`,
+  outsideHours: (when: string, hours: string) => `We're open ${hours} ${when}. What time in those hours suits you?`,
   confirmation: (input: { when: string; time: string; bring: string[]; address: string; hours: string; reference: string }) =>
     `Perfect — see you ${input.when} at about ${input.time}.\n\n` +
     (input.bring.length ? `Bring:\n${input.bring.map((line) => `• ${line}`).join('\n')}\n\n` : '') +
     `Where: ${input.address} — ${mapLink(input.address)}\nWe're open ${input.hours} that day.\n` +
     `Your reference: *${input.reference}*.\n\n` +
+    'The offer remains subject to final checks and approval. ' +
     "I'll check in with you before you come. If anything changes, just reply here.",
-  eveningBefore: (time: string) => `Looking forward to seeing you tomorrow at about ${time}. Remember your ID and the item. Reply if anything changes.`,
-  stillComing: (time: string) => `Looking forward to seeing you tomorrow — are you still coming at ${time}? Reply YES, or tell me a better time.`,
-  hourBefore: (time: string) => `Hi! Are you still on your way for ${time}? Reply YES, or tell me a better time and I'll move it.`,
-  missed: "We missed you today — no problem. Would another time suit you?",
+  collectionConfirmation: (input: { when: string; time: string; bring: string[]; address: string; fee: string; reference: string }) =>
+    `Perfect — we'll come to you ${input.when} at about ${input.time}, at ${input.address}.\n\n` +
+    `Collection fee: ${input.fee}, as agreed.\n\n` +
+    (input.bring.length ? `Please have ready:\n${input.bring.map((line) => `• ${line}`).join('\n')}\n\n` : '') +
+    `Your reference: *${input.reference}*.\n\n` +
+    'We do the final checks with you there. The offer remains subject to final checks and approval. ' +
+    "I'll check in with you before we come. If anything changes, just reply here.",
+  eveningBefore: (day: string, time: string, place: VisitPlace) => place === 'collection'
+    ? `We're coming to you on ${day} at about ${time}. Please have your ID and the item ready. Reply if anything changes.`
+    : `Looking forward to seeing you on ${day} at about ${time}. Remember your ID and the item. Reply if anything changes.`,
+  stillComing: (day: string, time: string, place: VisitPlace) => place === 'collection'
+    ? `We're coming to you on ${day} at ${time} — is that still good? Reply YES, or tell me a better time.`
+    : `Looking forward to seeing you on ${day} — are you still coming at ${time}? Reply YES, or tell me a better time.`,
+  hourBefore: (time: string, place: VisitPlace) => place === 'collection'
+    ? `Hi! We'll be with you at about ${time} — is that still good? Reply YES, or tell me a better time and I'll move it.`
+    : `Hi! Are you still on your way for ${time}? Reply YES, or tell me a better time and I'll move it.`,
+  missed: (place: VisitPlace) => place === 'collection'
+    ? "We couldn't meet you today — no problem. Would another time suit you?"
+    : 'We missed you today — no problem. Would another time suit you?',
   onTheWay: 'Great, see you soon.',
-  stillBooked: (when: string, time: string) => `You're booked for ${when} at about ${time}. If that changes, just reply with a better day or time.`,
+  stillBooked: (when: string, time: string) => `You're booked ${when} at about ${time}. If that changes, just reply with a better day or time.`,
 };
 
 /** The reminder text for one step of the plan. */
-export function reminderText(kind: ReminderKind, visitAt: Date, stillComing: boolean): string {
+export function reminderText(kind: ReminderKind, visitAt: Date, stillComing: boolean, place: VisitPlace = 'office'): string {
   const time = localTime(visitAt);
-  if (kind === 'evening-before') return stillComing ? visitCopy.stillComing(time) : visitCopy.eveningBefore(time);
-  if (kind === 'hour-before') return visitCopy.hourBefore(time);
-  return visitCopy.missed;
+  const day = weekdayName(businessDate(visitAt));
+  if (kind === 'evening-before') return stillComing ? visitCopy.stillComing(day, time, place) : visitCopy.eveningBefore(day, time, place);
+  if (kind === 'hour-before') return visitCopy.hourBefore(time, place);
+  return visitCopy.missed(place);
 }
 
-/** "today at about 10:00", as the confirmation and a reminder say it. */
+/** "today" or "on Tuesday 15 December", the time, and that day's hours. */
 export function describeVisit(shop: Shop, visitAt: Date, now: Date): { when: string; time: string; hours: string } {
   const date: BusinessDate = businessDate(visitAt);
   const hours = hoursOn(shop, date);
-  return { when: dayLabel(date, now), time: localTime(visitAt), hours: hours ? hoursText(hours) : '' };
+  return { when: onDay(date, now), time: localTime(visitAt), hours: hours ? hoursText(hours) : '' };
 }

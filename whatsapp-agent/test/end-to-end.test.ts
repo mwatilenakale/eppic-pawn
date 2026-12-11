@@ -85,7 +85,8 @@ async function goAhead(): Promise<void> {
   for (let turn = 0; turn < 40; turn += 1) {
     const last = transport.to(CUSTOMER).at(-1) ?? '';
     if (/see you/i.test(last)) return;
-    if (/When suits you/.test(last)) { await router.handle(fromCustomer('the second one')); continue; }
+    if (/Which would you prefer/.test(last)) { await router.handle(fromCustomer("I'll bring it in")); continue; }
+    if (/When would you like to come in/.test(last)) { await router.handle(fromCustomer('the second one')); continue; }
     if (/What time/.test(last)) { await router.handle(fromCustomer('11am')); continue; }
     if (/photo|screenshot/i.test(last)) await router.handle(fromCustomer());
     else await router.handle(fromCustomer('yes'));
@@ -119,7 +120,8 @@ describe('end to end: message to decision', () => {
     const toCustomer = transport.to(CUSTOMER).at(-1)!;
     assert.match(toCustomer, /N\$3,750\.00/);
     assert.match(toCustomer, new RegExp(`${standard.ratePct}% over ${standard.termDays} days`));
-    assert.match(toCustomer, /subject to the in-person check/i);
+    assert.match(toCustomer, /subject to final checks and approval/i);
+    assert.doesNotMatch(toCustomer, /tomorrow|next day/i, 'the next stage, not the next day');
     // Step F: both figures, and pawn it, sell it, or think about it.
     assert.match(toCustomer, /\*Pawn it:\* about N\$3,750\.00/);
     assert.match(toCustomer, /\*Sell it:\* about N\$/);

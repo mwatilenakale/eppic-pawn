@@ -57,26 +57,42 @@ export function nextOpenDays(shop: Shop, now: Date, count = 2): BusinessDate[] {
   return days;
 }
 
-/** "today", "tomorrow", or "Monday 14 December". */
+/**
+ * "today", or "Tuesday 15 December". Never "tomorrow": each stage follows as
+ * soon as the last is complete, and the wording should not suggest the next
+ * stage is the next day (Lukas, 11 December 2026).
+ */
 export function dayLabel(date: BusinessDate, now: Date): string {
-  const today = businessDate(now);
-  if (date === today) return 'today';
-  if (date === addBusinessDays(today, 1)) return 'tomorrow';
+  if (date === businessDate(now)) return 'today';
   const [, month, day] = date.split('-').map(Number) as [number, number, number];
   return `${DAY_NAMES[weekday(date)]} ${day} ${MONTHS[month - 1]}`;
 }
 
-/** A reply-button title, 20 characters at most: "Today", "Tomorrow", "Mon 14 Dec". */
-export function dayButton(date: BusinessDate, now: Date): string {
+/** "today", or "on Tuesday 15 December" — as it reads inside a sentence. */
+export function onDay(date: BusinessDate, now: Date): string {
   const label = dayLabel(date, now);
-  if (label === 'today' || label === 'tomorrow') return label.charAt(0).toUpperCase() + label.slice(1);
+  return label === 'today' ? label : `on ${label}`;
+}
+
+/** "Tuesday" — for a reminder the day before, which needs no date. */
+export function weekdayName(date: BusinessDate): string {
+  return DAY_NAMES[weekday(date)]!;
+}
+
+/** A reply-button title, 20 characters at most: "Today", "Tue 15 Dec". */
+export function dayButton(date: BusinessDate, now: Date): string {
+  if (dayLabel(date, now) === 'today') return 'Today';
   const [, month, day] = date.split('-').map(Number) as [number, number, number];
   return `${DAY_NAMES[weekday(date)]!.slice(0, 3)} ${day} ${MONTHS[month - 1]!.slice(0, 3)}`;
 }
 
-/** Which of the offered days a reply picks, if any. */
+/** Which of the offered days a reply picks, if any. Customers may still say "tomorrow". */
 export function readDay(text: string, offered: BusinessDate[], now: Date): BusinessDate | null {
   const said = text.trim().toLowerCase();
+  if (/\btomorrow\b/.test(said)) {
+    const tomorrow = addBusinessDays(businessDate(now), 1);
+    if (offered.includes(tomorrow)) return tomorrow;
+  }
   for (const date of offered) {
     const label = dayLabel(date, now).toLowerCase();
     const name = DAY_NAMES[weekday(date)]!.toLowerCase();
@@ -89,6 +105,17 @@ export function readDay(text: string, offered: BusinessDate[], now: Date): Busin
   if (/^(the )?first( one)?$/.test(said)) return offered[0] ?? null;
   if (/^(the )?(second|other|last)( one)?$/.test(said)) return offered[1] ?? null;
   return null;
+}
+
+/**
+ * A reply with any date taken out, so what is left can be read for a time:
+ * "Tue 15 Dec" (a tapped button) or "the 15th" names a day, not 15:00.
+ */
+export function withoutDates(text: string): string {
+  return text
+    .replace(/\b\d{1,2}(st|nd|rd|th)?\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b/gi, '')
+    .replace(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s+\d{1,2}(st|nd|rd|th)?\b/gi, '')
+    .replace(/\b\d{1,2}(st|nd|rd|th)\b/gi, '');
 }
 
 /**

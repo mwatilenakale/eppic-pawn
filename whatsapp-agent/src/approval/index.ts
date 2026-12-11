@@ -95,10 +95,10 @@ export const GO_AHEAD = '\n\nWould you like to pawn it, sell it, or think about 
  */
 export function offerText(input: { item: string; loanCents: number; sellCents: number; terms: { ratePct: number; termDays: number; totalDueCents: number; graceDays: number } }): string {
   const { terms } = input;
-  return `Good news — our team has checked your ${input.item}.\n\n` +
-    `*Pawn it:* about ${formatAmount(input.loanCents)} now. ${terms.ratePct}% over ${terms.termDays} days, so ${formatAmount(terms.totalDueCents)} to collect it, with a ${terms.graceDays}-day grace period. It's kept safe and comes back to you when you repay.\n\n` +
-    `*Sell it:* about ${formatAmount(input.sellCents)}, paid once we've checked it.\n\n` +
-    'Both are subject to the in-person check when you bring it in.' +
+  return `Good news — your ${input.item} has passed preliminary screening. Our preliminary offer:\n\n` +
+    `*Pawn it:* about ${formatAmount(input.loanCents)}. ${terms.ratePct}% over ${terms.termDays} days, so ${formatAmount(terms.totalDueCents)} to collect it, with a ${terms.graceDays}-day grace period. It's kept safe and comes back to you when you repay.\n\n` +
+    `*Sell it:* about ${formatAmount(input.sellCents)}.\n\n` +
+    'Both are subject to final checks and approval. If you go ahead, it can all be completed the same day once the checks and approval are done.' +
     GO_AHEAD;
 }
 
@@ -613,7 +613,11 @@ function shorten(text: string): string {
 export function whatToBring(store: Store, rules: Rules, itemId: string): string[] {
   const kinds = new Set(store.photos(itemId).map((photo) => photo.kind));
   const highValue = proofOfPurchaseForItem(store, rules, itemId).required;
-  const lines = ['Your original ID, and the certified copy of it'];
+  // Clear photos of the ID are enough for ordinary items; a vehicle needs a
+  // certified copy (playbook section 5, 11 December 2026). The ID itself is
+  // there either way, so staff can match it to the customer.
+  const vehicle = store.item(itemId)?.category_slug === 'cars';
+  const lines = [vehicle ? 'Your original ID, and a certified copy of it' : 'Your ID, so we can match it to the photo you sent'];
 
   if (kinds.has('ownership')) {
     lines.push(highValue

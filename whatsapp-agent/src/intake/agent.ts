@@ -11,14 +11,15 @@
 
 import type { Rules } from '../playbook/index.ts';
 import type { Customer, Item, Store } from '../store/index.ts';
-import { parseRequestedAmount } from '../money.ts';
+import { formatAmount, parseRequestedAmount } from '../money.ts';
+import { buildContract } from '../contract/document.ts';
 import { CategoryGate } from './unknown.ts';
 import { buildQuestionPlan, inPhase, liveQuestions, OTHER as OTHER_CATEGORY, readConfirmation, type Question, type QuestionPhase, type QuestionPlan } from './questions.ts';
 import type { ReplyProvenance, Understanding } from '../brain/types.ts';
 import { DOCUMENT_PHOTO_KINDS, type TurnContext } from '../brain/prompt.ts';
 import { whatToBring } from '../approval/index.ts';
-import { atLocal, dayButton, dayLabel, hoursOn, hoursText, nextOpenDays, readDay, readTime, withinHours } from '../visits/calendar.ts';
-import { describeVisit, VisitBook, visitCopy, type VisitChoice } from '../visits/index.ts';
+import { atLocal, dayButton, dayLabel, hoursOn, hoursText, nextOpenDays, onDay, readDay, readTime, withinHours, withoutDates } from '../visits/calendar.ts';
+import { describeVisit, PLACE_BUTTONS, VisitBook, visitCopy, type VisitChoice, type VisitPlace } from '../visits/index.ts';
 import { businessDate } from '../business-date.ts';
 import { referenceFor } from '../reference.ts';
 
@@ -59,10 +60,18 @@ export interface IntakeState {
    *   - `offered`: our team approved a figure; the customer chooses to pawn
    *     it, sell it, or think about it. Pawn or sell takes the remaining
    *     details (`questions`, phase `after`), then booking.
-   *   - `booking-day`, `booking-time`: agreeing when they come in.
+   *   - `place`: the office, or we come to them within Windhoek (Lukas,
+   *     11 December 2026); `collection-fee` and `collection-address` quote
+   *     and confirm the fee, and take the address, before anything is booked.
+   *   - `booking-day`, `booking-time`: agreeing when.
    *   - `booked`: a visit is agreed; a reply can move it.
    */
-  step: 'name' | 'category' | 'variant' | 'questions' | 'amount' | 'submitted' | 'asking-lukas' | 'offered' | 'booking-day' | 'booking-time' | 'booked';
+  step: 'name' | 'category' | 'variant' | 'questions' | 'amount' | 'submitted' | 'asking-lukas' | 'offered'
+    | 'place' | 'collection-fee' | 'collection-address' | 'booking-day' | 'booking-time' | 'booked';
+  /** Where the final checks happen, once chosen. */
+  place?: VisitPlace;
+  /** Where to collect from, in their words, for a collection. */
+  collectionAddress?: string;
   /** Pawn or sell, as the customer chose at the figure. */
   choice?: VisitChoice;
   /** The open days offered for a visit, so a reply of "Monday" means one of them. */
@@ -360,6 +369,14 @@ const copy = {
 } as const;
 
 /** The tap-to-answer choices at the figure (spec 01, step F). */
+export const YES_NO_BUTTONS = [
+  { id: 'answer-yes', title: 'Yes' },
+  { id: 'answer-no', title: 'No' },
+];
+
+/** The steps between accepting the offer and the visit — where a reply is about the arrangement. */
+export const ARRANGING_STEPS: IntakeState['step'][] = ['place', 'collection-fee', 'collection-address', 'booking-day', 'booking-time', 'booked'];
+
 export const OFFER_BUTTONS = [
   { id: 'offer-pawn', title: 'Pawn it' },
   { id: 'offer-sell', title: 'Sell it' },
@@ -458,7 +475,7 @@ export class IntakeAgent {
     // (process spec 01, step F), so a YES days later is just a YES.
     // Nor is anything after it: they accepted a figure, and a booked visit is
     // exactly what a reply days later is about.
-    const pastTheFigure = ['submitted', 'offered', 'booking-day', 'booking-time', 'booked'].includes(previous.step) || previous.phase === 'after';
+    const pastTheFigure = ['submitted', 'offered', ...ARRANGING_STEPS].includes(previous.step) || previous.phase === 'after';
     if (gap !== null && gap >= STALE_DAYS && !pastTheFigure && previous.step !== 'name' && conversation.state) {
       const state = JSON.parse(conversation.state) as IntakeState;
       if (state.itemId || state.categorySlug) {
@@ -624,8 +641,11 @@ export class IntakeAgent {
       case 'amount': return copy.askAmount(this.#owner);
       case 'submitted': return copy.alreadySubmitted(this.#owner);
       case 'offered': return copy.offerWaiting;
+      case 'place': return visitCopy.whichPlace;
+      case 'collection-fee': return this.#feeQuote();
+      case 'collection-address': return visitCopy.askAddress;
       case 'booking-day': return visitCopy.askDayAgain((state.offeredDays ?? []).map((day) => dayLabel(day, this.#now())));
-      case 'booking-time': return state.visitDay ? this.#askTime(state.visitDay) : null;
+      case 'booking-time': return state.visitDay ? this.#askTime(state.visitDay, state.place) : null;
       case 'booked': return null;
       case 'asking-lukas': return copy.stillWaiting(this.#owner);
       default: return null;
@@ -742,7 +762,7 @@ export class IntakeAgent {
           state.phase = 'after';
           return { replies: [copy.goingAhead(choice), ...this.#nextPrompt(customer, conversationId, state)], ownerMessages };
         }
-        return { ...this.#askDay(state), ownerMessages };
+        return { ...this.#askPlace(state), ownerMessages };
       }
       if (choice === 'no') {
         state.step = 'submitted';
@@ -754,6 +774,9 @@ export class IntakeAgent {
     }
 
     // Step G: agreeing when they come in.
+    if (state.step === 'place') return this.#choosePlace(state, text ?? '');
+    if (state.step === 'collection-fee') return this.#confirmFee(state, text ?? '');
+    if (state.step === 'collection-address') return this.#takeAddress(state, text ?? '');
     if (state.step === 'booking-day') return this.#bookingDay(state, conversationId, text ?? '');
     if (state.step === 'booking-time') return this.#bookingTime(state, conversationId, text ?? '');
     if (state.step === 'booked') return this.#booked(state, conversationId, text ?? '');
@@ -1670,8 +1693,8 @@ export class IntakeAgent {
     const unsent = new Set(flagged.filter((answer) => answer.kind === 'photo' && answer.confirmed === false).map((answer) => answer.questionId));
     const gaps = customerGaps(plan.questions.filter((question) =>
       question.source === 'documents' && (unsent.has(question.id) || missing.includes(question))));
-    // Then step G: agreeing when they come in.
-    const booking = this.#askDay(state, copy.allDetailsIn(gaps));
+    // Then step G, straight away: the office, or we come to them.
+    const booking = this.#askPlace(state, copy.allDetailsIn(gaps));
     outcome.replies.push(...booking.replies);
     outcome.buttons = booking.buttons;
     const reference = this.#referenceFor(state);
@@ -1682,7 +1705,8 @@ export class IntakeAgent {
     ];
     if (flagged.length) lines.push('', '*Look at these first:*', ...flagged.map((answer) => `• ${answer.question.split('\n')[0]} — ${answer.response}`));
     if (missing.length) lines.push('', `*Still to come:* ${missing.map((question) => question.photoKind ?? question.id).join(', ')}`);
-    lines.push('', 'They are choosing a time to come in now. Nothing is released until the item is checked.');
+    lines.push('', this.#draftAgreement(item.id));
+    lines.push('', 'They are choosing the final checks now — at the office, or collection. Nothing is released until the item is checked.');
     outcome.ownerMessages = [...(outcome.ownerMessages ?? []), lines.join('\n')];
   }
 
@@ -1782,10 +1806,98 @@ export class IntakeAgent {
     return approval ? referenceFor(approval.id) : (state.itemId ? this.#store.item(state.itemId)?.description ?? 'Application' : 'Application');
   }
 
+  /** Whether this item can be collected: not a vehicle, where the playbook excludes them. */
+  #collectable(state: IntakeState): boolean {
+    const slug = state.categorySlug ?? (state.itemId ? this.#store.item(state.itemId)?.category_slug : null);
+    return !(slug === 'cars' && this.#rules.playbook.collectionService.vehiclesExcluded);
+  }
+
   /**
-   * "When suits you: today, or tomorrow?" — the next two days the shop is
-   * open, from the playbook header (spec 01, step G). Never a closed day or a
-   * listed public holiday.
+   * The offer is accepted: the final checks at the office, or we come to them
+   * within Windhoek (Lukas, 11 December 2026 — his wording, playbook section
+   * 7). Straight away: the next stage, not the next day.
+   */
+  #askPlace(state: IntakeState, lead?: string): IntakeOutcome {
+    const replies = lead ? [lead] : [];
+    if (!this.#collectable(state)) {
+      state.place = 'office';
+      const booking = this.#askDay(state);
+      return { replies: [...replies, visitCopy.options(false), ...booking.replies], buttons: booking.buttons };
+    }
+    state.step = 'place';
+    return { replies: [...replies, visitCopy.options(true), visitCopy.whichPlace], buttons: PLACE_BUTTONS };
+  }
+
+  #choosePlace(state: IntakeState, text: string): IntakeOutcome {
+    const said = text.trim().toLowerCase();
+    if (/come to (me|my|us|our)|collect|fetch|pick (it )?up|my (place|house|home|work|office)|at home/.test(said)) {
+      state.step = 'collection-fee';
+      return { replies: [this.#feeQuote()], buttons: YES_NO_BUTTONS };
+    }
+    if (/bring|office|come in|i'?ll come|i will come|shop|drop (it )?off/.test(said)) {
+      state.place = 'office';
+      return this.#askDay(state);
+    }
+    return { replies: [visitCopy.whichPlace], buttons: PLACE_BUTTONS };
+  }
+
+  /** The fee from the playbook (section 9), quoted before anything is booked. */
+  #feeQuote(): string {
+    const service = this.#rules.playbook.collectionService;
+    return visitCopy.collectionFee(formatAmount(service.feeCents), service.largestItem);
+  }
+
+  #confirmFee(state: IntakeState, text: string): IntakeOutcome {
+    const answer = readConfirmation(text);
+    if (answer === 'yes') {
+      state.step = 'collection-address';
+      return { replies: [visitCopy.askAddress] };
+    }
+    if (answer === 'no') {
+      state.place = 'office';
+      return this.#askDay(state, visitCopy.collectionDeclined);
+    }
+    return { replies: [this.#feeQuote()], buttons: YES_NO_BUTTONS };
+  }
+
+  #takeAddress(state: IntakeState, text: string): IntakeOutcome {
+    const address = text.trim();
+    if (address.length < 4) return { replies: [visitCopy.askAddress] };
+    state.collectionAddress = address;
+    state.place = 'collection';
+    if (state.itemId) {
+      this.#store.audit({ actor: 'customer', action: 'collection.fee_confirmed', entity: 'item', entityId: state.itemId,
+        details: { feeCents: this.#rules.playbook.collectionService.feeCents } });
+    }
+    return this.#askDay(state);
+  }
+
+  /**
+   * The draft agreement, prepared from the approved figure ahead of the final
+   * checks so it is ready the moment the item passes (playbook section 5,
+   * 11 December 2026). Built and checked, not issued: nothing is numbered,
+   * stored or sent, and the signable agreement is still created only by
+   * *RELEASE*, after receipt and inspection.
+   */
+  #draftAgreement(itemId: string): string {
+    const approval = this.#store.db.prepare("SELECT approved_loan_cents FROM approvals WHERE item_id = ? AND status = 'approved' ORDER BY rowid DESC LIMIT 1").get(itemId) as { approved_loan_cents: number | null } | undefined;
+    const item = this.#store.item(itemId);
+    if (!approval?.approved_loan_cents || !item) return '*Draft agreement:* not prepared — there is no approved figure on this item.';
+    try {
+      const customer = this.#store.db.prepare('SELECT id, phone, name, id_number FROM customers WHERE id = ?').get(item.customer_id) as
+        { id: string; phone: string; name: string | null; id_number: string | null };
+      const draft = buildContract({ number: 'DRAFT', customer, item, principalCents: approval.approved_loan_cents, startDate: businessDate(this.#now()) }, this.#rules);
+      return `*Draft agreement prepared:* ${formatAmount(draft.terms.principalCents)} at ${draft.terms.ratePct}% over ${draft.terms.termDays} days, ` +
+        `${formatAmount(draft.terms.totalDueCents)} due. It is issued for signing only after *RECEIVED*, the final checks and your *RELEASE*.`;
+    } catch (error) {
+      return `*Draft agreement:* could not be prepared — ${(error as Error).message}. It is still created at *RELEASE*.`;
+    }
+  }
+
+  /**
+   * The next two days the shop is open, from the playbook header (spec 01,
+   * step G) — today first when there is time. Never a closed day or a listed
+   * public holiday.
    */
   #askDay(state: IntakeState, lead?: string): IntakeOutcome {
     const now = this.#now();
@@ -1793,16 +1905,16 @@ export class IntakeAgent {
     state.step = 'booking-day';
     state.offeredDays = days;
     delete state.visitDay;
-    const ask = visitCopy.askDay(days.map((day) => dayLabel(day, now)));
+    const ask = visitCopy.askDay(days.map((day) => dayLabel(day, now)), state.place ?? 'office');
     return {
       replies: lead ? [lead, ask] : [ask],
       buttons: days.map((day) => ({ id: `visit-day-${day}`, title: dayButton(day, now) })),
     };
   }
 
-  #askTime(day: string): string {
+  #askTime(day: string, place: VisitPlace = 'office'): string {
     const hours = hoursOn(this.#rules.playbook.shop, day);
-    return visitCopy.askTime(dayLabel(day, this.#now()), hours ? hoursText(hours) : '');
+    return visitCopy.askTime(onDay(day, this.#now()), hours ? hoursText(hours) : '', place);
   }
 
   #bookingDay(state: IntakeState, conversationId: string, text: string): IntakeOutcome {
@@ -1819,9 +1931,9 @@ export class IntakeAgent {
     state.visitDay = day;
     state.step = 'booking-time';
     // "Tomorrow at 10" settles both at once.
-    const time = readTime(text.replace(/\b\d{1,2}(st|nd|rd|th)\b/g, ''));
+    const time = readTime(withoutDates(text));
     if (time) return this.#bookingTime(state, conversationId, time);
-    return { replies: [this.#askTime(day)] };
+    return { replies: [this.#askTime(day, state.place)] };
   }
 
   #bookingTime(state: IntakeState, conversationId: string, text: string): IntakeOutcome {
@@ -1829,9 +1941,9 @@ export class IntakeAgent {
     const day = state.visitDay;
     if (!day) return this.#askDay(state);
     const time = readTime(text);
-    if (!time) return { replies: [this.#askTime(day)] };
+    if (!time) return { replies: [this.#askTime(day, state.place)] };
     const hours = hoursOn(shop, day);
-    const label = dayLabel(day, this.#now());
+    const label = onDay(day, this.#now());
     if (!hours || !withinHours(shop, day, time)) return { replies: [visitCopy.outsideHours(label, hours ? hoursText(hours) : '')] };
     const at = atLocal(day, time);
     if (at.getTime() < this.#now().getTime() + 15 * 60_000) {
@@ -1844,19 +1956,35 @@ export class IntakeAgent {
   #book(state: IntakeState, conversationId: string, at: Date): IntakeOutcome {
     const itemId = state.itemId!;
     const approval = this.#store.db.prepare("SELECT id FROM approvals WHERE item_id = ? AND status = 'approved' ORDER BY rowid DESC LIMIT 1").get(itemId) as { id: string } | undefined;
-    new VisitBook(this.#store, this.#now).book({ itemId, conversationId, approvalId: approval?.id ?? null, choice: state.choice ?? 'pawn', at });
+    const collection = state.place === 'collection';
+    const feeCents = this.#rules.playbook.collectionService.feeCents;
+    new VisitBook(this.#store, this.#now).book({
+      itemId, conversationId, approvalId: approval?.id ?? null, choice: state.choice ?? 'pawn', at,
+      place: collection ? 'collection' : 'office', address: collection ? state.collectionAddress ?? null : null, feeCents: collection ? feeCents : null,
+    });
     state.step = 'booked';
     delete state.visitDay;
     const shop = this.#rules.playbook.shop;
     const visit = describeVisit(shop, at, this.#now());
     const reference = this.#referenceFor(state);
     const customer = this.#store.db.prepare('SELECT c.name FROM items i JOIN customers c ON c.id = i.customer_id WHERE i.id = ?').get(itemId) as { name: string | null } | undefined;
+    const who = customer?.name ?? 'the customer';
+    const bring = whatToBring(this.#store, this.#rules, itemId);
+    if (collection) {
+      return {
+        replies: [visitCopy.collectionConfirmation({
+          when: visit.when, time: visit.time, address: state.collectionAddress ?? 'your address', fee: formatAmount(feeCents), reference, bring,
+        })],
+        ownerMessages: [
+          `${reference}: *collection* — ${who} wants us to come ${visit.when} at about ${visit.time} to *${state.choice ?? 'pawn'}* it.\n` +
+          `*Where:* ${state.collectionAddress ?? 'not given'}\n*Fee:* ${formatAmount(feeCents)}, quoted and confirmed by the customer.\n` +
+          `Final checks there; the item comes back to be received. Reminders go out on their own; *RECEIVED ${reference}* stops them.`,
+        ],
+      };
+    }
     return {
-      replies: [visitCopy.confirmation({
-        when: visit.when, time: visit.time, hours: visit.hours, address: shop.address, reference,
-        bring: whatToBring(this.#store, this.#rules, itemId),
-      })],
-      ownerMessages: [`${reference}: ${customer?.name ?? 'the customer'} is coming in ${visit.when} at about ${visit.time} to *${state.choice ?? 'pawn'}* it. Reminders go out on their own; *RECEIVED ${reference}* when they arrive stops them.`],
+      replies: [visitCopy.confirmation({ when: visit.when, time: visit.time, hours: visit.hours, address: shop.address, reference, bring })],
+      ownerMessages: [`${reference}: ${who} is coming in ${visit.when} at about ${visit.time} to *${state.choice ?? 'pawn'}* it. Reminders go out on their own; *RECEIVED ${reference}* when they arrive stops them.`],
     };
   }
 
@@ -1877,12 +2005,12 @@ export class IntakeAgent {
     const day = readDay(said, days, now);
     // Only a reply that names a time moves it — "I'm 5 minutes away" is not 17:00.
     const namesTime = /\b(at|around|about|by)\s+\d|\d\s*(am|pm|a\.m|p\.m)\b|\d[:h.]\d{2}|^\d{1,2}$/.test(said);
-    const time = namesTime ? readTime(said.replace(/\b\d{1,2}(st|nd|rd|th)\b/g, '')) : null;
+    const time = namesTime ? readTime(withoutDates(said)) : null;
     if (day) {
       state.visitDay = day;
       state.step = 'booking-time';
       state.offeredDays = days;
-      return time ? this.#bookingTime(state, conversationId, time) : { replies: [this.#askTime(day)] };
+      return time ? this.#bookingTime(state, conversationId, time) : { replies: [this.#askTime(day, state.place)] };
     }
     if (time && visit.status === 'booked') {
       // A new time on the same day.

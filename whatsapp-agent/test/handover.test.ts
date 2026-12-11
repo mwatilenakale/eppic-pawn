@@ -199,7 +199,7 @@ describe('a person taking over', () => {
     // Answering the question it was on moves the intake forward, rather than
     // starting the customer over from "what is your name?".
     await router.handle(from(CUSTOMER, 'Samsung Galaxy S24, 256GB, tiny chip on the corner'));
-    assert.match(transport.to(CUSTOMER).at(-1)!, /battery health/i, 'picked up where it left off');
+    assert.match(transport.to(CUSTOMER).at(-1)!, /clear photo of the item itself/i, 'picked up where it left off');
   });
 
   test('TAKE claims a quiet thread, and somebody else cannot steal it', async () => {
@@ -369,6 +369,6 @@ describe('no figure reaches a customer on WhatsApp before Lukas replies', () => 
 
     const after = transport.to(CUSTOMER).slice(beforeHisReply);
     assert.equal(after.filter((message) => /N\$\s?\d/.test(message)).length, 1, 'exactly one, and it is his');
-    assert.match(after.join('\n'), /our team has checked your/i);
+    assert.match(after.join('\n'), /passed preliminary screening/i);
   });
 });

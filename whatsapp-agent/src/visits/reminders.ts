@@ -37,7 +37,7 @@ export class VisitReminders {
         .get(visit.item_id) as { phone: string } | undefined;
       const at = this.#now().toISOString();
       if (!phone) { this.#book.noteReminder(visit.id, { kind, at, sent: false, note: 'no customer phone' }); continue; }
-      const body = reminderText(kind, new Date(visit.visit_at), stillComing);
+      const body = reminderText(kind, new Date(visit.visit_at), stillComing, visit.place);
       try {
         await this.#transport.sendText({ to: phone.phone, body, about: visit.conversation_id, kind: 'reply' });
         if (visit.conversation_id) this.#store.recordOutbound({ conversationId: visit.conversation_id, body });

@@ -143,7 +143,7 @@ describe('ready for the office', () => {
     // Price first: they choose to pawn it, and the documents come in after the
     // figure, until they are asked which day suits.
     await say('+264811000031', 'Pawn it');
-    for (let turn = 0; turn < 30 && !/When suits you/.test(transport.to('+264811000031').at(-1) ?? ''); turn += 1) {
+    for (let turn = 0; turn < 30 && !/Which would you prefer/.test(transport.to('+264811000031').at(-1) ?? ''); turn += 1) {
       if (/photo|screenshot/i.test(transport.to('+264811000031').at(-1) ?? '')) await say('+264811000031', undefined, `md${++counter}`);
       else await say('+264811000031', 'yes');
     }
@@ -214,10 +214,11 @@ describe('still missing documents', () => {
     await startedButStalled('+264811000033', 'Maria Kandjou', 'MacBook Pro 2021 M1, 512GB');
     const before = dash.read().missingDocuments[0]!.unansweredQuestions;
 
-    // The two laptop detail photos the playbook asks for by name (the
-    // system-information screenshot and the underside label), then the
-    // confirmations. Price first: the photo of the item itself and the
-    // documents wait until they have accepted a figure.
+    // The item photo and the two laptop detail photos the playbook asks for
+    // by name (the system-information screenshot and the underside label),
+    // then the confirmations. Price first: the documents wait until they
+    // have accepted a figure.
+    await say('+264811000033', undefined, `md${++counter}`);
     await say('+264811000033', undefined, `md${++counter}`);
     await say('+264811000033', undefined, `md${++counter}`);
     await say('+264811000033', 'yes');
@@ -225,7 +226,7 @@ describe('still missing documents', () => {
 
     const after = dash.read().missingDocuments[0]!;
     assert.ok(after.unansweredQuestions < before, `${after.unansweredQuestions} should be fewer than ${before}`);
-    assert.match(after.missingDocuments.join(' '), /photo of the item/, 'still to come, and said so');
+    assert.match(after.missingDocuments.join(' '), /ID/, 'still to come, and said so');
   });
 
   test('a description the agent gave up on is outstanding, not an answer', async () => {

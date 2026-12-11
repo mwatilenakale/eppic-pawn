@@ -51,11 +51,11 @@ stateDiagram-v2
 
 | # | Stage | Customer | AI / system | Staff (hire) | Owner | Playbook | Spec |
 |---|---|---|---|---|---|---|---|
-| 1 | Enquiry | messages or opens the site | greets, recognises the item, asks pricing questions, reads photos | — | ACCEPT/REFUSE for items outside the five categories | §2, §6, §9 *Pictures* | 01 A–C |
+| 1 | Enquiry | messages or opens the site; sends item photos and specifications (no ID) | greets, recognises the item, asks pricing questions, reads photos | — | ACCEPT/REFUSE for items outside the five categories | §2, §6, §9 *Pictures* | 01 A–C |
 | 2 | Value check | waits | prices from `market_evidence`, or researches | — | — | §3, §9 *AI spend* | 01 D |
 | 3 | Owner check | waits (*"our team is checking"*) | sends him item, answers, photos, suggested figure | — | **APPROVE / APPROVE amount / DECLINE** | §3 | 01 E |
 | 4 | Figure | reads it; pawn, sell, or think | sends it, marked preliminary | — | answers any haggle himself | §3 | 01 F |
-| 5 | **Crossover: booked** | picks a time, or collection | confirms, runs the reminder plan | sees who is expected today | confirms a collection | header (address, hours), §9 *Collecting* | 01 G–H, **05** |
+| 5 | **Crossover: booked** — the next stage, not the next day | accepts; sends the ID (clear photos; a vehicle needs a certified copy) and documents; chooses the office or collection within Windhoek (fee confirmed first), then a time — today where it can be | asks for them, prepares the draft agreement, confirms, runs the reminder plan | sees who is expected today | told the choice, the draft terms and the visit | header (address, hours, where we work), §5, §7, §9 *Collecting* | 01 G–H, **05** |
 | 6 | Arrival | walks in with the item and ID | stops the reminders | **checks them in**, records the item received | — | §6 *The agreement comes last* | **02** |
 | 7 | Inspection | waits at the counter | shows the worksheet and what to verify for this item | **inspects** | — | §5, §6 | **02** |
 | 8 | Release | — | shows him the report and the gaps | — | **releases the final figure or holds** | §5 *Waiving*, §6 | **02** |

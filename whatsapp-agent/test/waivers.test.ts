@@ -86,12 +86,13 @@ async function intakeWithoutTheDeclaration(through: 'price' | 'all' = 'price', p
   if (through === 'price') return;
   await say(OWNER, 'APPROVE');
   await say(CUSTOMER, 'Pawn it');
-  // Every detail in (or said to be still needed), and asked which day suits.
-  await answerUntil(/When suits you/, proof);
+  // Every detail in (or said to be still needed), and asked office or collection.
+  await answerUntil(/Which would you prefer/, proof);
 }
 
-/** Picks the second day offered, at 11 — inside the hours on any open day. */
+/** The office, the second day offered, at 11 — inside the hours on any open day. */
 async function bookAVisit(): Promise<void> {
+  await say(CUSTOMER, "I'll bring it in");
   await say(CUSTOMER, 'the second one');
   await say(CUSTOMER, '11am');
 }
@@ -152,7 +153,7 @@ describe('the customer end never moves', () => {
     // settlement letter, and a police declaration is said plainly not to be
     // enough on its own.
     const told = transport.to(CUSTOMER).at(-1)!;
-    assert.match(told, /original ID/i);
+    assert.match(told, /Your ID/);
     assert.match(told, /original receipt — or a settlement letter/i);
     assert.match(told, /police declaration is not enough/i);
   });
@@ -207,9 +208,10 @@ describe('what they are told to bring after approval', () => {
     assert.match(told, /Proof of ownership — the receipt, invoice or proof of payment\. Only if you have none of those, a police declaration/i);
   });
 
-  test('the ID is always on the list', async () => {
+  test('the ID is always on the list — and for a phone, no certified copy', async () => {
     const told = await intake({ proof: 'receipt', marketCents: 400_000 });
-    assert.match(told, /original ID, and the certified copy/i);
+    assert.match(told, /Your ID, so we can match it to the photo you sent/);
+    assert.doesNotMatch(told, /certified/i, 'clear photos are enough for ordinary items');
   });
 });
 

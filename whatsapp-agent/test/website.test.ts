@@ -91,11 +91,24 @@ describe('the landing page', () => {
     assert.doesNotMatch(html, /\b(furniture|beds?|fridges?)\b/i);
   });
 
-  test('promotes home assistance with a quoted fee and no published amount', async () => {
+  test('promotes collection with a quoted fee and no published amount', async () => {
     const {html}=await get('/');
-    assert.match(html,/comfort of your own home/);
-    assert.match(html,/fee applies and will be quoted before booking/);
+    assert.match(html,/come to you\s+within Windhoek/);
+    assert.match(html,/fee applies and will\s+be quoted and confirmed before booking/);
+    assert.match(html,/Outside Windhoek\? Contact us to\s+discuss availability and make arrangements/);
     assert.doesNotMatch(html,/N\$\s?\d/);
+  });
+
+  // Lukas, 11 December 2026: "Publish the correct office details."
+  test('publishes the office address and hours from the playbook', async () => {
+    for (const path of ['/', '/visit']) {
+      const {html}=await get(path);
+      assert.match(html,/11 Delius Street, Windhoek West/);
+      assert.match(html,/Monday–Saturday: 08:00–17:00/);
+      assert.match(html,/Closed on Sundays and public holidays/);
+      assert.doesNotMatch(html,/confirm the store address|Windhoek only/i);
+    }
+    assert.match((await get('/visit')).html,/Outside Windhoek\? Contact us to discuss availability and make arrangements/);
   });
   test('loads nothing from anywhere else', async () => {
     const { html } = await get('/');

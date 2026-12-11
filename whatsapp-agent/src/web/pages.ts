@@ -152,18 +152,49 @@ export function landingPage(rules: Rules): string {
     </div>
 
     <div class="card">
-      <h2>Visit us—or request assistance at home</h2><p class="lead">${escapeHtml(rules.playbook.website.homeAssistance)}</p><p>Contact us to confirm store directions, opening hours or a home visit. Address, coverage and appointment details are confirmed by staff.</p><a class="btn btn-secondary" href="/visit">Visit our store</a><a class="btn btn-secondary" href="/visit?type=home">Request a home visit or collection</a>
+      <h2>Bring it in—or we come to you</h2><p class="lead">${escapeHtml(rules.playbook.website.homeAssistance)}</p>${officeDetails(rules)}<p>Each step follows as soon as the one before is done — once the checks and approval are complete, it can all be finished the same day.</p><a class="btn btn-secondary" href="/visit">Visit our office</a><a class="btn btn-secondary" href="/visit?type=home">Request collection in Windhoek</a>
     </div>
 
     <a class="btn btn-primary" href="/apply">Get my estimate</a>`,
     rules.playbook.whatsapp, 1, heroStage(PAWN_MARK, 'Unlock your value.', 'Pawn. Shop. Discover.'));
 }
 
+/** Said wherever collection is offered: the limit is the service's, not the shop's (playbook header). */
+export const OUTSIDE_WINDHOEK = 'Outside Windhoek? Contact us to discuss availability and make arrangements.';
+
+const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+/**
+ * The office address and hours, read from the playbook header — never typed
+ * here (Lukas, 11 December 2026: "Publish the correct office details").
+ * Consecutive days with the same hours share a line: "Monday–Friday".
+ */
+export function officeDetails(rules: Rules): string {
+  const { address, hours } = rules.playbook.shop;
+  const order = [1, 2, 3, 4, 5, 6, 0];
+  const lines: { from: number; to: number; text: string }[] = [];
+  for (const day of order) {
+    const today = hours[day];
+    const text = today ? `${today.open}–${today.close}` : 'Closed';
+    const last = lines.at(-1);
+    if (last && last.text === text && order.indexOf(day) === order.indexOf(last.to) + 1) last.to = day;
+    else lines.push({ from: day, to: day, text });
+  }
+  const rows = lines
+    .filter((line) => line.text !== 'Closed')
+    .map((line) => `<li>${line.from === line.to ? WEEKDAY_NAMES[line.from] : `${WEEKDAY_NAMES[line.from]}–${WEEKDAY_NAMES[line.to]}`}: ${escapeHtml(line.text)}</li>`);
+  const closed = lines.filter((line) => line.text === 'Closed').map((line) => `${WEEKDAY_NAMES[line.from]}s`);
+  // No map link here: the site references no other origin but WhatsApp's
+  // (website tests). The WhatsApp confirmation carries one.
+  return `<p><strong>${escapeHtml(address.replace(/, Windhoek$/, ''))}</strong>, Windhoek</p>` +
+    `<ul class="plain">${rows.join('')}<li>Closed on ${[...closed, 'public holidays'].join(' and ')}.</li></ul>`;
+}
+
 export function visitPage(rules: Rules, home: boolean): string {
   // No <header><h1> of its own: the stage above carries the page's heading,
   // and two h1s saying the same words is a duplicate for a screen reader as
   // well as on the screen.
-  return page('Visit or collection — Eppic Pawn Shop', `<div class="card"><p>${escapeHtml(rules.playbook.website.homeAssistance)}</p><p>Our business is in ${escapeHtml(BUSINESS.place)}. Please confirm the store address, opening hours and directions with staff before travelling. Service areas, appointment availability and collection arrangements must also be confirmed.</p><p><a href="tel:${escapeHtml(rules.playbook.whatsapp.replace(/[^+0-9]/g, ''))}">Call the shop: ${escapeHtml(rules.playbook.whatsapp)}</a>. WhatsApp is optional.</p></div><div class="card"><h2>Continue on this website</h2><p>Check your item's value, choose Pawn or Sell, then select a store visit or request home assistance in your private application. A request does not approve the item, loan, visit or collection. Signing remains subject to receipt, inspection and release by ${escapeHtml(rules.playbook.ownerLabel)}.</p><a class="btn btn-primary" href="/apply">Check my item’s value</a></div>
+  return page('Visit or collection — Eppic Pawn Shop', `<div class="card"><p>${escapeHtml(rules.playbook.website.homeAssistance)}</p><h2>Our office</h2>${officeDetails(rules)}<h2>Collection</h2><p>Within Windhoek we can come to you for the final checks and collect the item. A fee applies, quoted and confirmed before booking.</p><p>${escapeHtml(OUTSIDE_WINDHOEK)}</p><p><a href="tel:${escapeHtml(rules.playbook.whatsapp.replace(/[^+0-9]/g, ''))}">Call the shop: ${escapeHtml(rules.playbook.whatsapp)}</a>. WhatsApp is optional.</p></div><div class="card"><h2>Continue on this website</h2><p>Check your item's value, choose Pawn or Sell, then select a store visit or request home assistance in your private application. A request does not approve the item, loan, visit or collection. Signing remains subject to receipt, inspection and release by ${escapeHtml(rules.playbook.ownerLabel)}.</p><a class="btn btn-primary" href="/apply">Check my item’s value</a></div>
     <p class="muted" style="text-align:center">Want the fee and the size limit for collection?
     <a href="/collection">See the collection service</a>.</p>`,
     rules.playbook.whatsapp, undefined,
@@ -570,7 +601,8 @@ export function collectionPage(rules: Rules): string {
       <div class="price-display price-large price-accent" style="margin:var(--space-2) 0">
         ${escapeHtml(formatAmount(service.feeCents))}
       </div>
-      <p class="muted">Agreed with you before anyone sets off — never asked for at your door.</p>
+      <p class="muted">Within Windhoek. Quoted and confirmed with you before booking — never asked for at your door.</p>
+      <p class="muted">${escapeHtml(OUTSIDE_WINDHOEK)}</p>
     </div>
 
     <div class="card">

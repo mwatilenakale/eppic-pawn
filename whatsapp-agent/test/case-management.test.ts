@@ -271,9 +271,9 @@ describe('telling the customer the truth about what is outstanding', () => {
     // They go ahead, and cannot produce the proof: still not "everything".
     await router.handle({ from: OWNER, messageId: `o${++counter}`, type: 'text', text: 'APPROVE' });
     await say('Pawn it');
-    await answerUntil(/When suits you/);
-    // The details message comes just before the question about a day.
-    const details = transport.to(CUSTOMER).at(-2)!;
+    await answerUntil(/Which would you prefer/);
+    // The details message comes just before the choice of office or collection.
+    const details = transport.to(CUSTOMER).at(-3)!;
     assert.doesNotMatch(details, /that's everything/);
     assert.match(details, /Still needed before anything can be agreed/);
     assert.match(details, /proof of ownership \(receipt, invoice or proof of payment\) — or, only if you have none, a police declaration/);

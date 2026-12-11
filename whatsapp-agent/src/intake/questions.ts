@@ -252,7 +252,10 @@ export function buildQuestionPlan(
   // errand, and asking for the hard ones first means a customer who gives up
   // has at least given the shop the item details.
   for (const photo of category ? rules.detailPhotosFor(category.slug) : []) {
-    const { text, beforePrice } = priceMark(photo.ask);
+    // Every item photo and specification comes before the figure: they are
+    // what the preliminary offer is made from (playbook section 6; Lukas,
+    // 11 December 2026). A marker left on one changes nothing.
+    const { text } = priceMark(photo.ask);
     questions.push({
       id: `photo-${photo.kind}`,
       kind: 'photo',
@@ -260,7 +263,7 @@ export function buildQuestionPlan(
       ask: `Please send ${text}`,
       source: 'playbook',
       optional: false,
-      phase: beforePrice ? 'price' : 'after',
+      phase: 'price',
     });
   }
 
@@ -377,11 +380,14 @@ export function buildQuestionPlan(
     const request = DOCUMENT_REQUESTS.find((entry) => entry.pattern.test(requirement)) ?? askFor(requirement);
     if (questions.some((question) => question.photoKind === request.photoKind)) continue;
 
+    // Clear photos of the ID are enough for ordinary items; a vehicle needs
+    // a certified copy as well (playbook section 5, 11 December 2026).
+    const vehicle = request.photoKind === 'id' && category?.slug === 'cars';
     questions.push({
       id: `document-${request.photoKind}`,
       kind: 'photo',
       photoKind: request.photoKind,
-      ask: request.ask,
+      ask: vehicle ? `${request.ask}\n\nFor a vehicle we also need a certified copy of your ID — bring it with you to the final checks.` : request.ask,
       source: 'documents',
       optional: false,
       ...(request.unlessPhoto ? { unlessPhoto: request.unlessPhoto } : {}),
@@ -427,11 +433,12 @@ function priceMark(text: string): { text: string; beforePrice: boolean } {
  *   - the documents come after — playbook section 5: "Certification is
  *     required only once the customer chooses Pawn or Sell outright, never
  *     for an anonymous preliminary estimate";
- *   - the photo of the item itself comes after, until Lukas says otherwise
- *     (he is deciding the item and ID photos separately).
+ *   - the photo of the item itself comes first, with the detail photos:
+ *     "Ask for item photos and specifications first … Do not request ID
+ *     simply to provide an estimate" (Lukas, 11 December 2026).
  */
 function standingPhase(question: Question): QuestionPhase {
-  return question.id === 'item-description' ? 'price' : 'after';
+  return question.id === 'item-description' || question.source === 'item' ? 'price' : 'after';
 }
 
 /** The questions for one phase. A plan from before phases existed counts as all `price`. */

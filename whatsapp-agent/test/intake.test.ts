@@ -44,8 +44,8 @@ afterEach(() => store.close());
 
 /** Step F asks pawn or sell; a "yes" there is answered with the same question. */
 const PAWN_OR_SELL = /\*pawn\* it|pawn it, sell it/i;
-/** Every detail is in, and the customer is asked which day suits (spec 01, step G). */
-const atBooking = (outcome: IntakeOutcome) => outcome.replies.some((reply) => /When suits you/.test(reply));
+/** Every detail is in, and the customer is asked: the office, or we come to you (spec 01, step G). */
+const atBooking = (outcome: IntakeOutcome) => outcome.replies.some((reply) => /Which would you prefer/.test(reply));
 
 /**
  * Drives the conversation to completion, answering everything positively —
@@ -154,14 +154,16 @@ describe('question plan', () => {
     }
   });
 
-  // Lukas, 11 December 2026: which questions come before the price is the
-  // playbook's, marked per line.
-  test('before the price is what the playbook marks, line by line', () => {
+  // Lukas, 11 December 2026: which checks come before the price is the
+  // playbook's, marked per line; the item photos and specifications always
+  // come first; no ID or document is asked for an estimate.
+  test('before the price: the item photos and specifications, and the checks the playbook marks', () => {
     const iphone = buildQuestionPlan(rules, 'phones', 'iphone');
     const before = iphone.questions.filter((question) => question.phase === 'price').map((question) => question.id);
-    assert.deepEqual(before.sort(), ['item-description', 'photo-battery', 'photo-model-screen', 'topic-accounts', 'topic-encumbrance'].sort());
-    const imei = iphone.questions.find((question) => question.id === 'photo-imei')!;
-    assert.equal(imei.phase, 'after', 'the IMEI line carries no marker');
+    assert.deepEqual(before.sort(), [
+      'item-description', 'photo-item', 'photo-battery', 'photo-model-screen', 'photo-imei', 'topic-accounts', 'topic-encumbrance',
+    ].sort());
+    assert.ok(iphone.questions.filter((question) => question.source === 'documents').every((question) => question.phase === 'after'), 'no ID or document for an estimate');
     assert.doesNotMatch(customerReads(iphone), /before the price/i, 'the marker never reaches a customer');
     assert.doesNotMatch(iphone.inPersonChecks.map((check) => check.text).join('\n'), /before the price/i, 'nor the worksheet');
   });
@@ -170,13 +172,21 @@ describe('question plan', () => {
     const dir = mkdtempSync(join(tmpdir(), 'eppic-marker-'));
     const paths = defaultRulesPaths();
     const edited = readFileSync(paths.playbook, 'utf8')
-      .replace("the phone's own diagnostics [before the price]", "the phone's own diagnostics")
-      .replace('photograph what comes up', 'photograph what comes up [before the price]');
+      // Both lines the finance question stands for (section 5 and the phone list).
+      .replace('Not under finance [before the price]', 'Not under finance')
+      .replace('not on an account or payment plan [before the price]', 'not on an account or payment plan');
     writeFileSync(join(dir, 'playbook.md'), edited);
     const moved = loadRules({ ...paths, playbook: join(dir, 'playbook.md') });
     const plan = buildQuestionPlan(moved, 'phones', 'iphone');
-    assert.equal(plan.questions.find((question) => question.id === 'photo-battery')!.phase, 'after');
-    assert.equal(plan.questions.find((question) => question.id === 'photo-imei')!.phase, 'price');
+    assert.equal(plan.questions.find((question) => question.id === 'topic-encumbrance')!.phase, 'after');
+    assert.equal(buildQuestionPlan(rules, 'phones', 'iphone').questions.find((question) => question.id === 'topic-encumbrance')!.phase, 'price');
+  });
+
+  test('a vehicle\'s ID request asks for the certified copy; a phone\'s does not', () => {
+    const car = buildQuestionPlan(rules, 'cars').questions.find((question) => question.photoKind === 'id')!;
+    const phone = buildQuestionPlan(rules, 'phones', 'iphone').questions.find((question) => question.photoKind === 'id')!;
+    assert.match(car.ask, /certified copy/);
+    assert.doesNotMatch(phone.ask, /certified/);
   });
 
   test('defers in-person-only checks to the verification list', () => {
@@ -281,14 +291,17 @@ describe('intake conversation', () => {
     assert.ok(transcript.length > 10);
   });
 
-  // Lukas, 10 December 2026: price first, then the rest once they say yes.
-  test('before the figure, only what prices it: no item photo, no lock checks, no documents', () => {
+  // Lukas, 10 and 11 December 2026: price first — the item photos and
+  // specifications — then the ID and the rest once they accept.
+  test('before the figure, only what prices it: the item photos, no lock checks, no ID or documents', () => {
     const { submission, transcript } = runFullIntake({ category: 'phone', variant: 'iPhone' });
     const beforeFigure = transcript.slice(0, transcript.findIndex((line) => /sent your application/i.test(line.text)) + 1)
       .filter((line) => line.from === 'agent').map((line) => line.text).join('\n');
+    assert.match(beforeFigure, /photo of the item itself/i);
     assert.match(beforeFigure, /battery health/i);
+    assert.match(beforeFigure, /IMEI/);
     assert.match(beforeFigure, /fully paid off/i);
-    assert.doesNotMatch(beforeFigure, /photo of the item itself|Activation Lock|Find My|your ID|proof of ownership|police declaration|IMEI/i);
+    assert.doesNotMatch(beforeFigure, /Activation Lock|Find My|your ID|proof of ownership|police declaration/i);
     assert.ok(submission.afterwards!.length > 0);
   });
 
@@ -868,7 +881,7 @@ describe('commentary in the playbook is not a rule', () => {
   });
 
   test('the real rules still come through', () => {
-    assert.ok(rules.playbook.requirements.some((entry) => /copy of id/i.test(entry)));
+    assert.ok(rules.playbook.requirements.some((entry) => /^id\b/i.test(entry)));
     assert.ok(rules.playbook.requirements.some((entry) => /proof of ownership/i.test(entry)));
     assert.ok(rules.playbook.declarations.some((entry) => /bought outright/i.test(entry)));
     assert.equal(rules.playbook.declarations.length, 1, 'one confirmation, not three paragraphs of prose');
@@ -1041,13 +1054,12 @@ describe('several pictures in a row', () => {
 
   test('the back label is stored as the back label, not as the box', () => {
     startATv();
-    // Before the figure only the back label is asked for (it carries the
-    // model). The first picture is filed as that; the two nobody asked for
-    // are kept as extras rather than guessed at.
+    // Before the figure: the item, then its detail photos in the playbook's
+    // order (section 6). Each picture is filed as the one asked for.
     send(undefined, true);
     send(undefined, true);
     send(undefined, true);
-    assert.deepEqual(kinds(), ['back-label', 'extra', 'extra']);
+    assert.deepEqual(kinds(), ['item', 'back-label', 'screen-on']);
     // The bug this replaces: the second picture became the box photo, so an
     // item with no box looked like an item with one.
     assert.ok(!kinds().includes('box'), 'no box photo was sent, so none is recorded');
@@ -1057,10 +1069,10 @@ describe('several pictures in a row', () => {
     startATv();
     for (let i = 0; i < 6; i += 1) send(undefined, true);
     const stored = kinds();
-    // The back label is the one slot asked for before the figure; the rest are extras.
-    assert.equal(stored[0], 'back-label');
-    assert.ok(stored.slice(1).every((kind) => kind === 'extra'), stored.join(', '));
-    assert.equal(stored.filter((kind) => kind === 'item').length, 0, 'nothing becomes the item photo unless it was asked for');
+    // The three asked for before the figure, in order; the rest are extras.
+    assert.deepEqual(stored.slice(0, 3), ['item', 'back-label', 'screen-on']);
+    assert.ok(stored.slice(3).every((kind) => kind === 'extra'), stored.join(', '));
+    assert.equal(stored.filter((kind) => kind === 'item').length, 1, 'only the picture asked for as the item becomes it');
   });
 
   test('an extra picture never leaves the customer without a prompt', () => {

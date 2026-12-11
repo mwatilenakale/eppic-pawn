@@ -411,10 +411,17 @@ the customer accepts (process spec 01, step C; screening in playbook section
 - **Pawn or sell**: the item photo, the lock and fraud checks and the
   documents, one at a time. The owner hears the choice, then *"the remaining
   details are in"*, with anything to look at first.
-- **Step G**: the next two open days (playbook header hours and holiday
-  table), then a time inside that day's hours, then the confirmation: the
-  bring list, the address with a map link, the hours and the reference. The
-  reminders follow (`src/visits/`); *RECEIVED <ref>* stops them.
+- **Step G** — the next stage, not the next day (11 December 2026): the ID
+  (clear photos; a vehicle also needs a certified copy) and documents, the
+  draft agreement checked for Lukas, then his two options — the office, or
+  collection within Windhoek with the playbook fee quoted and confirmed
+  first, then their address. Then the next two open days, today first, and
+  a time inside that day's hours, then the confirmation: the bring list, the
+  address with a map link (or theirs, for a collection), the hours and the
+  reference. Never "tomorrow" in our wording. The reminders follow
+  (`src/visits/`); *RECEIVED <ref>* stops them.
+- **Before the figure**, the item photo and every detail photo come first;
+  no ID is asked for an estimate.
 - **NO**: thanked, nothing more asked, thread closed. *"Too low"* is a
   counter-offer and goes to the owner, as before — but while a visit is being
   arranged, *"can you do 10?"* is about the time unless it names money.

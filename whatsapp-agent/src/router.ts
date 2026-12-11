@@ -9,7 +9,7 @@
 
 import type { Rules } from './playbook/index.ts';
 import type { Store, User } from './store/index.ts';
-import { IntakeAgent, initialState, OFFER_BUTTONS, type IntakeState, type IntakeSubmission } from './intake/agent.ts';
+import { ARRANGING_STEPS, IntakeAgent, initialState, OFFER_BUTTONS, type IntakeState, type IntakeSubmission } from './intake/agent.ts';
 import { VisitBook } from './visits/index.ts';
 import { VisitReminders } from './visits/reminders.ts';
 import { CategoryGate, parseCategoryReply, type CategoryDecisionResult } from './intake/unknown.ts';
@@ -736,7 +736,7 @@ export class AgentRouter {
     const state = customer ? this.#store.activeConversation(customer.id)?.state : null;
     if (!state) return false;
     const step = (JSON.parse(state) as IntakeState).step;
-    return step === 'booking-day' || step === 'booking-time' || step === 'booked';
+    return ARRANGING_STEPS.includes(step);
   }
 
   async #handedToAPerson(event: InboundEvent, handover: Handover, note?: string): Promise<boolean> {

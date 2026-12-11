@@ -79,6 +79,12 @@ Our team answers ACCEPT or REFUSE (playbook section 2, *Something else*).
 One question per message. Offer a screenshot instead of typing wherever the
 answer is printed on a screen — we read it from the picture.
 
+**Item photos and specifications first** — the general photo and every
+detail photo in playbook section 6 — because the preliminary assessment and
+offer are made from them. **No ID or document is asked for an estimate**: the
+ID comes once the customer accepts the offer, at step G (Lukas, 11 December
+2026).
+
 **iPhone**
 
 | We ask | Shortcut |
@@ -144,13 +150,15 @@ The silence clock does not run while the customer is waiting on us.
 
 ### Step F — The figure
 
-> *"Good news — our team has checked your iPhone 13, 128GB.*
+> *"Good news — your iPhone 13, 128GB has passed preliminary screening. Our
+> preliminary offer:*
 >
-> *Pawn it: about **N$X**. You get the cash now and the phone back when you
-> repay.*
-> *Sell it: about **N$Y**. More cash, and the phone becomes ours.*
+> *Pawn it: about **N$X**. [terms] It's kept safe and comes back to you when
+> you repay.*
+> *Sell it: about **N$Y**.*
 >
-> *This is a preliminary figure — we confirm it when we see the phone.*
+> *Both are subject to final checks and approval. If you go ahead, it can all
+> be completed the same day once the checks and approval are done.*
 > *Would you like to pawn it, sell it, or think about it?"*
 
 | | |
@@ -167,33 +175,67 @@ this process — everything up to here was done and nothing was earned. So
 communication from here is deliberate, timed, and never more than it needs to
 be.
 
-**First, agree a time.** A reminder needs something to remind them of, and
-*"are you on your way?"* needs a time to be on the way to.
+**Step G is the next stage, not the next day** (Lukas, 11 December 2026).
+Each stage follows as soon as the one before is complete; where every check
+and approval is done, the whole thing can be finished the same day. The
+wording never says "tomorrow" or "the next day".
 
-> *"Great — we'll be expecting you. When suits you: today, or tomorrow?"*
+**First, the ID and the rest.** Once they accept, the ID is asked for — clear
+photos are enough for ordinary items; a vehicle needs a certified copy — with
+the remaining documents and checks (playbook section 5). The draft agreement
+is prepared from the approved figure at the same time, so it is ready the
+moment the item passes; it is **issued for signing only after receipt, the
+final checks and the owner's release**.
 
-Offer the **next two days the shop is open**, not literally today and
-tomorrow — on a Saturday afternoon that is *"Monday or Tuesday?"* — and only
-times inside the opening hours in the playbook header. Never offer a public
-holiday.
+**Then, two ways to the final checks**, in Lukas's words:
+
+> *"Your item has passed preliminary screening, and you've accepted our
+> preliminary offer. You can now bring it to our office for final checks, or
+> request assessment and collection at your location within Windhoek. A fee
+> applies for this service, which we'll confirm before booking. The offer
+> remains subject to final checks and approval.*
+>
+> *Outside Windhoek? Contact us to discuss availability and make
+> arrangements."*
+
+Buttons: *I'll bring it in* / *Come to me*. A vehicle is offered the office
+only (playbook section 9: vehicles are not collected).
+
+- **Come to me:** quote the collection fee from playbook section 9 and the
+  size limit, and ask them to confirm it **before** anything is booked. Then
+  their address in Windhoek, then a day and time. Declining the fee offers
+  the office instead.
+- **Bring it in:** a day and a time.
+
+**Agree a time.** A reminder needs something to remind them of, and *"are you
+on your way?"* needs a time to be on the way to.
+
+> *"We can do the final checks today if that suits you. When would you like
+> to come in: today, or Tuesday 15 December?"*
+
+Offer the **next two days the shop is open** — today first when there is
+still time — and only times inside the opening hours in the playbook header
+(Monday–Saturday 08:00–17:00). Never offer a Sunday or a public holiday.
 
 Then, once they answer:
 
-> *"Perfect — see you tomorrow at about 10.*
+> *"Perfect — see you today at about 10.*
 >
-> *Bring: the phone, its charger if you have it, and your ID* (playbook
-> section 5).
+> *Bring: the phone, and your ID* (playbook section 5).
 > *Where: [address — playbook header] — [map link]. We're open [hours for
 > that day — playbook header].*
 > *Your reference: **EP-1234**.*
 >
-> *I'll check in with you before you come. If anything changes, just reply
-> here."*
+> *The offer remains subject to final checks and approval. I'll check in with
+> you before you come. If anything changes, just reply here."*
+
+For a collection the confirmation names their address, the fee as agreed,
+and what to have ready.
 
 | | |
 |---|---|
-| **Leaves when** | they arrive and staff check them in — process 02 takes over |
-| **Can't come in** | offer collection (step H) |
+| **Leaves when** | they arrive (or we arrive) and staff check them in — process 02 takes over |
+| **Outside Windhoek** | *"Contact us to discuss availability and make arrangements"* — collection is Windhoek only; the business is not |
 | **Silence** | the reminder plan below; after that, the silence limit |
 | **Records** | the agreed visit time, the reference, every reminder sent and its reply |
 
@@ -205,7 +247,7 @@ suggest, reminders. Are you on the way…"*
 | When | Message | If they reply |
 |---|---|---|
 | **Straight away** | the confirmation above: time, what to bring, where, reference | answer, and confirm the time still stands |
-| **Evening before** — only if the visit is the next day or later | *"Looking forward to seeing you tomorrow at about 10. Remember your ID and the charger. Reply if anything changes."* | confirm, or agree a new time |
+| **Evening before** — only if the visit is the next day or later | *"Looking forward to seeing you on Tuesday at about 10. Remember your ID and the item. Reply if anything changes."* | confirm, or agree a new time |
 | **About an hour before** | *"Hi! Are you still on your way for 10? Reply YES, or tell me a better time and I'll move it."* | YES → *"Great, see you soon."* A new time → reset the plan for it |
 | **An hour after a missed visit** | *"We missed you today — no problem. Would another time suit you?"* | agree a new time and restart the plan |
 | **After that** | nothing more | the silence limit ends the enquiry |
@@ -232,7 +274,7 @@ last message**. Outside that, only a pre-approved reminder template is
 delivered, billed per message — the cheaper utility kind, not marketing, but
 not free, and it must be approved by Meta first.
 
-So the plan nudges toward **today or tomorrow**. A visit booked within a day
+So the plan offers **today first** whenever there is time. A visit booked within a day
 keeps every reminder inside the free window — the customer's reply to *"when
 suits you?"* opens it again. It is also simply better business: the sooner
 they come, the more of them come.
@@ -240,12 +282,14 @@ they come, the more of them come.
 For a visit further out, the development team needs one approved reminder
 template. That is a small, one-off setup with Meta.
 
-### Step H — We fetch it instead
+### Step H — We come to them
 
-If they cannot come in, offer collection (playbook, *Collecting an item from a
-customer*): the fee is agreed **before** anyone sets off, the size limit
-applies, and vehicles are never collected. Collecting the item decides
-nothing — it is received and inspected like anything carried in.
+Collection is now one of the two options at step G (Lukas, 11 December 2026),
+within Windhoek only (playbook, *Collecting an item from a customer*): the fee
+is quoted and confirmed **before** it is booked, the size limit applies, and
+vehicles are never collected. The final checks are done there, and the item
+comes back to be received. Collecting decides nothing: receipt, inspection and
+the owner's release still come before anything is signed.
 
 ## 5. What customers do instead
 
@@ -322,10 +366,12 @@ All counted from stored conversations.
 | Pawn or sell at step F | **built 11 December 2026:** both figures (sell = the adjusted buy-now, or the loan plus the playbook's markup), *Pawn it / Sell it / Think about it* as reply buttons inside the 24-hour window, typed answers read the same; the choice is recorded and our team told | — |
 | Screenshot shortcut | photos are read | say so in each question, so customers use it |
 | Our team sees photos | **built:** the pricing photos themselves follow the approval message, inside the owner's 24-hour window; identity and ownership documents never leave the server | — |
-| Step G — where and when | **built 11 December 2026 for WhatsApp:** the confirmation gives the address from the playbook header with a map link, that day's hours, the bring list and the reference | the `/visit` page reads them too |
+| Step G — where and when | **built 11 December 2026:** the WhatsApp confirmation gives the address from the playbook header with a map link, that day's hours, the bring list and the reference; the home page and `/visit` publish the address and hours from the same header | — |
+| Office or collection | **built 11 December 2026:** after the ID and documents, Lukas's two-option message; collection quotes the playbook fee and size limit, takes confirmation and the Windhoek address before booking; vehicles office only | — |
+| Draft agreement ahead of the final checks | **built 11 December 2026 as a check:** when the details are in, the agreement is built from the approved figure and Lukas is told its terms; it is not numbered, stored or sent, and *RELEASE* still creates the signable one | a stored draft staff can open at the counter |
 | Loan agreement | pawnbroker shown as *"Windhoek, Namibia"*, hard-coded in `src/contract/document.ts` | the address from the playbook, as the WhatsApp number already is |
 | Public holidays | **listed 11 December 2026** in a table in the playbook header (to Dec 2027), never offered; **[decide]** Lukas to check them against the Gazette | — |
-| Agreeing a visit time | **built 11 December 2026:** the next two open days as buttons, then a time inside that day's hours; a reply with a new day or time moves it | — |
+| Agreeing a visit time | **built 11 December 2026:** the next two open days as buttons, today first; never "tomorrow" in our wording; then a time inside that day's hours; a reply with a new day or time moves it | — |
 | Reminders | **built 11 December 2026:** evening before (18:00), about an hour before, one follow-up an hour after a miss; never 20:00–08:00; a reply resets the plan; `visits` table records each | — |
 | Check-in on arrival | **built 11 December 2026:** *RECEIVED <ref>* marks the visit arrived, stops reminders and closes the booking thread | — |
 | Reminder template for later visits | none | one utility template approved by Meta |
@@ -336,10 +382,10 @@ All counted from stored conversations.
 
 1. ~~**The shop's address and opening hours.**~~ — **answered 10 December
    2026**, and in the playbook header next to the WhatsApp number, not in code:
-   11 Delius Street, Windhoek West; weekdays 08:00–17:00, Saturdays
-   09:00–15:00, closed Sundays and public holidays. Still to do: the year's
-   public holiday dates, in a form the owner can add a proclaimed day to; and
-   the code reading all of this — see section 10. Previously: step G could not
+   11 Delius Street, Windhoek West; Monday–Saturday 08:00–17:00 (Saturdays
+   corrected from 09:00–15:00 on 11 December), closed Sundays and public
+   holidays. The holiday dates are a table in the playbook header, and the
+   agent and website read all of it — see section 10. Previously: step G could not
    say *"we're waiting for you"* without them, and the website told customers
    to confirm both with staff. The same gap reaches the loan agreement: the pawnbroker's
    details on a signed contract read only *"Windhoek, Namibia"*

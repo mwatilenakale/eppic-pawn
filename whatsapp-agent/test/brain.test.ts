@@ -335,7 +335,9 @@ describe('the rules hold whatever the AI writes', () => {
     await hiluxOpening();
     openai.turns.push({ intent: 'answer', reply: 'Please send me a photo of your ID.', reply_asks: 'document-id' });
     await say('ok');
-    assert.equal(turns().at(-1)!['fallback_reason'], 'asked document-id, next is photo-odometer');
+    // The item photos come first (Lukas, 11 December 2026); the ID only after the offer is accepted.
+    assert.equal(turns().at(-1)!['fallback_reason'], 'asked document-id, next is photo-item');
+    // The question actually put to them (the dashboard) stands.
     assert.match(lastToCustomer(), /photo of the dashboard/i);
   });
 
