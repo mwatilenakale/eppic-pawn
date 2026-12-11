@@ -21,8 +21,10 @@ Checked against `main` at `c9b1cf3`.
 | D2 | Visit slots | **Keep them** — "they're very good, I like to keep them." Use the plan's default (30 minutes, 2 customers per slot) unless he says otherwise. |
 | D6 | Root `CLAUDE.md` wording on the website estimate | **Reworded** on this branch, and widened by new instruction 1 below. |
 | D7 | Car no-shows: "phone this customer" prompt instead of an automatic reminder | **Yes.** |
+| D4 | Reminder template for visits more than a day away | **Use the suggested wording:** *"Hi {{1}}, a reminder of your visit to Eppic Pawn Shop on {{2}} at {{3}}. Reply YES, or a better time."* Submit it to Meta. It is a paid message: send it only if the WhatsApp account has a payment method, and otherwise keep reminders inside the 24-hour window. |
+| D8 | Final figure lower than the estimate | **Back to Lukas, unchanged.** See "The inspection sets the final amount" under instruction 5. |
 
-D3, D4, D5 and D8 are not answered here and stay open.
+D3 and D5 were settled by the agency from his rules today.
 
 ---
 
@@ -48,10 +50,17 @@ asking prices and "our team values each one personally". Change the
 
 Points to settle in the plan, and bring back to him:
 
-- **WhatsApp rules.** The customer has not messaged the shop, so the figure
-  sent later is a business-initiated message. That needs a Meta-approved
-  template and is billed. Until the shop has its own number, the test number
-  reaches only 5 verified phones.
+- **No new spending (Lukas, 11 December: no money for this now).** Do not
+  send the late figure as a paid template to a customer who has never
+  messaged the shop. When the wait runs out, the page shows a **"Get my
+  figure on WhatsApp"** button: a `wa.me` link to the shop's number with the
+  check's reference typed in. The customer sends it, which opens WhatsApp's
+  24-hour service window, and the figure is sent inside that window.
+  Messages sent there are free under Meta's current pricing; confirm this
+  against Meta's pricing page before relying on it. The page also stays
+  open at its link, so a customer who comes back sees the figure there.
+  Until the shop has its own number, the test number reaches only 5
+  verified phones.
 - **Out of hours.** At 22:00 a 5-minute wait is pointless. Recommend: outside
   opening hours, skip the wait and say "our team will send it on WhatsApp
   when we open".
@@ -76,6 +85,14 @@ stay, but the customer must never feel taken somewhere else.
 - **Phones:** the customer must **say** whether the charger is coming — an
   explicit Yes / No answer, not a checkbox left unticked. Same for the box.
 - Keep the 11 December rule that nothing is pre-answered for the customer.
+- **A missing charger costs what a new one costs** (Lukas: "somebody has to
+  go and buy a charger again"). Today it is a flat 3% off, hard-coded as
+  `CONDITION.missingAccessoryPct` in `whatsapp-agent/src/valuator/standards.ts`.
+  That breaks the playbook rule, and on a N$6,000 phone 3% is N$180, less than
+  a charger costs. Replace it with a **replacement charger price per
+  category**, kept in the playbook. Propose the amounts from local retail
+  prices, with sources, for Lukas to confirm. The figure shown says "no
+  charger: less N$X for a replacement".
 - Put the laptop rule in playbook section 5 (requirements for laptops), so
   WhatsApp, the website and the inspection worksheet all read it from there.
 
@@ -120,9 +137,16 @@ Nobody comes to the office, and nobody is collected from, before steps 1–5
 are done. Check the five-step bar (T3), the menu (T11) and the WhatsApp flow
 against this order, and correct any that differ.
 
-**Open for Lukas:** a customer who walks in without doing the online steps.
-Recommendation: staff complete them with the customer at the counter, rather
-than sending them away.
+**Walk-ins (Lukas, 11 December):** a customer who arrives without doing the
+online steps is told to complete their details **on the website** first, for
+example on their own phone at the counter. Staff do not fill it in for them.
+Give staff a short printed card or QR code with the website link for this.
+
+**The inspection sets the final amount** (Lukas: "people often leave out
+certain things"). The estimate is never the offer. After the inspection the
+final figure goes to Lukas as now, and a final figure lower than the
+estimate always comes back to him (D8, unchanged). Every customer-facing
+estimate says the final amount depends on the inspection.
 
 ---
 
