@@ -21,7 +21,9 @@ import { Book, type BookSummary, type LoanLine } from '../book/index.ts';
 import { outstandingFor } from '../requirements.ts';
 import { referenceFor } from '../reference.ts';
 import { Collections } from '../book/collections.ts';
-import { startOfBusinessDay } from '../business-date.ts';
+import { endOfBusinessDay, startOfBusinessDay } from '../business-date.ts';
+import { localTime } from '../visits/calendar.ts';
+import type { Visit } from '../visits/index.ts';
 
 /** An application somewhere between "hello" and money changing hands. */
 export interface DealLine {
@@ -57,6 +59,24 @@ export interface WaitingOnAPerson {
   /** Who has it, or null when it is escalated and nobody has picked it up. */
   heldByName: string | null;
   waitingHours: number;
+}
+
+/**
+ * A visit booked for today (spec 01 step G, spec 02 step A): who is coming,
+ * when, to the office or a collection, and whether they have arrived.
+ */
+export interface ExpectedVisit {
+  reference: string;
+  customerName: string;
+  customerPhone: string;
+  description: string;
+  /** Windhoek time, HH:MM. */
+  time: string;
+  choice: 'pawn' | 'sell';
+  place: 'office' | 'collection';
+  address: string | null;
+  feeCents: number | null;
+  status: 'booked' | 'arrived' | 'missed';
 }
 
 export interface CategoryQuestion {
@@ -99,6 +119,8 @@ export interface Dashboard {
    * by name.
    */
   readyForTheOffice: DealLine[];
+  /** Today's booked visits and collections, earliest first. */
+  expectedToday: ExpectedVisit[];
   /** Mid-intake with documents still outstanding, longest wait first. */
   missingDocuments: DealLine[];
 
@@ -149,6 +171,7 @@ export class DashboardQuery {
       awaitingCategoryAnswer: this.#categoryQuestions(),
       waitingOnAPerson: this.#waitingOnAPerson(),
       readyForTheOffice: this.#readyForTheOffice(),
+      expectedToday: this.#expectedToday(),
       missingDocuments: this.#missingDocuments(),
       inspections: this.#inspections(),
       // Staff hold `book.totals` as of 21 October 2026, and this page is only
@@ -259,6 +282,35 @@ export class DashboardQuery {
   static readonly #SELECT =
     'SELECT i.*, c.name AS customer_name, c.phone AS customer_phone' +
     ' FROM items i JOIN customers c ON c.id = i.customer_id';
+
+  #expectedToday(): ExpectedVisit[] {
+    const today = this.#book.today();
+    const rows = this.#store.db
+      .prepare(
+        "SELECT v.*, i.description, c.name AS customer_name, c.phone AS customer_phone FROM visits v" +
+          ' JOIN items i ON i.id = v.item_id JOIN customers c ON c.id = i.customer_id' +
+          " WHERE v.status IN ('booked', 'arrived', 'missed') AND v.visit_at >= ? AND v.visit_at < ?" +
+          ' ORDER BY v.visit_at',
+      )
+      .all(startOfBusinessDay(today).toISOString(), endOfBusinessDay(today).toISOString()) as unknown as (Visit & {
+      description: string;
+      customer_name: string | null;
+      customer_phone: string;
+    })[];
+
+    return rows.map((row) => ({
+      reference: row.approval_id ? referenceFor(row.approval_id) : row.item_id.slice(0, 8),
+      customerName: row.customer_name ?? 'a customer',
+      customerPhone: row.customer_phone,
+      description: row.description,
+      time: localTime(new Date(row.visit_at)),
+      choice: row.choice,
+      place: row.place,
+      address: row.address,
+      feeCents: row.fee_cents,
+      status: row.status as ExpectedVisit['status'],
+    }));
+  }
 
   #item(itemId: string): ItemRow | null {
     return (

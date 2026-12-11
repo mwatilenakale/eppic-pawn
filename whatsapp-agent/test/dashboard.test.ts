@@ -22,6 +22,7 @@ import { ContractService } from '../src/contract/index.ts';
 import { DashboardQuery } from '../src/dashboard/index.ts';
 import { dashboardPage } from '../src/web/dashboard.ts';
 import { InspectionQueue } from '../src/inspection/queue.ts';
+import { VisitBook } from '../src/visits/index.ts';
 
 const rules = loadRules();
 const OWNER = '+264811110000';
@@ -289,5 +290,37 @@ describe('reading the dashboard cannot change anything', () => {
     dash.read();
     dash.read();
     assert.equal(snapshot(), before, 'a refresh must not move an application along');
+  });
+});
+
+// Spec 02 step A: staff see who is coming today, and where.
+describe('expected today', () => {
+  // Monday 14 December 2026, 10:00 in Windhoek.
+  const now = new Date('2026-12-14T08:00:00Z');
+
+  test('lists today\'s office visits and collections by time, and not tomorrow\'s', () => {
+    const visits = new VisitBook(store, () => now);
+    const customer = store.upsertCustomer('+264817770001', 'Selma Visit');
+    const phone = store.createItem({ customerId: customer.id, categorySlug: 'phones', description: 'iPhone 13' });
+    const tv = store.createItem({ customerId: customer.id, categorySlug: 'tvs', description: 'Samsung 55"' });
+    const later = store.createItem({ customerId: customer.id, categorySlug: 'laptops', description: 'Dell XPS' });
+    visits.book({ itemId: tv.id, conversationId: null, approvalId: null, choice: 'sell', at: new Date('2026-12-14T13:00:00Z'),
+      place: 'collection', address: '5 Nelson Mandela Ave', feeCents: 7_000 });
+    visits.book({ itemId: phone.id, conversationId: null, approvalId: null, choice: 'pawn', at: new Date('2026-12-14T10:00:00Z') });
+    visits.book({ itemId: later.id, conversationId: null, approvalId: null, choice: 'pawn', at: new Date('2026-12-15T10:00:00Z') });
+
+    const expected = new DashboardQuery(store, rules, { clock: () => now }).read().expectedToday;
+    assert.deepEqual(expected.map((visit) => [visit.description, visit.time, visit.place]), [
+      ['iPhone 13', '12:00', 'office'],
+      ['Samsung 55"', '15:00', 'collection'],
+    ]);
+
+    visits.arrived(phone.id, 'staff');
+    const page = dashboardPage(new DashboardQuery(store, rules, { clock: () => now }).read(), 'Petrus', false);
+    assert.match(page, /Expected today/);
+    assert.match(page, /12:00 · arrived/);
+    assert.match(page, /Collection at 5 Nelson Mandela Ave · fee N\$70\.00, agreed/);
+    assert.match(page, /On arrival: RECEIVED/);
+    assert.doesNotMatch(page, /Not automatic yet/, 'loan reminders are sent on schedule now');
   });
 });

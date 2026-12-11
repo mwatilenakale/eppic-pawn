@@ -16,7 +16,7 @@ import { formatAmount } from '../money.ts';
 import { BUSINESS } from '../contract/document.ts';
 import { referenceFor } from '../reference.ts';
 import { DASHBOARD_CSS, THEME } from './theme.ts';
-import type { CategoryQuestion, Dashboard, DealLine, WaitingOnAPerson } from '../dashboard/index.ts';
+import type { CategoryQuestion, Dashboard, DealLine, ExpectedVisit, WaitingOnAPerson } from '../dashboard/index.ts';
 import type { LoanLine } from '../book/index.ts';
 
 export function dashboardPage(dashboard: Dashboard, staffName: string, canSeeTotals: boolean, inspectionsUrl?: string): string {
@@ -65,6 +65,14 @@ ${section(
 )}
 
 ${section(
+  'Expected today',
+  dashboard.expectedToday.filter((visit) => visit.status !== 'arrived').length,
+  dashboard.expectedToday.map(visitRow),
+  'No visits or collections are booked for today.',
+  false,
+)}
+
+${section(
   'Ready for the office',
   dashboard.readyForTheOffice.length,
   dashboard.readyForTheOffice.map((deal) => dealRow(deal, 'row-good')),
@@ -99,7 +107,7 @@ ${unhandledInbound(dashboard)}
 <p>${dashboard.collectionNotices.reminders} reminders waiting to go · ${dashboard.collectionNotices.final} final notices waiting to go today</p>
 <p>${dashboard.collectionNotices.missedFinal} final-notice dates missed; manual review only, no late messages.</p>
 <p>${dashboard.collectionNotices.needsReview} sends need review (failed or delivery unknown).</p>
-<p class="muted">Not automatic yet: the scheduler is a separate task. Refreshing this page sends nothing.</p></div>
+<p class="muted">Sent automatically on schedule. Refreshing this page sends nothing.</p></div>
 `,
   );
 }
@@ -152,6 +160,30 @@ function section(heading: string, count: number, rows: string[], empty: string, 
   <h2>${escapeHtml(heading)}${badge}</h2>
   ${rows.length > 0 ? `<div class="rows">${rows.join('')}</div>` : `<div class="empty">${escapeHtml(empty)}</div>`}
 </div>`;
+}
+
+/**
+ * One booked visit. Check-in is the owner's or staff's *RECEIVED <ref>* on
+ * WhatsApp, which also stops the reminders; this page only shows it.
+ */
+function visitRow(visit: ExpectedVisit): string {
+  const status =
+    visit.status === 'arrived' ? 'arrived' : visit.status === 'missed' ? 'missed — follow-up sent' : 'expected';
+  const where =
+    visit.place === 'collection'
+      ? `Collection at ${visit.address ?? '(no address)'}${visit.feeCents !== null ? ` · fee ${formatAmount(visit.feeCents)}, agreed` : ''}`
+      : 'At the office';
+  const modifier = visit.status === 'arrived' ? 'row-good' : visit.status === 'missed' ? 'row-urgent' : '';
+
+  return `<div class="row ${modifier}">
+    <div class="row-top">
+      <span class="row-who">${escapeHtml(visit.customerName)}</span>
+      <span class="row-when">${escapeHtml(visit.time)} · ${escapeHtml(status)}</span>
+    </div>
+    <div class="row-what">${escapeHtml(visit.description)} — to ${escapeHtml(visit.choice)}</div>
+    <div class="row-meta"><span class="ref">${escapeHtml(visit.reference)}</span> · ${escapeHtml(where)} · ${escapeHtml(visit.customerPhone)}</div>
+    ${visit.status === 'arrived' ? '' : `<div class="chips"><span class="chip">On arrival: RECEIVED ${escapeHtml(visit.reference)}</span></div>`}
+  </div>`;
 }
 
 function dealRow(deal: DealLine, modifier: string): string {
