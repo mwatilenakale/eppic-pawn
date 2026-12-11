@@ -267,6 +267,8 @@ describe('telling the customer the truth about what is outstanding', () => {
     assert.doesNotMatch(last(), /everything I need/);
     assert.match(last(), /what I need to price it/);
     assert.match(last(), /last few details/);
+    // The website's step bar, in the same words (process review T3).
+    assert.match(last(), /_Step 3 of 5: our team checks\._$/);
 
     // They go ahead, and cannot produce the proof: still not "everything".
     await router.handle({ from: OWNER, messageId: `o${++counter}`, type: 'text', text: 'APPROVE' });

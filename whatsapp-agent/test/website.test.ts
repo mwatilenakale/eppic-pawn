@@ -609,6 +609,14 @@ describe('the shop', () => {
     }
   });
 
+  // Process review, blueprint Q3: one step bar, the same words everywhere.
+  test('the step bar marks where the customer is: item first, then its value', async () => {
+    const active = (html: string) => html.match(/step-label active">([^<]+)</)?.[1];
+    assert.equal(active((await get('/')).html), 'Your item');
+    assert.equal(active((await get('/apply?category=phones')).html), 'Your item');
+    assert.equal(active((await get('/value')).html), 'Your item');
+  });
+
   // Process review, blueprint Q6: four items, and every one resolves.
   test('the menu is Value an item, My item, Visit us, Shop, and every link works', async () => {
     const { html } = await get('/');

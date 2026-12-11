@@ -195,14 +195,15 @@ describe('when Lukas has already corrected this kind of item', () => {
 });
 
 describe('the design system is actually applied', () => {
-  test('the four steps are shown, with the right one active', async () => {
+  test('the five steps are shown, with the right one active', async () => {
     const { html } = await apply({ category: 'phones', variant: 'iphone', description: PHONE_DESCRIPTION });
 
-    // "Estimate", not "Research": nothing behind the figure is retrieved, so
-    // the step no longer claims it was (Codex's website audit, finding D).
-    for (const label of ['Item', 'Details', 'Estimate', 'Quote']) assert.match(html, new RegExp(label));
-    assert.match(html, /step-number active">4</, 'the quote step is the active one');
-    assert.match(html, /step-number completed/, 'the earlier ones are done');
+    // Process review blueprint Q3: the customer's words, the owner's check a
+    // step of its own, and no "Quote" that reads as another "Estimate".
+    for (const label of ['Your item', 'Its value', 'Our team checks', 'Final checks', 'Cash']) assert.match(html, new RegExp(`step-label[^"]*">${label}<`));
+    assert.doesNotMatch(html, />Quote</);
+    assert.match(html, /step-number active">2</, 'the value step is the active one');
+    assert.match(html, /step-number completed/, 'the earlier one is done');
   });
 
   test('colours come from tokens, not from hex in the markup', async () => {

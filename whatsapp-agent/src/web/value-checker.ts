@@ -117,7 +117,7 @@ export function valueCheckerSection(rules: Rules): string {
 // --- the form -------------------------------------------------------------
 
 function choosePage(rules: Rules): string {
-  return page('Free Value Checker', `<h1>Free Value Checker</h1><p class="lead">What would you like to value?</p>${valueCheckerSection(rules)}`, rules.playbook.whatsapp);
+  return page('Free Value Checker', `<h1>Free Value Checker</h1><p class="lead">What would you like to value?</p>${valueCheckerSection(rules)}`, rules.playbook.whatsapp, 1);
 }
 
 function formPage(rules: Rules, categorySlug: string, problem = ''): string {
@@ -136,7 +136,7 @@ ${FIELDS[category.slug] ?? FIELDS['other']!}
 <fieldset><legend>Condition</legend>${grades}</fieldset>
 <button class="btn btn-primary">Check the value</button>
 <p class="muted">Free and non-binding. We never ask for your name or number to check a value.</p>
-</form>`, rules.playbook.whatsapp);
+</form>`, rules.playbook.whatsapp, 1);
 }
 
 /** "Phones (iPhone and Android)" → "phone": for "Value a phone", "Check another phone". */
@@ -358,7 +358,7 @@ async function resultPage(options: ValueCheckerOptions, check: CheckRow): Promis
   }
 
   const refresh = waiting ? '<meta http-equiv="refresh" content="4">' : '';
-  return page(`${label} — value`, `${refresh}${head}${main}${nextSteps(check, answer)}`, rules.playbook.whatsapp);
+  return page(`${label} — value`, `${refresh}${head}${main}${nextSteps(check, answer)}`, rules.playbook.whatsapp, 2);
 }
 
 /**

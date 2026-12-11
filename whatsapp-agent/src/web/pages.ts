@@ -29,6 +29,8 @@ import {
 } from './illustrations.ts';
 import { whatsappLink, type PrecheckOutcome, type PrecheckQuote } from './precheck.ts';
 import { exampleFor } from './ask-a-customer.ts';
+// The step bar's words: one list shared with WhatsApp.
+import { STEPS } from '../steps.ts';
 
 // "Estimate", not "Research": there is no retrieval step behind it. See the
 // comment on the submit button below (Codex's website audit, finding D).
@@ -45,8 +47,6 @@ import { exampleFor } from './ask-a-customer.ts';
  * the test that forbids it kept failing — correctly.
  */
 const ESTIMATE_BUTTON = 'Work out an estimate &rarr;';
-
-const STEPS = ['Item', 'Details', 'Estimate', 'Quote'] as const;
 
 /** "the manager" → "The manager", for a heading or the start of a sentence. */
 function capitalise(text: string): string {
@@ -103,7 +103,7 @@ function siteNav(): string {
   </nav>`;
 }
 
-/** 1 Item → 2 Details → 3 Estimate → 4 Quote. */
+/** 1 Your item → 2 Its value → 3 Our team checks → 4 Final checks → 5 Cash. */
 function stepBar(current: number): string {
   return `<div class="step-bar">${STEPS.map((label, index) => {
     const number = index + 1;
@@ -336,7 +336,7 @@ export function questionsPage(
     </form>
 
     <p class="muted">We don't ask for your name or number here, and nothing you enter is an application.</p>`,
-    rules.playbook.whatsapp, 2, heroStage(PHONE_SCAN, 'Discover your estimate.', 'Intelligent product assessment'))
+    rules.playbook.whatsapp, 1, heroStage(PHONE_SCAN, 'Discover your estimate.', 'Intelligent product assessment'))
     .replace('</body>', `<script>document.getElementById('estimate-form')?.addEventListener('submit',function(){this.querySelector('button').disabled=true;this.setAttribute('aria-busy','true');document.getElementById('estimate-loading').hidden=false;});window.addEventListener('pageshow',function(){var f=document.getElementById('estimate-form');if(f){f.querySelector('button').disabled=false;f.removeAttribute('aria-busy');document.getElementById('estimate-loading').hidden=true;}});</script></body>`);
 }
 
@@ -387,7 +387,7 @@ export function outcomePage(
         ? `<p class="muted" style="text-align:center"><a href="#choose">Choose an option above &uarr;</a></p>`
         : ''
     }`,
-    whatsapp, 4);
+    whatsapp, 2);
 }
 
 /**
@@ -474,7 +474,7 @@ export function signUpPage(
     </form>
 
     <p class="muted" style="text-align:center">Keep using this browser to return to your private application. Contact details alone do not grant access.</p>`,
-    whatsapp, 4);
+    whatsapp, 3);
 }
 
 /**
@@ -523,7 +523,7 @@ export function whatsappHandoffPage(
     <a class="btn btn-primary" href="${escapeHtml(link)}">Open WhatsApp</a>
     <p class="muted" style="text-align:center;margin-top:var(--space-3)">or message ${escapeHtml(whatsapp)}
     yourself &mdash; we have your number either way.</p>`,
-    whatsapp, 4);
+    whatsapp, 3);
 }
 
 /**

@@ -22,6 +22,7 @@ import { atLocal, dayButton, dayLabel, hoursOn, hoursText, nextOpenDays, onDay, 
 import { describeVisit, PLACE_BUTTONS, VisitBook, visitCopy, type VisitChoice, type VisitPlace } from '../visits/index.ts';
 import { businessDate } from '../business-date.ts';
 import { referenceFor } from '../reference.ts';
+import { stepLine } from '../steps.ts';
 
 export interface Incoming {
   text?: string;
@@ -327,20 +328,23 @@ const copy = {
     `(This is not an offer — ${owner} sets the final amount.)`,
   submitted: (owner: string) =>
     `Thank you — that's everything I need. I've sent your application to ${owner} for review.\n\n` +
-    'Nothing is approved or priced yet: every application is checked personally, and I will message you as soon as I have an answer.',
+    'Nothing is approved or priced yet: every application is checked personally, and I will message you as soon as I have an answer.\n\n' +
+    `_${stepLine(3)}_`,
   // Price first (Lukas, 10 December 2026; process spec 01, step D): enough
   // to price it, with the rest still to come if they accept the figure.
   submittedForPrice: (owner: string) =>
     `Thank you — that's what I need to price it. I've sent your application to ${owner} for review.\n\n` +
     'Nothing is approved or priced yet: every figure is checked personally, and I will message you as soon as I have an answer. ' +
-    "If you'd like to go ahead then, I'll take the last few details.",
+    "If you'd like to go ahead then, I'll take the last few details.\n\n" +
+    `_${stepLine(3)}_`,
   confirmAmount: (owner: string) =>
     "Last thing: you mentioned how much you're hoping to borrow — shall I put that down? Reply *yes*, or give me a different figure.\n\n" +
     `(This is not an offer — ${owner} sets the final amount.)`,
   submittedWithGaps: (owner: string, needed: string[]) =>
     `Thank you — I've sent your application to ${owner} for review.\n\n` +
     `Still needed before anything can be agreed:\n${[...new Set(needed)].map((line) => `• ${line}`).join('\n')}\n\n` +
-    'You can send those here, or bring them when you come in. Nothing is approved or priced yet — I will message you as soon as I have an answer.',
+    'You can send those here, or bring them when you come in. Nothing is approved or priced yet — I will message you as soon as I have an answer.\n\n' +
+    `_${stepLine(3)}_`,
   insteadOrAsWell: (current: string, other: string) =>
     `Just to be sure — do you want to pawn the ${shortItem(other)} *instead of* the ${current}, or *as well*?`,
   alreadySubmitted: (owner: string) =>

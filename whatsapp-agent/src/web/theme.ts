@@ -159,10 +159,13 @@ footer a:hover { color: var(--accent-gold); }
 .step-connector { width: 24px; height: 2px; background: var(--border-subtle); border-radius: 1px; }
 .step-connector.completed { background: var(--success); }
 @media (min-width: 768px) { .step-bar { gap: var(--space-4); } .step-connector { width: 60px; } }
+/* Five steps on one row on a 375px phone: each label wraps inside its own
+   column ("Our team / checks") instead of the bar breaking onto two rows. */
 @media (max-width: 520px) {
-  .step { flex-direction: column; gap: var(--space-1); }
-  .step-label { font-size: 9px; }
-  .step-connector { width: 20px; align-self: flex-start; margin-top: 16px; }
+  .step-bar { gap: var(--space-1); flex-wrap: nowrap; }
+  .step { flex-direction: column; gap: var(--space-1); width: 48px; flex-shrink: 0; }
+  .step-label { font-size: 9px; line-height: 1.25; text-align: center; }
+  .step-connector { width: 10px; flex-shrink: 1; align-self: flex-start; margin-top: 16px; }
 }
 
 /* --- cards -------------------------------------------------------------- */
