@@ -89,9 +89,9 @@ owner takes to release; how often the final figure differs from the preliminary 
 
 | | Today | Target |
 |---|---|---|
-| Expected visits | none | **Expected today** list on the staff dashboard |
-| Check-in | none | one tap; stops reminders |
-| What to verify | worksheet by category | plus the item's own gaps from the enquiry |
+| Expected visits | **built 11 December 2026:** *Expected today* on the staff dashboard — time, office or collection address and fee, expected / arrived / missed | — |
+| Check-in | **built:** staff send *RECEIVED <ref>*, which records the arrival and stops the reminders. The customer only walks in and gives their name or reference — they never text to say they have arrived (Lukas, 11 December 2026) | a check-in button on the dashboard, if staff would rather tap than type |
+| What to verify | **built 11 December 2026:** the worksheet opens with *What to verify for this item* — the customer's "no" and "not sure" answers, unanswered questions, documents still to come, and anything Lukas approved without (`verifyListFor`, the same source as the dashboard and his approval message) | — |
 | Release, signing, ledger | built | unchanged |
 
 ## 11. Open decisions

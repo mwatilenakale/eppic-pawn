@@ -6,6 +6,7 @@ import { InspectionQueue } from '../src/inspection/queue.ts';
 import { buildServer } from '../src/server.ts';
 import { MemoryTransport } from '../src/whatsapp/transport.ts';
 import { escapeHtml } from '../src/html.ts';
+import { buildQuestionPlan } from '../src/intake/questions.ts';
 
 const rules = loadRules();
 let store: Store;
@@ -103,6 +104,26 @@ test('staff claim, save partial work, finish and read an immutable submitted rep
   assert.equal(store.pendingApprovals().length, 0);
   assert.equal((await post(`${root()}/job/${jobId}`, { ...complete(), action: 'submit', findings: 'Overwrite' })).response.status, 400);
   assert.notEqual(queue.job(jobId)!.findings, 'Overwrite');
+});
+
+// Process spec 02 step C; plan task T8: the worksheet carries over what the
+// enquiry left open, so the in-person check confirms the gaps.
+test('the worksheet lists what to verify for this item: no and not sure answers, and missing documents', async () => {
+  const itemId = queue.job(jobId)!.itemId;
+  const confirms = buildQuestionPlan(rules, 'cars', null).questions.filter((question) => question.kind === 'confirm');
+  assert.ok(confirms.length >= 2, 'the car checklist has yes/no checks');
+  store.updateItem(itemId, { declaredDetails: {
+    [confirms[0]!.id]: { confirmed: null, response: 'not sure' },
+    [confirms[1]!.id]: { confirmed: false, response: 'no' },
+  } });
+  queue.claim(jobId, staff);
+  const { html } = await get(`${root()}/job/${jobId}`);
+  assert.match(html, /What to verify for this item/);
+  assert.match(html, /the customer said <strong>not sure<\/strong>/);
+  assert.match(html, /the customer said <strong>no<\/strong>/);
+  assert.match(html, /copy of ID — still to come/);
+  assert.ok(html.indexOf('What to verify') < html.indexOf('<fieldset>'), 'above the checks, where it is read first');
+  blind(html);
 });
 
 test('missing checks and missing findings are refused with readable errors', async () => {

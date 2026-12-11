@@ -4,6 +4,7 @@ import type { Rules } from '../playbook/index.ts';
 import { can } from '../staff/access.ts';
 import { InspectionQueue, InspectionError, type CheckResult, type WorksheetLine } from './queue.ts';
 import { inspectionQueuePage, inspectionWorksheetPage } from '../web/inspections.ts';
+import { verifyListFor } from '../requirements.ts';
 
 /** Keep HTTP parsing separate from the queue contract; no direct job SQL. */
 export async function inspectionRequest(request: IncomingMessage, response: ServerResponse, url: URL, store: Store, rules: Rules,
@@ -32,7 +33,8 @@ export async function inspectionRequest(request: IncomingMessage, response: Serv
   const renderJob = (status = 200, error = '') => {
     const current = queue.job(jobId!)!;
     const editable = current.status === 'claimed' && current.claimedBy === user.id;
-    html(response, status, inspectionWorksheetPage(root, token, editable && draftFindings !== undefined ? { ...current, findings: draftFindings } : current, editable && draftLines ? draftLines : queue.worksheet(current.id), editable, error));
+    html(response, status, inspectionWorksheetPage(root, token, editable && draftFindings !== undefined ? { ...current, findings: draftFindings } : current, editable && draftLines ? draftLines : queue.worksheet(current.id), editable, error,
+      verifyListFor(store, rules, current.itemId)));
   };
   if (request.method === 'GET') {
     if (match[2]) return missing();

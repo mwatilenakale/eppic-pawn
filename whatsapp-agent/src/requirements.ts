@@ -70,6 +70,42 @@ export function outstandingFor(store: Store, rules: Rules, itemId: string): Outs
   };
 }
 
+/**
+ * What to verify for this item at the counter (process spec 02 step C; plan
+ * task T8): everything the enquiry left open, carried to the inspection
+ * worksheet so the in-person check confirms the gaps instead of starting over.
+ *
+ * - `doubtful`: checks the customer answered "no" or "not sure".
+ * - `unanswered`, `documents`, `waived`: as `outstandingFor`, so the worksheet
+ *   agrees with the dashboard and the approval message.
+ *
+ * Words only, from the documents and the customer's yes/no/not sure. The
+ * worksheet is money-blind; its page still redacts any amount in this text.
+ */
+export interface VerifyList {
+  doubtful: { check: string; said: 'no' | 'not sure' }[];
+  unanswered: string[];
+  documents: string[];
+  waived: string[];
+}
+
+export function verifyListFor(store: Store, rules: Rules, itemId: string): VerifyList {
+  const item = store.item(itemId);
+  if (!item) return { doubtful: [], unanswered: [], documents: [], waived: [] };
+  const answered = answersFor(store, item);
+  const photos = store.photos(itemId).map((photo) => photo.kind);
+  const plan = buildQuestionPlan(rules, item.category_slug, item.variant);
+  const doubtful = liveQuestions(plan, photos, answered)
+    .filter((question) => question.kind === 'confirm')
+    .flatMap((question) => {
+      const answer = answered[question.id] as { confirmed?: boolean | null } | undefined;
+      if (!answer || answer.confirmed === true || answer.confirmed === undefined) return [];
+      return [{ check: label(question), said: answer.confirmed === false ? 'no' as const : 'not sure' as const }];
+    });
+  const outstanding = outstandingFor(store, rules, itemId);
+  return { doubtful, unanswered: outstanding.questions, documents: outstanding.documents, waived: outstanding.waived };
+}
+
 /** The ids of everything outstanding — what a waiver is recorded against. */
 export function outstandingIds(store: Store, rules: Rules, itemId: string): string[] {
   const item = store.item(itemId);

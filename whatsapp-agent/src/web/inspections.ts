@@ -1,6 +1,7 @@
 /** Money-blind inspection views. Never fetch valuations or the book here. */
 import { escapeHtml } from '../html.ts';
 import type { Job, WorksheetLine } from '../inspection/queue.ts';
+import type { VerifyList } from '../requirements.ts';
 import { THEME } from './theme.ts';
 
 /**
@@ -71,9 +72,28 @@ export function inspectionQueuePage(root: string, token: string, name: string, w
   return shell(`<h1>Inspections</h1><p>${safe(name)} · This screen approves nothing. Lukas decides over WhatsApp.</p>${error ? `<p role="alert" class="error">${safe(error)}</p>` : ''}<h2>Waiting — oldest first</h2>${waiting.map(row).join('') || '<p>No jobs waiting.</p>'}<h2>My jobs</h2>${mine.map(row).join('') || '<p>No jobs in hand.</p>'}<h2>With someone else</h2>${others.map(row).join('') || '<p>None.</p>'}`);
 }
 
-export function inspectionWorksheetPage(root: string, token: string, job: Job, lines: WorksheetLine[], editable: boolean, error = ''): string {
+/**
+ * What the enquiry left open for this item (process spec 02 step C; T8), at
+ * the top of the worksheet: the in-person check confirms these gaps rather
+ * than starting over. Shown only when there is something; through `safe`,
+ * like every other text on this page that the inspector did not write.
+ */
+function verifyCard(verify: VerifyList | undefined): string {
+  if (!verify) return '';
+  const items = [
+    ...verify.doubtful.map((entry) => `${safe(entry.check)} — the customer said <strong>${entry.said}</strong>`),
+    ...verify.unanswered.map((question) => `${safe(question)} — not answered`),
+    ...verify.documents.map((document) => `${safe(document)} — still to come`),
+    ...verify.waived.map((what) => `${safe(what)} — approved without it by Lukas`),
+  ];
+  if (items.length === 0) return '<div class="card"><h2>What to verify for this item</h2><p>Nothing left open from the enquiry — the checks below as usual.</p></div>';
+  return `<div class="card"><h2>What to verify for this item</h2><p class="how">Left open in the enquiry. Check these in particular, and say what you found in the notes.</p><ul>${items.map((item) => `<li>${item}</li>`).join('')}</ul></div>`;
+}
+
+export function inspectionWorksheetPage(root: string, token: string, job: Job, lines: WorksheetLine[], editable: boolean, error = '', verify?: VerifyList): string {
   const submitted = job.status === 'submitted';
   return shell(`<a href="${root}">Inspection queue</a><h1>${safe(job.description)}</h1><p>${safe(job.customerName ?? '')} · ${safe(job.claimedByName ?? 'Unclaimed')}</p>${submitted ? `<p>Submitted ${safe(job.submittedAt ?? '')} · ${safe(job.outcome ?? '')}</p>` : ''}${error ? `<p role="alert" class="error">${safe(error)}</p>` : ''}
+  ${verifyCard(verify)}
   ${editable ? `<form method="post" action="${root}/job/${job.id}">${hidden('csrf', token)}` : ''}
   ${lines.map((line, index) => `<fieldset><legend>${index + 1}. ${safe(line.text)}${line.provisional ? ' (proposed rule)' : ''}</legend>${
     line.howToCheck ? `<p class="how">${safe(line.howToCheck)}</p>` : ''}${editable
