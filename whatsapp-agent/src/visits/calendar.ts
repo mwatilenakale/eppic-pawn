@@ -145,6 +145,35 @@ export function withinHours(shop: Shop, date: BusinessDate, time: string): boole
   return minutes(time) >= minutes(hours.open) && minutes(time) <= minutes(hours.close) - 30;
 }
 
+/** Whether the shop is open at this instant: today's hours, holidays included. */
+export function openNow(shop: Shop, now: Date): boolean {
+  const hours = hoursOn(shop, businessDate(now));
+  if (!hours) return false;
+  const time = minutes(localTime(now));
+  return time >= minutes(hours.open) && time < minutes(hours.close);
+}
+
+/**
+ * The week's hours in one line, from the playbook header: "Monday–Saturday
+ * 08:00–17:00; closed Sundays and public holidays". Days with the same hours
+ * that follow each other share a span.
+ */
+export function openingHoursText(shop: Shop): string {
+  const order = [1, 2, 3, 4, 5, 6, 0];
+  const spans: { from: number; to: number; text: string }[] = [];
+  for (const day of order) {
+    const hours = shop.hours[day];
+    const text = hours ? hoursText(hours) : 'closed';
+    const last = spans.at(-1);
+    if (last && last.text === text) last.to = day;
+    else spans.push({ from: day, to: day, text });
+  }
+  const open = spans.filter((span) => span.text !== 'closed')
+    .map((span) => `${span.from === span.to ? DAY_NAMES[span.from] : `${DAY_NAMES[span.from]}–${DAY_NAMES[span.to]}`} ${span.text}`);
+  const closed = spans.filter((span) => span.text === 'closed').map((span) => `${DAY_NAMES[span.from]}s`);
+  return `${open.join(', ')}; closed ${[...closed, 'public holidays'].join(' and ')}`;
+}
+
 /** "08:00–17:00" — what a customer is told the shop's hours are on a day. */
 export function hoursText(hours: OpeningHours): string {
   return `${hours.open}–${hours.close}`;

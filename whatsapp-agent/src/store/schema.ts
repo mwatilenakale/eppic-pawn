@@ -1180,6 +1180,67 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE web_applications ADD COLUMN collection_address TEXT;
   ALTER TABLE web_applications ADD COLUMN collection_fee_cents INTEGER CHECK (collection_fee_cents >= 0);
   `,
+
+  // 32 — the website value check as one page, and a new figure verified by
+  // Lukas before the customer sees it (Lukas, 11 December 2026).
+  //
+  // value_checks.form keeps the answers exactly as typed, so the form is
+  // shown again filled in and editable above the result; form_token makes a
+  // double-tapped submit one check, not two.
+  //
+  // value_reviews is the figure sent to Lukas: what the engine proposed (or
+  // nothing, when it had no evidence), and what he verified — the amounts,
+  // who, and when — or that he declined. The customer's WhatsApp number is
+  // optional and asked only after the wait (playbook section 12);
+  // `sent_at` is when the verified figure went to it on WhatsApp.
+  //
+  // value_check_photos are the item photos given with the check, encrypted
+  // like every other upload and deleted on the same schedule (section 9).
+  `
+  ALTER TABLE value_checks ADD COLUMN form TEXT NOT NULL DEFAULT '{}';
+  ALTER TABLE value_checks ADD COLUMN form_token TEXT;
+  CREATE UNIQUE INDEX value_checks_form_token ON value_checks(form_token) WHERE form_token IS NOT NULL;
+
+  CREATE TABLE value_reviews (
+    id                    TEXT PRIMARY KEY,
+    check_id              TEXT NOT NULL UNIQUE REFERENCES value_checks(id),
+    reference             TEXT NOT NULL UNIQUE,
+    status                TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'verified', 'declined')),
+    proposed_market_cents INTEGER,
+    proposed_loan_cents   INTEGER,
+    proposed_buy_cents    INTEGER,
+    market_cents          INTEGER,
+    assessed_cents        INTEGER,
+    loan_cents            INTEGER,
+    buy_cents             INTEGER,
+    note                  TEXT,
+    decided_by            TEXT REFERENCES users(id),
+    decided_at            TEXT,
+    phone                 TEXT,
+    sent_at               TEXT,
+    created_at            TEXT NOT NULL
+  );
+  CREATE INDEX value_reviews_status ON value_reviews(status, created_at);
+  CREATE INDEX value_reviews_phone ON value_reviews(phone);
+
+  CREATE TABLE value_check_photos (
+    id           TEXT PRIMARY KEY,
+    check_id     TEXT NOT NULL REFERENCES value_checks(id),
+    media_path   TEXT NOT NULL,
+    mime_type    TEXT NOT NULL,
+    bytes        INTEGER NOT NULL,
+    sha256       TEXT NOT NULL,
+    created_at   TEXT NOT NULL,
+    discarded_at TEXT
+  );
+  CREATE INDEX value_check_photos_check ON value_check_photos(check_id);
+
+  -- The condition and accessories an owner-verified figure was verified for,
+  -- so the next customer's figure is worked out for their own (playbook
+  -- section 3). NULL on corrections made before this, which match only the
+  -- same description, as before.
+  ALTER TABLE price_adjustments ADD COLUMN attributes TEXT;
+  `,
 ];
 
 

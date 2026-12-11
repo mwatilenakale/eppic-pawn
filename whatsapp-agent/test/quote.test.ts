@@ -147,7 +147,7 @@ describe('when Lukas has already corrected this kind of item', () => {
     const loan = html.indexOf(formatAmount(280_000));
     const buy = html.indexOf(formatAmount(350_000));
     assert.ok(loan > 0 && buy > loan, 'outright follows the loan, and is bigger');
-    assert.match(html, /Estimated outright purchase offer/);
+    assert.match(html, /Estimated purchase offer/);
     assert.match(html, /the item is ours/, 'the trade-off is spelled out, not just the number');
     assert.doesNotMatch(html, /Assessed value/);
   });

@@ -33,7 +33,8 @@ import {
   renderCustomerChoices,
   type BookCommand,
 } from './book/index.ts';
-import { metaTimestampToIso, samePhone, type InboundEvent } from './whatsapp/webhook.ts';
+import { metaTimestampToIso, normalizePhone, samePhone, type InboundEvent } from './whatsapp/webhook.ts';
+import { ValueReviews, windowOpen, type ReviewRow } from './web/value-review.ts';
 import { can } from './staff/access.ts';
 import { parseReceivedCommand, recordReceipt } from './intake/received.ts';
 import { InspectionQueue } from './inspection/queue.ts';
@@ -68,6 +69,8 @@ export interface RouterOptions {
   rules: Rules;
   transport: WhatsAppTransport;
   ownerPhone: string;
+  /** The website's address, for the link to a value check in a customer's message. */
+  publicBaseUrl?: string;
   ownerName?: string;
   valuator?: Valuator;
   quotes?: QuoteService;
@@ -94,6 +97,8 @@ export class AgentRouter {
   readonly #transport: WhatsAppTransport;
   readonly #intake: IntakeAgent;
   readonly #approvals: ApprovalWorkflow;
+  /** Website value checks waiting on Lukas's verification (web/value-review.ts). */
+  readonly #reviews: ValueReviews;
   readonly #ownerPhone: string;
   readonly #owner: User;
   readonly #valuator: Valuator | null;
@@ -135,6 +140,7 @@ export class AgentRouter {
     // customer message (spec 01, reminder plan). The server starts its timer.
     this.visitReminders = new VisitReminders(options.store, this.#transport, options.clock);
     this.#approvals = new ApprovalWorkflow(options.store, options.rules);
+    this.#reviews = new ValueReviews(options.store, options.rules, { clock: options.clock, publicBaseUrl: options.publicBaseUrl });
     this.#ownerPhone = options.ownerPhone;
     this.#owner = options.store.ensureUser({
       name: options.ownerName ?? 'Lukas',
@@ -191,6 +197,86 @@ export class AgentRouter {
     await this.#safeSend(this.#ownerPhone, body);
   }
 
+  /**
+   * A website value check needs Lukas (playbook section 12, step 3): the
+   * proposed figure, the one-tap buttons, then the customer's photos. Kind
+   * 'other', not 'approval', so a bare "OK" afterwards is never read as a
+   * decision on anything — these need the reference or a button.
+   */
+  async valueReviewOpened(reviewId: string): Promise<void> {
+    const review = this.#reviews.get(reviewId);
+    if (!review) return;
+    const photos = this.#store.db.prepare('SELECT media_path FROM value_check_photos WHERE check_id = ? AND discarded_at IS NULL ORDER BY created_at')
+      .all(review.check_id) as { media_path: string }[];
+    await this.#safeSend(this.#ownerPhone, this.#reviews.ownerMessage(review, photos.length), { kind: 'other' });
+    if (this.#transport.sendButtons) {
+      const { body, buttons } = approvalButtons(review.reference, review.proposed_loan_cents);
+      try { await this.#transport.sendButtons({ to: this.#ownerPhone, body, buttons, kind: 'other' }); }
+      catch (error) { logError('value_review.buttons_not_sent', error); }
+    }
+    if (!this.#transport.sendImage || !this.#store.media) return;
+    for (const photo of photos) {
+      try {
+        const content = this.#store.media.get(photo.media_path);
+        const format = evidenceFormat(content);
+        if (!format || format.type !== 'image') continue;
+        await this.#transport.sendImage({ to: this.#ownerPhone, content, mimeType: format.mimeType, caption: `${review.reference} — customer's photo` });
+      } catch (error) {
+        logError('value_review.photo_not_sent', error);
+        break;
+      }
+    }
+  }
+
+  /**
+   * The verified figure to the customer on WhatsApp — only inside the free
+   * 24-hour window, never as a paid message (Lukas, 11 December 2026).
+   * Otherwise it waits on the website, and goes the moment they write to us.
+   */
+  async #sendReviewToCustomer(review: ReviewRow): Promise<boolean> {
+    if (!review.phone || review.sent_at || review.status === 'pending') return false;
+    if (!windowOpen(this.#store, review.phone, this.#clock())) return false;
+    try {
+      await this.#transport.sendText({ to: review.phone, body: this.#reviews.customerMessage(review) });
+      this.#reviews.markSent(review.id);
+      return true;
+    } catch (error) {
+      logError('value_review.customer_not_sent', error);
+      return false;
+    }
+  }
+
+  /**
+   * A customer writing about a website value check: the message the page's
+   * WhatsApp button types ("Value check K7QM"), or anything at all from a
+   * number with a reviewed figure not yet sent. Their message opened the
+   * free window, so the figure goes now; if it is still being reviewed, they
+   * are told it will come here. True when this message was answered here.
+   */
+  async #valueCheckMessage(event: InboundEvent): Promise<boolean> {
+    const phone = normalizePhone(event.from);
+    const named = /value check\s+([A-Z0-9]{4})\b/i.exec(event.text ?? '');
+    const review = named ? this.#reviews.byReference(named[1]!) : null;
+    if (review && !review.phone) this.#reviews.setPhone(review.id, phone);
+    const waiting = review ? [this.#reviews.get(review.id)!] : this.#reviews.unsentFor(phone);
+    if (waiting.length === 0) return false;
+    const customer = this.#store.upsertCustomer(event.from);
+    const conversation = this.#store.activeConversation(customer.id) ?? this.#store.openConversation(customer.id, initialState(customer.name));
+    this.#store.recordInbound({ conversationId: conversation.id, providerMessageId: event.messageId, body: event.text ?? '', at: metaTimestampToIso(event.timestamp) });
+    for (const entry of waiting) {
+      if (entry.status === 'pending') {
+        await this.#safeSend(event.from, `Thanks — our team is still checking your figure (value check ${entry.reference}). I'll send it here as soon as it has been reviewed. You can also see it on the website: ${this.#reviews.link(entry)}`);
+        continue;
+      }
+      if (entry.sent_at) {
+        await this.#safeSend(event.from, this.#reviews.customerMessage(entry));
+        continue;
+      }
+      await this.#sendReviewToCustomer({ ...entry, phone: entry.phone ?? phone });
+    }
+    return true;
+  }
+
   async handle(event: InboundEvent): Promise<void> {
     try {
       // Meta's 24-hour window, for every number without exception.
@@ -242,6 +328,9 @@ export class AgentRouter {
     // existing loan, or a question about the police are not its to answer, and
     // guessing at those costs far more than waiting does.
     if (await this.#whileHeldIfHeld(event)) return;
+
+    // A website value check: the figure, or "still being checked".
+    if (await this.#valueCheckMessage(event)) return;
 
     // A voice note is transcribed and then treated as what it is — the
     // customer talking. Without transcription it is refused in words, never
@@ -475,6 +564,14 @@ export class AgentRouter {
       }
       if (press.action === 'approve') return `APPROVE ${press.reference}`;
       const approval = this.#store.pendingApprovals().find((entry) => referenceFor(entry.id) === press.reference);
+      // A website value check asks the same two questions; its answer comes
+      // back as the same typed command, with its reference.
+      const review = approval ? null : this.#reviews.byReference(press.reference);
+      if (review?.status === 'pending') {
+        const ask = press.action === 'change' ? askAmount(press.reference) : askReason(press.reference);
+        await this.#transport.sendText({ to: this.#ownerPhone, body: ask, kind: press.action === 'change' ? 'ask-amount' : 'ask-reason' });
+        return true;
+      }
       if (!approval) {
         await this.#transport.sendText({ to: this.#ownerPhone, body: `${press.reference} is no longer waiting for a decision, so nothing was changed.` });
         return true;
@@ -1029,6 +1126,16 @@ export class AgentRouter {
       return;
     }
 
+    // A website value check (playbook section 12): only with its reference,
+    // which every message and button about one carries. Anything else goes on
+    // to the application approvals exactly as before.
+    const reviewed = this.#reviews.decide(event.text ?? '', this.#owner);
+    if (reviewed) {
+      await this.#transport.sendText({ to: this.#ownerPhone, body: reviewed.ownerMessage, kind: 'reply' });
+      if (reviewed.review) await this.#sendReviewToCustomer(reviewed.review);
+      return;
+    }
+
     // A ruling on a possible-duplicate pair is not an approval, and must never
     // be read as one.
     const ruling = parseDuplicateReply(event.text ?? '');
@@ -1228,6 +1335,13 @@ export class AgentRouter {
         const visit = new VisitBook(this.#store).arrived(itemId, actor.id);
         if (visit?.conversation_id && this.#store.conversationById(visit.conversation_id)?.status === 'active') {
           this.#store.closeConversation(visit.conversation_id);
+        }
+        // A walk-in has no booking (playbook section 12): the conversation
+        // that told them to come in is finished the same way.
+        const item = this.#store.item(itemId);
+        const conversation = item?.conversation_id ? this.#store.conversationById(item.conversation_id) : null;
+        if (conversation?.status === 'active' && (JSON.parse(conversation.state) as { step?: string }).step === 'walk-in') {
+          this.#store.closeConversation(conversation.id);
         }
         // The inspection becomes real work the moment the item is here.
         // docs/tasks/002 put this at approval time; receipt is the better

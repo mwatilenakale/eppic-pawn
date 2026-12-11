@@ -12,7 +12,6 @@
  * inline submit indicator; private application access is handled separately.
  */
 
-import { valueCheckerSection } from './value-checker.ts';
 import { escapeHtml } from '../html.ts';
 import { BUSINESS } from '../contract/document.ts';
 import { formatAmount } from '../money.ts';
@@ -116,6 +115,11 @@ function stepBar(current: number): string {
   }).join('')}</div>`;
 }
 
+/**
+ * Page one is the value check (Lukas, 11 December 2026: "approximately 60%
+ * of the page's content and visual emphasis"). The check comes first and
+ * takes most of the page; the office and collection come last, smaller.
+ */
 export function landingPage(rules: Rules): string {
   const categories = rules.categories
     .map(
@@ -126,45 +130,53 @@ export function landingPage(rules: Rules): string {
     )
     .join('');
 
-  return page(`${BUSINESS.tradingAs} — cash against your item, in Windhoek`, `
+  return page(`${BUSINESS.tradingAs} — what is your item worth?`, `
     <header>
+      ${/* The stage above carries the page's h1: "What is your item worth?" */ ''}
       <span class="label">${escapeHtml(BUSINESS.tradingAs)} &middot; ${escapeHtml(BUSINESS.place)}</span>
-      ${/* An h2, not an h1: the approved stage above carries the page's h1.
-             The wording is the valuation-first copy. */ ''}
-      <h2 style="margin-bottom:var(--space-3)">What is your item worth?</h2>
       <p class="lead">Check its estimated second-hand market value, what you could borrow against it,
-      and what we could offer to buy it outright. No name or number needed for an estimate.</p>
-      <a class="btn btn-primary" href="/value">Check my item’s value — free</a>
+      and our estimated purchase offer.</p>
+      <a class="btn btn-primary" href="/value">Check my item’s value</a>
     </header>
 
-    ${valueCheckerSection(rules)}
+    <div class="card card-highlight">
+      <span class="label">Free value check</span>
+      <h2>Choose your item</h2>
+      <ul class="category-grid stagger-children" style="margin-top:var(--space-4)">${categories}</ul>
+      <p class="muted" style="margin-top:var(--space-4)">No ID, documents or contact details are needed for an estimate.</p>
+    </div>
 
     <div class="card">
-      <h2>Ready to pawn or sell?</h2>
-      <ul class="category-grid stagger-children" style="margin-top:var(--space-4)">${categories}</ul>
+      <h2>What you'll see</h2>
+      <ul class="plain">
+        <li><strong>Estimated current market value</strong> — what it's worth second-hand.</li>
+        <li><strong>Estimated pawn loan</strong> — borrow against it, and keep it.</li>
+        <li><strong>Estimated purchase offer</strong> — sell it to us for more cash now.</li>
+      </ul>
+      <p class="muted" style="margin-top:var(--space-4)">Where we haven't valued your item recently, ${escapeHtml(rules.playbook.ownerLabel)} checks the figure first —
+      usually within minutes while we're open. Every figure is preliminary: the final amount follows the inspection and approval.</p>
+      <a class="btn btn-primary" href="/value">Check my item’s value</a>
     </div>
 
     <div class="card">
       <h2>How it works</h2>
       <ul class="plain">
-        <li>Tell us what the item is and answer a few questions.</li>
-        <li>We work out an estimate from what the item is worth second-hand.</li>
-        <li>${escapeHtml(capitalise(rules.playbook.ownerLabel))} reviews a preliminary best-case estimate based on the available second-hand market data.</li>
-        <li>Continue on this website, or choose WhatsApp if you prefer.</li><li>Bring the item in, or arrange a confirmed visit. Staff check ownership and inspect it before ${escapeHtml(rules.playbook.ownerLabel)} approves the final amount.</li>
-        <li>Once it is checked and accepted, you sign on your phone and take the cash.</li>
+        <li>Check your item’s value — free, with no ID or documents.</li>
+        <li>Accept the preliminary offer, then add your ID and proof of ownership on this website.</li>
+        <li>Bring the item in during opening hours, or we come to you within Windhoek. Staff check ownership and inspect it before ${escapeHtml(rules.playbook.ownerLabel)} approves the final amount.</li>
+        <li>Once it is checked and approved, you sign on your phone and take the cash — the same day if everything is complete.</li>
       </ul>
     </div>
 
     <div class="card">
-      <h2>Bring it in—or we come to you</h2><p class="lead">${escapeHtml(rules.playbook.website.homeAssistance)}</p>${officeDetails(rules)}<p>Each step follows as soon as the one before is done — once the checks and approval are complete, it can all be finished the same day.</p><a class="btn btn-secondary" href="/visit">Visit our office</a><a class="btn btn-secondary" href="/visit?type=home">Request collection in Windhoek</a>
-    </div>
-
-    <a class="btn btn-primary" href="/value">Get my estimate</a>`,
-    rules.playbook.whatsapp, 1, heroStage(PAWN_MARK, 'Unlock your value.', 'Pawn. Shop. Discover.'));
+      <h3>Visit us—or request assistance at home.</h3>
+      <p>${escapeHtml(rules.playbook.website.homeAssistance)}</p>
+      ${officeDetails(rules)}
+      <p class="muted">Walk in any time we're open — no appointment needed. Each step follows as soon as the one before is done, so it can all be finished the same day.</p>
+      <a class="btn btn-secondary" href="/visit">Visit us</a><a class="btn btn-secondary" href="/collection">Collection in Windhoek</a>
+    </div>`,
+    rules.playbook.whatsapp, 1, heroStage(PAWN_MARK, 'What is your item worth?', 'Pawn. Shop. Discover.'));
 }
-
-/** Said wherever collection is offered: the limit is the service's, not the shop's (playbook header). */
-export const OUTSIDE_WINDHOEK = 'Outside Windhoek? Contact us to discuss availability and make arrangements.';
 
 const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
@@ -198,7 +210,7 @@ export function visitPage(rules: Rules, home: boolean): string {
   // No <header><h1> of its own: the stage above carries the page's heading,
   // and two h1s saying the same words is a duplicate for a screen reader as
   // well as on the screen.
-  return page('Visit or collection — Eppic Pawn Shop', `<div class="card"><p>${escapeHtml(rules.playbook.website.homeAssistance)}</p><h2>Our office</h2>${officeDetails(rules)}<h2>Collection</h2><p>Within Windhoek we can come to you for the final checks and collect the item. A fee applies, quoted and confirmed before booking.</p><p>${escapeHtml(OUTSIDE_WINDHOEK)}</p><p><a href="tel:${escapeHtml(rules.playbook.whatsapp.replace(/[^+0-9]/g, ''))}">Call the shop: ${escapeHtml(rules.playbook.whatsapp)}</a>. WhatsApp is optional.</p></div><div class="card"><h2>Continue on this website</h2><p>Check your item's value, choose Pawn or Sell, then select a store visit or request home assistance in your private application. A request does not approve the item, loan, visit or collection. Signing remains subject to receipt, inspection and release by ${escapeHtml(rules.playbook.ownerLabel)}.</p><a class="btn btn-primary" href="/value">Check my item’s value</a></div>
+  return page('Visit or collection — Eppic Pawn Shop', `<div class="card"><h2>Visit us—or request assistance at home.</h2><h3>Our office</h3>${officeDetails(rules)}<p>Walk in any time we're open — no appointment needed.</p><h3>Collection</h3><p>${escapeHtml(rules.playbook.website.homeAssistance)}</p><p><a href="tel:${escapeHtml(rules.playbook.whatsapp.replace(/[^+0-9]/g, ''))}">Call the shop: ${escapeHtml(rules.playbook.whatsapp)}</a>. WhatsApp is optional.</p></div><div class="card"><h2>Continue on this website</h2><p>Check your item's value and accept the preliminary offer. Then bring the item to our office, or request assessment and collection at your location within Windhoek in your private application. A request does not approve the item, loan or collection. Signing remains subject to receipt, inspection and release by ${escapeHtml(rules.playbook.ownerLabel)}.</p><a class="btn btn-primary" href="/value">Check my item’s value</a></div>
     <p class="muted" style="text-align:center">Want the fee and the size limit for collection?
     <a href="/collection">See the collection service</a>.</p>`,
     rules.playbook.whatsapp, undefined,
@@ -429,7 +441,7 @@ function chooseOrMessage(
       <p class="muted" style="margin-bottom:var(--space-4)">Pick one to carry on. We will ask for your name,
       phone number and email on the next screen — nothing before that. WhatsApp is optional.</p>
       ${option('pawn', 'Pawn it, keep it', 'A loan against the item. Pay it back with interest and the item is yours again.', quote?.loanCents ?? 0, 'btn-primary')}
-      ${option('sell', 'Sell it outright', 'More cash now, and the item becomes ours.', quote?.buyNowCents ?? 0, 'btn-success')}
+      ${option('sell', 'Sell it to us', 'More cash now, and the item becomes ours.', quote?.buyNowCents ?? 0, 'btn-success')}
     </div>
     <p class="muted" style="text-align:center">Not sure yet? <a href="${escapeHtml(link)}">Ask on WhatsApp</a>
     or message ${escapeHtml(whatsapp)}.</p>`;
@@ -443,6 +455,7 @@ export function signUpPage(
   amountCents: number,
   whatsapp: string,
   error?: string,
+  phone?: string,
 ): string {
   const what = option === 'pawn' ? 'a loan against' : 'to sell';
   return page('Your details — Eppic Pawn Shop', `
@@ -466,7 +479,7 @@ export function signUpPage(
       <div class="input-group">
         <label class="input-label" for="phone">Your phone number</label>
         <input class="input" type="tel" id="phone" name="phone" required maxlength="24" autocomplete="tel"
-               inputmode="tel" placeholder="081 123 4567">
+               inputmode="tel" placeholder="081 123 4567"${phone ? ` value="${escapeHtml(phone)}"` : ''}>
         <p class="muted">WhatsApp is optional. Staff can contact you about this application.</p>
       </div>
 
@@ -606,7 +619,7 @@ export function collectionPage(rules: Rules): string {
         ${escapeHtml(formatAmount(service.feeCents))}
       </div>
       <p class="muted">Within Windhoek. Quoted and confirmed with you before booking — never asked for at your door.</p>
-      <p class="muted">${escapeHtml(OUTSIDE_WINDHOEK)}</p>
+      <p class="muted">${escapeHtml(rules.playbook.website.outsideWindhoek)}</p>
     </div>
 
     <div class="card">
@@ -648,12 +661,12 @@ function quoteCard(quote: PrecheckQuote): string {
       <strong class="price-accent">${escapeHtml(formatAmount(quote.loanCents))}</strong>
     </div>
     <div class="price-row">
-      <span class="label">Estimated outright purchase offer<span class="badge">Most cash</span></span>
+      <span class="label">Estimated purchase offer<span class="badge">Most cash</span></span>
       <strong class="price-success">${escapeHtml(formatAmount(quote.buyNowCents))}</strong>
     </div>
 
     <p class="muted" style="margin-top:var(--space-5)">
-      Pawn it and you pay the loan back with interest and keep the item. Sell it outright and you get more
+      Pawn it and you pay the loan back with interest and keep the item. Sell it to us and you get more
       cash now, but the item is ours.
     </p>
   </div>`;

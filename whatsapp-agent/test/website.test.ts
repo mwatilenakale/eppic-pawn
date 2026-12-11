@@ -93,9 +93,9 @@ describe('the landing page', () => {
 
   test('promotes collection with a quoted fee and no published amount', async () => {
     const {html}=await get('/');
-    assert.match(html,/come to you\s+within Windhoek/);
-    assert.match(html,/fee applies and will\s+be quoted and confirmed before booking/);
-    assert.match(html,/Outside Windhoek\? Contact us to\s+discuss availability and make arrangements/);
+    // Lukas's wording, 11 December 2026 (playbook section 12).
+    assert.match(html,/Visit us—or request assistance at home\./);
+    assert.match(html,/We can assess and collect your item in the comfort of your own home within Windhoek\. A collection fee applies and is confirmed before booking\. Outside Windhoek\? Contact us to discuss possible arrangements\./);
     assert.doesNotMatch(html,/N\$\s?\d/);
   });
 
@@ -108,7 +108,8 @@ describe('the landing page', () => {
       assert.match(html,/Closed on Sundays and public holidays/);
       assert.doesNotMatch(html,/confirm the store address|Windhoek only/i);
     }
-    assert.match((await get('/visit')).html,/Outside Windhoek\? Contact us to discuss availability and make arrangements/);
+    assert.match((await get('/visit')).html,/Outside Windhoek\? Contact us to discuss possible arrangements/);
+    assert.match((await get('/visit')).html,/no appointment needed/, 'the office takes walk-ins');
   });
   test('loads nothing from anywhere else', async () => {
     const { html } = await get('/');
@@ -127,7 +128,7 @@ describe('the landing page', () => {
     const header = html.slice(0, html.indexOf('How it works'));
     assert.match(header, /second-hand market value/i, 'what the item is worth');
     assert.match(header, /borrow against it/i, 'what we would lend against it');
-    assert.match(header, /buy it outright/i, 'what we would pay for it');
+    assert.match(header, /estimated purchase offer/i, 'what we would pay for it');
   });
 
   // The signing gate is real and enforced in `sign()`: the agreement cannot be
@@ -351,7 +352,7 @@ describe('choosing a figure, then signing up', () => {
 
     assert.match(html, /Which would you like/i);
     assert.match(html, /Pawn it, keep it/i);
-    assert.match(html, /Sell it outright/i);
+    assert.match(html, /Sell it to us/i);
     assert.match(html, /N\$1,800\.00/, 'the loan figure is on its own button');
     assert.match(html, /N\$2,070\.00/, 'and the buy-outright figure on the other');
 
@@ -574,7 +575,8 @@ describe('the approved motion design', () => {
 
   test('the stage is a heading, not a decoration a screen reader skips', async () => {
     for (const [path, title] of [
-      ['/', 'Unlock your value.'],
+      // Lukas's headline for page one, 11 December 2026; the illustration is unchanged.
+      ['/', 'What is your item worth?'],
       ['/shop', 'Find your next favourite.'],
       ['/collection', 'We come to you.'],
     ] as const) {

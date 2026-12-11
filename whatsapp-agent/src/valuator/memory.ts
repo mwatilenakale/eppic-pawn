@@ -34,6 +34,10 @@ export interface RememberedPrice {
   assessedValueCents: number | null;
   suggestedLoanCents: number | null;
   note: string;
+  /** Who verified it (a users.id). */
+  adjustedBy: string;
+  /** The condition and accessories it was verified for, where recorded (JSON of ItemAttributes). */
+  attributes: string | null;
   createdAt: string;
   expiresAt: string;
 }
@@ -80,8 +84,22 @@ export class PriceMemory {
     this.#now = options.clock ?? (() => new Date());
   }
 
-  /** The most recent unexpired adjustment for this kind of item, if any. */
-  recall(key: AdjustmentKey): RememberedPrice | null {
+  /**
+   * The most recent unexpired adjustment for this kind of item, if any.
+   *
+   * A figure verified on the website carries the condition it was verified
+   * for, and is only safe to reuse by someone who recomputes it for the new
+   * item's condition (valuator/verified.ts). So it is returned only when the
+   * caller says it does (`conditioned`); WhatsApp's quotes, which reuse a
+   * correction as it stands, see only the corrections they always saw.
+   */
+  recall(key: AdjustmentKey, options: { conditioned?: boolean } = {}): RememberedPrice | null {
+    const found = this.#recall(key);
+    if (!found || options.conditioned || found.attributes === null) return found;
+    return null;
+  }
+
+  #recall(key: AdjustmentKey): RememberedPrice | null {
     const rows = this.#store.db
       .prepare(
         'SELECT * FROM price_adjustments WHERE category_slug = ? AND variant IS ? AND expires_at > ? ORDER BY created_at DESC, rowid DESC',
@@ -113,6 +131,7 @@ export class PriceMemory {
     valuationId?: string | null;
     note?: string;
     adjustedBy: string;
+    attributes?: string | null;
   }): RememberedPrice {
     const createdAt = this.#now();
     const expiresAt = new Date(createdAt.getTime() + this.#rules.playbook.adjustmentMemoryDays * 86400000);
@@ -123,8 +142,8 @@ export class PriceMemory {
         `INSERT INTO price_adjustments
            (id, fingerprint, category_slug, variant, description, item_id, valuation_id,
             suggested_loan_cents, loan_cents, buy_now_cents, assessed_value_cents,
-            market_value_cents, note, adjusted_by, created_at, expires_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            market_value_cents, note, adjusted_by, created_at, expires_at, attributes)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -143,6 +162,7 @@ export class PriceMemory {
         adjustment.adjustedBy,
         createdAt.toISOString(),
         expiresAt.toISOString(),
+        adjustment.attributes ?? null,
       );
 
     this.#store.audit({
@@ -158,7 +178,7 @@ export class PriceMemory {
       },
     });
 
-    return this.recall(adjustment.key)!;
+    return this.#recall(adjustment.key)!;
   }
 
   /** Everything still in date — what the system currently believes it knows. */
@@ -167,7 +187,7 @@ export class PriceMemory {
       this.#store.db
         .prepare('SELECT * FROM price_adjustments WHERE expires_at > ? ORDER BY created_at DESC')
         .all(this.#now().toISOString()) as Record<string, unknown>[]
-    ).map(toRemembered).filter((entry) => this.recall({
+    ).map(toRemembered).filter((entry) => this.#recall({
       categorySlug: entry.fingerprint.split('|')[0]!, variant: entry.fingerprint.split('|')[1] || null,
       description: entry.description,
     })?.id === entry.id);
@@ -185,6 +205,8 @@ function toRemembered(row: Record<string, unknown>): RememberedPrice {
     assessedValueCents: row['assessed_value_cents'] === null ? null : Number(row['assessed_value_cents']),
     suggestedLoanCents: row['suggested_loan_cents'] === null ? null : Number(row['suggested_loan_cents']),
     note: String(row['note'] ?? ''),
+    adjustedBy: String(row['adjusted_by']),
+    attributes: row['attributes'] === null || row['attributes'] === undefined ? null : String(row['attributes']),
     createdAt: String(row['created_at']),
     expiresAt: String(row['expires_at']),
   };

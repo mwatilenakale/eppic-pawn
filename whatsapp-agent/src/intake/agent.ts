@@ -18,7 +18,7 @@ import { buildQuestionPlan, inPhase, liveQuestions, OTHER as OTHER_CATEGORY, rea
 import type { ReplyProvenance, Understanding } from '../brain/types.ts';
 import { DOCUMENT_PHOTO_KINDS, type TurnContext } from '../brain/prompt.ts';
 import { whatToBring } from '../approval/index.ts';
-import { atLocal, dayButton, dayLabel, hoursOn, hoursText, nextOpenDays, onDay, readDay, readTime, withinHours, withoutDates } from '../visits/calendar.ts';
+import { atLocal, dayButton, dayLabel, hoursOn, hoursText, nextOpenDays, onDay, readDay, readTime, openingHoursText, withinHours, withoutDates } from '../visits/calendar.ts';
 import { describeVisit, PLACE_BUTTONS, VisitBook, visitCopy, type VisitChoice, type VisitPlace } from '../visits/index.ts';
 import { businessDate } from '../business-date.ts';
 import { referenceFor } from '../reference.ts';
@@ -68,7 +68,7 @@ export interface IntakeState {
    *   - `booked`: a visit is agreed; a reply can move it.
    */
   step: 'name' | 'category' | 'variant' | 'questions' | 'amount' | 'submitted' | 'asking-lukas' | 'offered'
-    | 'place' | 'collection-fee' | 'collection-address' | 'booking-day' | 'booking-time' | 'booked';
+    | 'place' | 'collection-fee' | 'collection-address' | 'booking-day' | 'booking-time' | 'booked' | 'walk-in';
   /** Where the final checks happen, once chosen. */
   place?: VisitPlace;
   /** Where to collect from, in their words, for a collection. */
@@ -379,7 +379,7 @@ export const YES_NO_BUTTONS = [
 ];
 
 /** The steps between accepting the offer and the visit — where a reply is about the arrangement. */
-export const ARRANGING_STEPS: IntakeState['step'][] = ['place', 'collection-fee', 'collection-address', 'booking-day', 'booking-time', 'booked'];
+export const ARRANGING_STEPS: IntakeState['step'][] = ['place', 'collection-fee', 'collection-address', 'booking-day', 'booking-time', 'booked', 'walk-in'];
 
 export const OFFER_BUTTONS = [
   { id: 'offer-pawn', title: 'Pawn it' },
@@ -651,6 +651,7 @@ export class IntakeAgent {
       case 'booking-day': return visitCopy.askDayAgain((state.offeredDays ?? []).map((day) => dayLabel(day, this.#now())));
       case 'booking-time': return state.visitDay ? this.#askTime(state.visitDay, state.place) : null;
       case 'booked': return null;
+      case 'walk-in': return null;
       case 'asking-lukas': return copy.stillWaiting(this.#owner);
       default: return null;
     }
@@ -784,6 +785,7 @@ export class IntakeAgent {
     if (state.step === 'booking-day') return this.#bookingDay(state, conversationId, text ?? '');
     if (state.step === 'booking-time') return this.#bookingTime(state, conversationId, text ?? '');
     if (state.step === 'booked') return this.#booked(state, conversationId, text ?? '');
+    if (state.step === 'walk-in') return this.#walkInReply(state, text ?? '');
 
     // Waiting on Lukas's yes or no about an item we don't normally take. Not a
     // dead end: the customer can change their mind and offer something we do
@@ -1823,13 +1825,13 @@ export class IntakeAgent {
    */
   #askPlace(state: IntakeState, lead?: string): IntakeOutcome {
     const replies = lead ? [lead] : [];
+    const website = this.#rules.playbook.website;
     if (!this.#collectable(state)) {
-      state.place = 'office';
-      const booking = this.#askDay(state);
-      return { replies: [...replies, visitCopy.options(false), ...booking.replies], buttons: booking.buttons };
+      // A vehicle: the office only, as a walk-in (playbook section 12).
+      return this.#walkIn(state, [...replies, website.acceptedOfferVehicle]);
     }
     state.step = 'place';
-    return { replies: [...replies, visitCopy.options(true), visitCopy.whichPlace], buttons: PLACE_BUTTONS };
+    return { replies: [...replies, website.acceptedOffer, visitCopy.whichPlace], buttons: PLACE_BUTTONS };
   }
 
   #choosePlace(state: IntakeState, text: string): IntakeOutcome {
@@ -1839,10 +1841,46 @@ export class IntakeAgent {
       return { replies: [this.#feeQuote()], buttons: YES_NO_BUTTONS };
     }
     if (/bring|office|come in|i'?ll come|i will come|shop|drop (it )?off/.test(said)) {
-      state.place = 'office';
-      return this.#askDay(state);
+      return this.#walkIn(state);
     }
     return { replies: [visitCopy.whichPlace], buttons: PLACE_BUTTONS };
+  }
+
+  /**
+   * The office takes walk-ins during opening hours: no appointment, no time
+   * asked for (Lukas, 11 December 2026; playbook section 12, step 6). The
+   * customer is told where and when we are open and what to bring, and
+   * Lukas is told they will come in. Nothing is booked, so nothing is
+   * reminded: they come when it suits them.
+   */
+  #walkIn(state: IntakeState, lead: string[] = []): IntakeOutcome {
+    state.place = 'office';
+    state.step = 'walk-in';
+    delete state.visitDay;
+    const shop = this.#rules.playbook.shop;
+    const reference = this.#referenceFor(state);
+    const bring = state.itemId ? whatToBring(this.#store, this.#rules, state.itemId) : [];
+    const customer = state.itemId
+      ? this.#store.db.prepare('SELECT c.name FROM items i JOIN customers c ON c.id = i.customer_id WHERE i.id = ?').get(state.itemId) as { name: string | null } | undefined
+      : undefined;
+    if (state.itemId) {
+      this.#store.audit({ actor: 'customer', action: 'visit.walk_in', entity: 'item', entityId: state.itemId, details: { choice: state.choice ?? 'pawn' } });
+    }
+    return {
+      replies: [...lead, visitCopy.walkIn({ address: shop.address, hours: openingHoursText(shop), reference, bring })],
+      ownerMessages: [`${reference}: ${customer?.name ?? 'the customer'} will bring it to the office during opening hours to *${state.choice ?? 'pawn'}* it — a walk-in, no appointment. *RECEIVED ${reference}* when it arrives.`],
+    };
+  }
+
+  /** A message after the walk-in details: collection instead, or the details again. */
+  #walkInReply(state: IntakeState, text: string): IntakeOutcome {
+    const said = text.trim().toLowerCase();
+    if (this.#collectable(state) && /come to (me|my|us|our)|collect|fetch|pick (it )?up|at home/.test(said)) {
+      state.step = 'collection-fee';
+      return { replies: [this.#feeQuote()], buttons: YES_NO_BUTTONS };
+    }
+    const shop = this.#rules.playbook.shop;
+    return { replies: [visitCopy.walkInAgain(shop.address, openingHoursText(shop), this.#referenceFor(state))] };
   }
 
   /** The fee from the playbook (section 9), quoted before anything is booked. */
@@ -1858,8 +1896,7 @@ export class IntakeAgent {
       return { replies: [visitCopy.askAddress] };
     }
     if (answer === 'no') {
-      state.place = 'office';
-      return this.#askDay(state, visitCopy.collectionDeclined);
+      return this.#walkIn(state, [visitCopy.collectionDeclined]);
     }
     return { replies: [this.#feeQuote()], buttons: YES_NO_BUTTONS };
   }

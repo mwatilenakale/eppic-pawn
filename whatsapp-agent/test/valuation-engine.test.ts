@@ -22,7 +22,8 @@ import { QuoteService } from '../src/valuator/quotes.ts';
 import { Budget } from '../src/ai/budget.ts';
 import { buildServer } from '../src/server.ts';
 import { MemoryTransport } from '../src/whatsapp/transport.ts';
-import { displayAmount, displayRange } from '../src/web/value-checker.ts';
+import { displayAmount, displayRange, reviewWaitStage } from '../src/web/value-checker.ts';
+import { samePhone } from '../src/whatsapp/webhook.ts';
 import { formatAmount } from '../src/money.ts';
 import { percentile } from '../src/web/prices.ts';
 
@@ -116,12 +117,15 @@ describe('the calculator', () => {
 
   test('a cracked listing is brought back to the baseline, and the customer\'s own condition adjusts it', () => {
     seed([{ priceCents: 750_000 }, { priceCents: 780_000 }, { priceCents: 450_000, condition: 'cracked screen' }]);
-    const item = { ...readAttributes('fair, scratches, battery 82%, no charger'), gradeStated: true };
+    const item = { ...readAttributes('fair, scratches, battery 82%, no charger, no box'), gradeStated: true };
     const a = appraise({ categorySlug: 'phones', identityMatch: 'exact', rows: rows(), item, rules, now: NOW })!;
     // 4,500 asking ×0.88 = 3,960, cracked ÷0.6 = 6,600; the others 6,600 and 6,864.
     assert.deepEqual(a.used.map((c) => c.baselineCents).sort(), [660_000, 660_000, 686_400]);
-    // grade C ×0.85, battery under 85% ×0.9, no charger ×0.97.
+    // grade C ×0.85, battery under 85% ×0.9, no box ×0.97 — and no charger
+    // costs a phone nothing (playbook section 3, "Box and charger").
     assert.equal(a.marketValueCents, Math.round(660_000 * 0.85 * 0.9 * 0.97));
+    assert.ok(a.workings.some((line) => /no box/.test(line)));
+    assert.ok(!a.workings.some((line) => /no charger/.test(line)), 'no deduction for a phone charger');
     assert.ok(a.workings.some((line) => /grade C/.test(line)));
     assert.ok(a.workings.some((line) => /battery 82%/.test(line)));
     assert.equal(a.suggestedLoanCents, Math.round(Math.round(a.marketLowCents * 0.75) / 2), 'playbook formula on the low end');
@@ -255,13 +259,15 @@ describe('the public Value Checker', () => {
   const directory = mkdtempSync(join(tmpdir(), 'eppic-value-'));
   const web = new Store(':memory:', { mediaDirectory: directory, mediaKey: Buffer.from(generateMediaKey(), 'hex') });
   const calls = { n: 0 };
+  const transport = new MemoryTransport();
+  const OWNER = '+264811110000';
   let listings: Record<string, unknown>[] = [];
   const valuator = new EvidenceValuator(web, rules, new MarketResearcher('sk-test', rules, { fetch: (() => search(listings, calls)()) as never }), null);
   const built = buildServer({
     port: 0, whatsapp: { token: 't', phoneNumberId: 'p', appSecret: 's', verifyToken: 'v' }, ownerPhone: '+264811110000', ownerName: 'Lukas',
     publicBaseUrl: 'https://example.test', dbPath: ':memory:', mediaDirectory: directory, mediaKey: Buffer.from(generateMediaKey(), 'hex'),
     anthropicApiKey: null, openaiApiKey: null, valuatorProvider: null,
-  } as never, { store: web, transport: new MemoryTransport(), valuator });
+  } as never, { store: web, transport, valuator });
   let base = '';
   before(async () => {
     await new Promise<void>((resolve) => built.server.listen(0, resolve));
@@ -279,26 +285,71 @@ describe('the public Value Checker', () => {
     return (await fetch(base + response.headers.get('location')!)).text();
   };
 
-  test('the homepage leads with it', async () => {
+  test('the homepage leads with the value check', async () => {
     const home = await (await fetch(`${base}/`)).text();
-    assert.match(home, /Free Value Checker/);
+    assert.match(home, /<h1 class="stage-title">What is your item worth\?<\/h1>/);
+    assert.match(home, /Check its estimated second-hand market value, what you could borrow against it,\s+and our estimated purchase offer\./);
+    assert.match(home, /Check my item’s value/);
     assert.match(home, /href="\/value\?category=phones"/);
+    assert.match(home, /Visit us—or request assistance at home\./);
+    assert.match(home, /Outside Windhoek\? Contact us to discuss possible arrangements\.|discuss possible arrangements/);
+    // The value check comes first; the office and collection after it.
+    assert.ok(home.indexOf('Choose your item') < home.indexOf('Visit us—or request assistance at home.'));
     const form = await (await fetch(`${base}/value?category=cars`)).text();
     assert.match(form, /Mileage \(km\)/);
+    // Box and charger: Yes or No, neither chosen (Lukas, 11 December 2026).
+    const phones = await (await fetch(`${base}/value?category=phones`)).text();
+    assert.match(phones, /Do you have the box\?/);
+    assert.match(phones, /Do you have the charger\?/);
+    assert.doesNotMatch(phones, /name="(box|charger)" value="(yes|no)" required checked/, 'neither answer is chosen for them');
+    assert.match(phones, /type="file"[^>]*accept="image\/jpeg,image\/png,image\/webp"/, 'photos are asked for');
+    assert.doesNotMatch(phones, /ID|declaration/i.test('') ? /never/ : /name="(id|declaration|name|email)"/, 'no ID, declaration or contact details for an estimate');
+    assert.match(phones, /data-busy=/, 'the button says it is checking, once');
   });
 
-  test('a first check researches in the background and the page waits; the answer is instant afterwards', async () => {
+  test('box and charger must be answered; a failed check keeps every answer', async () => {
+    const { box: _box, ...unanswered } = phone;
+    const response = await check(unanswered);
+    assert.equal(response.status, 400);
+    const page = await response.text();
+    assert.match(page, /Tell us whether you have the box: Yes or No\./);
+    assert.match(page, /value="iPhone 13 Pro"/, 'the model they typed is still there');
+    assert.match(page, /<option selected>256GB<\/option>/);
+    assert.match(page, /name="charger" value="yes" required checked/);
+  });
+
+  test('a new figure goes to Lukas; the page shows the form and keeps the customer informed', async () => {
     listings = [1, 2, 3, 4].map((i) => listing(i));
     const first = await check(phone);
     const waiting = await follow(first);
-    assert.ok(/Checking current prices/.test(waiting) || /What we've found/.test(waiting));
+    assert.ok(/Checking current prices/.test(waiting) || /checking your figure|review this when we're open/.test(waiting));
     await new Promise((resolve) => setTimeout(resolve, 50));
     const page = await (await fetch(base + first.headers.get('location')!)).text();
-    assert.match(page, /What we've found/);
-    assert.match(page, /still being tested for accuracy/, 'phones are not cleared yet');
-    assert.match(page, /not our valuation/);
-    assert.doesNotMatch(page, /Estimated value in Namibia/);
+    // One page: the form, filled in and editable, and the result under it.
+    assert.match(page, /value="iPhone 13 Pro"/);
+    assert.match(page, /Check again/);
+    assert.ok(page.indexOf('Check again') < page.indexOf('id="result"'), 'the result is under the form');
+    assert.match(page, /Our team is checking your figure|Our team will review this when we're open/);
+    assert.doesNotMatch(page, /Estimated current market value/, 'no figure before Lukas');
+    assert.doesNotMatch(page, /N\$\d/);
+    assert.match(page, /Save the link to come back to it — WhatsApp is optional\./);
     assert.equal(calls.n, 1);
+
+    // Lukas has it: the proposal, the commands, the buttons.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const id = /\/value\/([a-z0-9]{12})/.exec(first.headers.get('location')!)![1]!;
+    const review = web.db.prepare('SELECT * FROM value_reviews WHERE check_id = ?').get(id) as { reference: string; proposed_loan_cents: number; status: string };
+    assert.equal(review.status, 'pending');
+    assert.ok(review.proposed_loan_cents > 0, 'the engine proposes; it decides nothing');
+    const toOwner = transport.sent.filter((m) => samePhone(m.to, OWNER)).map((m) => m.body).join('\n');
+    assert.match(toOwner, new RegExp(`Website value check ${review.reference}`));
+    assert.match(toOwner, new RegExp(`\\*APPROVE ${review.reference}\\* to verify it`));
+    assert.match(toOwner, /box: yes · charger: yes/);
+    assert.equal((web.db.prepare('SELECT COUNT(*) AS n FROM price_adjustments').get() as { n: number }).n, 0, 'a proposal is never owner-verified knowledge');
+
+    // Reloading never asks him twice.
+    await fetch(base + first.headers.get('location')!);
+    assert.equal((web.db.prepare('SELECT COUNT(*) AS n FROM value_reviews WHERE check_id = ?').get(id) as { n: number }).n, 1);
 
     const second = await check({ ...phone, grade: 'C' });
     await follow(second);
@@ -314,8 +365,6 @@ describe('the public Value Checker', () => {
     assert.equal(hit.cache, 'hit');
     assert.ok(miss.duration_ms !== null && miss.duration_ms >= 0, 'the miss is timed once its answer is shown');
     assert.ok(hit.duration_ms !== null && hit.duration_ms >= 0, 'the hit is timed on its first page');
-
-    // A reload later does not stretch the wait already recorded.
     await fetch(base + second.headers.get('location')!);
     assert.equal(timing(second).duration_ms, hit.duration_ms);
   });
@@ -328,24 +377,115 @@ describe('the public Value Checker', () => {
     assert.match(page, /Items that needed a search: median \d+\.\d s/);
   });
 
-  test('percentile is nearest-rank', () => {
-    assert.equal(percentile([5], 90), 5);
-    assert.equal(percentile([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 50), 5);
-    assert.equal(percentile([10, 1, 9, 2, 8, 3, 7, 4, 6, 5], 90), 9);
-    assert.equal(percentile([100, 200], 90), 200);
+  test('the wait: WhatsApp offered after the first wait, explained after the second, at once when closed', () => {
+    const asked = '2026-12-14T08:00:00.000Z'; // Monday 10:00 in Windhoek
+    const at = (minutes: number) => new Date(Date.parse(asked) + minutes * 60_000);
+    assert.deepEqual(reviewWaitStage(rules, asked, at(1)), { stage: 'checking', offerWhatsApp: false });
+    assert.deepEqual(reviewWaitStage(rules, asked, at(3)), { stage: 'checking', offerWhatsApp: true });
+    assert.deepEqual(reviewWaitStage(rules, asked, at(5)), { stage: 'explain', offerWhatsApp: true });
+    // Sunday: closed, so no countdown to sit through.
+    assert.deepEqual(reviewWaitStage(rules, '2026-12-13T10:00:00.000Z', new Date('2026-12-13T10:00:30.000Z')), { stage: 'closed', offerWhatsApp: true });
+    assert.equal(rules.playbook.website.reviewWait.askPhoneAfterMinutes, 3, 'from the playbook');
+    assert.equal(rules.playbook.website.reviewWait.explainAfterMinutes, 5);
   });
 
-  test('once the category is cleared, a passing item shows a range — with borrow and sell options', async () => {
+  test('Lukas verifies on WhatsApp: recorded, on the page, sent free to a customer who wrote, reused for the next', async () => {
+    const response = await check({ ...phone, model: 'iPhone 14', storage: '128GB' });
+    const location = response.headers.get('location')!;
+    const id = /\/value\/([a-z0-9]{12})/.exec(location)![1]!;
+    await fetch(base + location);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await fetch(base + location);
+    const review = () => web.db.prepare('SELECT * FROM value_reviews WHERE check_id = ?').get(id) as { id: string; reference: string; status: string; loan_cents: number | null; decided_by: string | null; decided_at: string | null; phone: string | null; sent_at: string | null; created_at: string };
+    const reference = review().reference;
+
+    // Past the first wait, the page offers WhatsApp — optional.
+    web.db.prepare('UPDATE value_reviews SET created_at = ? WHERE id = ?').run(new Date(Date.now() - 4 * 60_000).toISOString(), review().id);
+    const later = await (await fetch(base + location)).text();
+    assert.match(later, /Get your result on WhatsApp/);
+    const given = await fetch(`${base}/value/${id}/phone`, { method: 'POST', redirect: 'manual', headers: { origin: 'https://example.test', 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ phone: '081 234 5678' }) });
+    assert.equal(given.status, 303);
+    assert.equal(review().phone, '+264812345678');
+    const step = await (await fetch(base + location)).text();
+    const wa = /href="(https:\/\/wa\.me\/[^"]+)"/.exec(step)![1]!.replace(/&amp;/g, '&');
+    assert.match(decodeURIComponent(wa), new RegExp(`wa\\.me/264818131462\\?text=.*Value check ${reference}`));
+
+    // They tap it and write: still being checked, said in the free window.
+    const customer = '264812345678';
+    const stamp = () => String(Math.floor(Date.now() / 1000));
+    await built.router.handle({ from: customer, messageId: 'wamid.vc1', type: 'text', text: `Hi, please send my value check result here. Value check ${reference}`, timestamp: stamp() });
+    const toCustomer = () => transport.sent.filter((m) => samePhone(m.to, customer));
+    assert.match(toCustomer().at(-1)!.body, /still checking your figure/);
+
+    // Lukas changes the pawn loan: verified at his figure, on the record.
+    await built.router.handle({ from: OWNER, messageId: 'wamid.vc2', type: 'text', text: `APPROVE ${reference} 3000`, timestamp: stamp() });
+    assert.equal(review().status, 'verified');
+    assert.equal(review().loan_cents, 300_000);
+    assert.ok(review().decided_by && review().decided_at, 'who and when');
+    assert.match(toCustomer().at(-1)!.body, /Estimated current market value: \*N\$[\d,]+\.00\*/);
+    assert.match(toCustomer().at(-1)!.body, /Estimated pawn loan: N\$3,000\.00/);
+    assert.match(toCustomer().at(-1)!.body, /Estimated purchase offer: N\$3,750\.00/);
+    assert.doesNotMatch(toCustomer().at(-1)!.body, /Lukas/, 'our team, never his name');
+    assert.ok(toCustomer().every((m) => !m.template), 'never a paid template');
+    assert.ok(review().sent_at);
+    const memory = web.db.prepare('SELECT loan_cents, adjusted_by, attributes FROM price_adjustments ORDER BY rowid DESC LIMIT 1').get() as { loan_cents: number; adjusted_by: string; attributes: string };
+    assert.equal(memory.loan_cents, 300_000, 'his figure is owner-verified knowledge');
+    assert.match(memory.attributes, /"missingBox":false/);
+
+    // The page shows it, with the answers still there, and it can be accepted.
+    const verified = await (await fetch(base + location)).text();
+    assert.match(verified, /Estimated current market value/);
+    assert.match(verified, /N\$3,000\.00/);
+    assert.match(verified, /Accept preliminary offer/);
+    assert.match(verified, /value="iPhone 14"/);
+    const accept = await fetch(`${base}/value/${id}/accept?option=pawn`, { redirect: 'manual' });
+    assert.equal(accept.status, 200);
+    const details = await accept.text();
+    assert.match(details, /a loan against your .* at about N\$3,000\.00/);
+    assert.match(details, /value="\+264812345678"/, 'the number already given is reused');
+
+    // The next customer with the same phone, without its box, gets his figure
+    // straight away — worked out for their condition (playbook section 3).
+    const next = await follow(await check({ ...phone, model: 'iPhone 14', storage: '128GB', box: 'no' }));
+    assert.match(next, /verified by our team, for the condition and accessories you gave/);
+    const market = Number(/Estimated current market value<\/span>\s*<div[^>]*>N\$([\d,]+)\.00/.exec(next)![1]!.replace(/,/g, ''));
+    const theirs = Number(/Estimated current market value: \*N\$([\d,]+)\.00/.exec(toCustomer().find((m) => /pawn loan/.test(m.body))!.body)![1]!.replace(/,/g, ''));
+    assert.equal(market, Math.round(theirs * 0.97), 'less the playbook 3% for a missing box');
+    // The N$3,000 loan he set by hand moves by the same 3%; it is not
+    // recalculated away from the market value.
+    const loan = Number(/Estimated pawn loan<span class="badge">Keep it<\/span><\/span><strong[^>]*>N\$([\d,]+)\.00/.exec(next)![1]!.replace(/,/g, ''));
+    assert.equal(loan, 2_910);
+    assert.equal(web.db.prepare('SELECT 1 FROM value_reviews WHERE check_id = (SELECT id FROM value_checks ORDER BY rowid DESC LIMIT 1)').get(), undefined, 'not sent to Lukas again');
+  });
+
+  test('a customer who never writes is never messaged; the figure waits on the page', async () => {
+    const response = await check({ ...phone, model: 'Galaxy S22', storage: '256GB' });
+    const location = response.headers.get('location')!;
+    const id = /\/value\/([a-z0-9]{12})/.exec(location)![1]!;
+    await fetch(base + location);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await fetch(base + location);
+    const reference = (web.db.prepare('SELECT reference, id FROM value_reviews WHERE check_id = ?').get(id) as { reference: string; id: string });
+    web.db.prepare('UPDATE value_reviews SET phone = ? WHERE id = ?').run('+264819999999', reference.id);
+    const before = transport.sent.length;
+    await built.router.handle({ from: OWNER, messageId: 'wamid.vc3', type: 'text', text: `APPROVE ${reference.reference} 2500`, timestamp: String(Math.floor(Date.now() / 1000)) });
+    assert.equal((web.db.prepare('SELECT status FROM value_reviews WHERE id = ?').get(reference.id) as { status: string }).status, 'verified', transport.sent.slice(before).map((m) => m.body).join(' | '));
+    assert.ok(transport.sent.slice(before).every((m) => !samePhone(m.to, '+264819999999')), 'outside the free window: nothing sent, nothing paid');
+    assert.match(await (await fetch(base + location)).text(), /Accept preliminary offer/);
+  });
+
+  test('once the category is cleared, a passing item shows three figures at once — and acceptance', async () => {
     const owner = web.ensureUser({ name: 'Lukas', phone: '+264811110000', role: 'owner' });
     web.db.prepare('INSERT INTO public_range_categories (category_slug, cleared_by, cleared_at) VALUES (?,?,?)').run('phones', owner.id, new Date().toISOString());
     const page = await follow(await check(phone));
-    assert.match(page, /Estimated value in Namibia today/);
-    assert.match(page, /Borrow against it/);
-    assert.match(page, /Sell it to us outright/);
-    assert.match(page, /non-binding estimate, not an offer/);
+    assert.match(page, /Estimated current market value/);
+    assert.match(page, /Estimated pawn loan/);
+    assert.match(page, /Estimated purchase offer/);
+    assert.doesNotMatch(page.slice(page.indexOf('</style>')), /outright|Assessed value/i, 'purchase offer, never "outright"; assessed value stays internal');
+    assert.match(page, /preliminary estimate, not an offer/);
     // The approved stage, and its h1 the page's only one.
     assert.equal([...page.matchAll(/<h1[^>]*>/g)].length, 1);
-    assert.match(page, /<h1 class="stage-title">Discover your estimate\.<\/h1>/);
+    assert.match(page, /<h1 class="stage-title">What is your item worth\?<\/h1>/);
     assert.match(page, /class="scan"/);
 
     // Display only: the page shows whole, rounded-down figures; the engine's
@@ -358,62 +498,68 @@ describe('the public Value Checker', () => {
     assert.ok(low <= exact.marketLowCents && exact.marketLowCents - low < 10_000, 'rounded down by less than N$100');
     assert.equal(exact.suggestedLoanCents, Math.round(Math.round(exact.marketLowCents * 0.75) / 2), 'the formula still runs on exact cents');
 
-    // Process review T2: Pawn and Sell open the application with this check
-    // carried over — the contact form straight away, no second price search,
-    // and Sell stays on the website.
-    const id = /\/value\/([a-z0-9]{12})\/go\/pawn/.exec(page)![1]!;
+    // Accept: the contact form straight away, no second price search.
+    const id = /\/value\/([a-z0-9]{12})\/accept/.exec(page)![1]!;
     const searchesBefore = (web.db.prepare('SELECT COUNT(*) AS n FROM market_evidence').get() as { n: number }).n;
-    const go = await fetch(`${base}/value/${id}/go/pawn`, { redirect: 'manual' });
+    const go = await fetch(`${base}/value/${id}/accept?option=pawn`, { redirect: 'manual' });
     assert.equal(go.status, 200);
     const pawnForm = await go.text();
     assert.match(pawnForm, /a loan against your Apple iPhone 13 Pro 256GB at about N\$/, 'the recognised name, not the typed one');
     assert.match(pawnForm, /name="step" value="details"><input type="hidden" name="csrf"/);
     assert.equal((web.db.prepare('SELECT next_step FROM value_checks WHERE id = ?').get(id) as { next_step: string }).next_step, 'pawn');
-    const stored = web.db.prepare('SELECT * FROM prechecks ORDER BY created_at DESC LIMIT 1').get() as { quote_loan_cents: number; quote_buy_now_cents: number; quote_market_cents: number; category_slug: string };
+    const stored = web.db.prepare('SELECT * FROM prechecks ORDER BY created_at DESC LIMIT 1').get() as { quote_loan_cents: number; quote_market_cents: number; category_slug: string };
     assert.equal(stored.category_slug, 'phones');
     assert.equal(stored.quote_loan_cents, exact.suggestedLoanCents, 'the engine\'s own figure, carried over');
     assert.equal(stored.quote_market_cents, exact.marketLowCents);
     assert.equal((web.db.prepare('SELECT COUNT(*) AS n FROM market_evidence').get() as { n: number }).n, searchesBefore, 'nothing was searched again');
 
-    const sell = await fetch(`${base}/value/${id}/go/sell`, { redirect: 'manual' });
+    const sell = await fetch(`${base}/value/${id}/accept?option=sell`, { redirect: 'manual' });
     assert.equal(sell.status, 200);
     assert.match(await sell.text(), /to sell your Apple iPhone 13 Pro 256GB at about N\$/);
     const team = await fetch(`${base}/value/${id}/go/team`, { redirect: 'manual' });
-    assert.match(decodeURIComponent(team.headers.get('location')!), /^https:\/\/wa\.me\/264818131462\?text=.*valuation for my Apple iPhone 13 Pro 256GB\./);
+    assert.match(decodeURIComponent(team.headers.get('location')!), /^https:\/\/wa\.me\/264818131462\?text=.*valuation for my iPhone 13 Pro 256GB\./);
   });
 
-  test('a check without a public range still opens the application, with pricing pending', async () => {
-    // Uncleared for this test only; the tests after it expect it cleared.
-    const cleared = web.db.prepare("SELECT * FROM public_range_categories WHERE category_slug = 'phones'").get() as { cleared_by: string; cleared_at: string };
+  test('nothing to accept before there is a figure', async () => {
+    const owner = web.ensureUser({ name: 'Lukas', phone: '+264811110000', role: 'owner' });
+    const cleared = web.db.prepare("SELECT * FROM public_range_categories WHERE category_slug = 'phones'").get() as { cleared_by: string; cleared_at: string } | undefined;
     web.db.prepare("DELETE FROM public_range_categories WHERE category_slug = 'phones'").run();
     try {
-      const page = await follow(await check(phone));
-      const id = /\/value\/([a-z0-9]{12})\/go\/pawn/.exec(page)![1]!;
-      const go = await fetch(`${base}/value/${id}/go/pawn`, { redirect: 'manual' });
-      assert.equal(go.status, 200);
-      assert.match(await go.text(), /with pricing pending/, 'no figure the visitor was not shown');
-      const stored = web.db.prepare('SELECT quote_loan_cents, quote_market_cents FROM prechecks ORDER BY created_at DESC LIMIT 1').get() as { quote_loan_cents: number | null; quote_market_cents: number | null };
-      assert.equal(stored.quote_loan_cents, null);
-      assert.ok(stored.quote_market_cents! > 0, 'the engine\'s figure is kept to size the proof of purchase');
+      const page = await follow(await check({ ...phone, model: 'iPhone 12 mini' }));
+      assert.doesNotMatch(page, /Accept preliminary offer/);
+      const id = /\/value\/([a-z0-9]{12})/.exec(page)![1]!;
+      const go = await fetch(`${base}/value/${id}/accept?option=pawn`, { redirect: 'manual' });
+      assert.equal(go.status, 303);
+      assert.match(go.headers.get('location')!, new RegExp(`/value/${id}#result`));
     } finally {
-      web.db.prepare('INSERT OR IGNORE INTO public_range_categories (category_slug, cleared_by, cleared_at) VALUES (?,?,?)').run('phones', cleared.cleared_by, cleared.cleared_at);
+      web.db.prepare('INSERT OR IGNORE INTO public_range_categories (category_slug, cleared_by, cleared_at) VALUES (?,?,?)').run('phones', cleared?.cleared_by ?? owner.id, cleared?.cleared_at ?? new Date().toISOString());
     }
   });
 
-  test('a cleared category still shows no range for an item that fails the gate', async () => {
-    const page = await follow(await check({ ...phone, battery: '' }));
-    assert.doesNotMatch(page, /Estimated value in Namibia/);
-    assert.match(page, /battery health/);
+  test('a cleared category still shows no figure for an item that fails the gate: it goes to Lukas', async () => {
+    const page = await follow(await check({ ...phone, model: 'iPhone 13 Pro', battery: '' }));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    const settled = await (await fetch(base + /\/value\/[a-z0-9]{12}/.exec(page)![0])).text();
+    assert.doesNotMatch(settled, /Estimated current market value/);
+    assert.match(settled, /Our team is checking your figure|Our team will review this when we're open/);
   });
 
-  test('nothing known and no search possible: says so, offers the team, invents nothing', async () => {
+  test('nothing known and no search possible: Lukas is asked with no figure, and nothing is invented', async () => {
     listings = [];
     const page = await follow(await check({ category: 'consoles', model: 'Xbox One', grade: 'B' }));
     await new Promise((resolve) => setTimeout(resolve, 30));
     const settled = await (await fetch(base + /\/value\/[a-z0-9]{12}/.exec(page)![0])).text();
-    assert.match(settled, /don't have enough recent prices/);
-    assert.match(settled, /Ask our team on WhatsApp/);
-    assert.doesNotMatch(settled, /N\$/);
+    assert.match(settled, /Our team is checking your figure|Our team will review this when we're open/);
+    assert.doesNotMatch(settled, /N\$\d/);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.match(transport.sent.filter((m) => samePhone(m.to, OWNER)).map((m) => m.body).join('\n'), /\*No proposed figure\*/);
+  });
+
+  test('percentile is nearest-rank', () => {
+    assert.equal(percentile([5], 90), 5);
+    assert.equal(percentile([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 50), 5);
+    assert.equal(percentile([10, 1, 9, 2, 8, 3, 7, 4, 6, 5], 90), 9);
+    assert.equal(percentile([100, 200], 90), 200);
   });
 
   test('a visitor starts at most 3 searches a day, and checks at most 20 an hour', async () => {

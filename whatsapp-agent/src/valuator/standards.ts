@@ -53,7 +53,6 @@ export const TIER = { ownSale: 1, ownerDecision: 1, namibia: 2, facebook: 2, sou
 /** Condition adjustments against grade B (approved section 4). */
 export const CONDITION = {
   grade: { A: 1.05, B: 1.0, C: 0.85, D: 0.6 } as const,
-  missingAccessoryPct: 3,
   batteryThresholdPct: 85,
   lowBatteryPct: 10,
 };

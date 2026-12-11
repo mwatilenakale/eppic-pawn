@@ -20,7 +20,7 @@ Windhoek only** (section 9, "Collecting an item from a customer"). That limit
 is the collection service's, not the business's: we may arrange assistance or
 complete agreements elsewhere when travelling or working with local contacts.
 So never describe the shop as "Windhoek only". Customers elsewhere are told:
-*"Outside Windhoek? Contact us to discuss availability and make
+*"Outside Windhoek? Contact us to discuss possible
 arrangements."* Lukas, 11 December 2026.
 
 Lukas, 10 December 2026. Kept here, not in code, like the WhatsApp number:
@@ -258,6 +258,25 @@ buy-now N$4,894. At the typical N$1,000 loan the buy-now offer is N$1,250.
 N$250-500 across the loan sizes the book actually runs at. Revisit it once
 there are real buy-outright sales to measure against.
 
+### Box and charger
+
+Asked as **Yes / No** on the website and on WhatsApp, with neither answer
+chosen for the customer. Applied to the estimated market value, before the
+pawn loan and the purchase offer are worked out from it, the same way on both
+channels (Lukas, 11 December 2026):
+
+- Missing box (phones): **3%** off the estimated market value.
+- Missing charger (laptops): **3%** off the estimated market value — the
+  existing approved rule, unchanged. A laptop is not refused without its
+  charger; no rule making the charger compulsory has been agreed.
+- Missing charger (phones): **no deduction**. Many phones, iPhones in
+  particular, are sold without a charger.
+
+Worked through: a phone with an estimated market value of N$10,000 and no box
+is N$9,700. The pawn loan and purchase offer then follow from N$9,700 as
+above. An included charger may support a better valuation where Lukas judges
+it justified; that is his adjustment on the figure, not an automatic addition.
+
 ### Adjusted prices are remembered for 14 days
 
 When Lukas overrides an estimate, that decision is kept and reused for
@@ -269,7 +288,15 @@ stale correction is worse than a fresh estimate.
 AI estimates are also reused for the same **14 days**, separately from owner
 corrections. Match the item's specifications and condition, not just its model.
 Owner corrections take precedence; neither kind of remembered price approves a
-deal. A major market change or a new product release permits revaluation:
+deal.
+
+**Owner-verified valuations** (Lukas, 11 December 2026). A figure Lukas has
+verified — approved as proposed, or edited — is recorded with who verified
+it, when, and the amounts, and reused for the same **14 days** for the next
+check of the same item. It is recorded with the condition and accessories it
+was verified for, and the next customer's figures are worked out from it for
+their own condition and accessories, by the adjustments above. An AI estimate
+he has not reviewed never becomes owner-verified by being stored or reused. A major market change or a new product release permits revaluation:
 record the reason and invalidate the old price before generating a replacement.
 
 *Confirmed by Lukas, 24 November 2026:* "If I gave you a certain price within
@@ -316,6 +343,15 @@ item passes its checks. Lukas, 11 December 2026.
 A **vehicle** needs a certified copy of the ID. Staff compare the ID with the
 customer during the final checks. This is Eppic's approved business
 requirement, not a statement about a legal requirement.
+
+**Vehicles** (Lukas, 11 December 2026): the customer uploads the certified ID
+copy and the vehicle papers, and brings the **physical certified ID copy and
+the original vehicle papers** to the final check. We retain those physical
+documents under the agreed vehicle process.
+
+Customers can save their progress and see what is still outstanding. The
+existing proof-of-ownership rules and the declaration fallback below are
+unchanged.
 
 **What accepting does not do.** Accepting a preliminary offer, or having a
 draft agreement prepared, bypasses nothing: the item is still physically
@@ -974,6 +1010,47 @@ it is written as a rule, not after.
 
 ## 12. Website journey
 
+**The agreed customer journey** (Lukas, 11 December 2026):
+
+1. The first page is mainly the value check. Form and result stay on one page,
+   with the customer's answers still there to edit.
+2. The check asks for item photos, specifications and basic condition — never
+   ID, declarations or detailed inspection checks.
+3. A suitable owner-verified valuation from the last 14 days (section 3) gives
+   the figures at once. Otherwise the proposed figure goes to Lukas on
+   WhatsApp to verify or edit, and the customer is kept informed on the same
+   page while he does (the wait below). Items in a category Lukas has cleared
+   for automatic estimates (CLAUDE.md) still show the estimate at once.
+4. *Accept preliminary offer* asks for name, phone and email, reusing what was
+   already given, then the documents in section 5.
+5. Passing the preliminary check qualifies the customer for the final
+   inspection. Accepting does not guarantee the final amount or approve the
+   transaction. Steps follow as requirements are completed, never by fixed
+   days, and can all be done the same day.
+6. The office takes walk-ins during opening hours: no appointment. Collection
+   within Windhoek is booked, with the fee quoted and confirmed first. The fee
+   is separate from the offer for the item; the offer may go up or down after
+   the final inspection and Lukas's approval, the fee does not.
+
+- Owner review wait: ask for the customer's WhatsApp number after **3
+  minutes**; after **5 minutes** explain that the estimate follows on
+  WhatsApp, or on this page, once reviewed. Outside opening hours, explain
+  the delay straight away. No delivery time is promised and no amount is
+  invented. WhatsApp stays optional: the page keeps the pending request and
+  the result.
+- Accepted offer: Your item has passed preliminary screening, and you've
+  accepted our preliminary offer. You can bring it to our office during
+  opening hours for final checks—no appointment needed—or request assessment
+  and collection at your location within Windhoek. We'll confirm the
+  collection fee before booking. The offer for your item remains preliminary
+  and may change after final inspection and approval.
+- Accepted offer, vehicles: Your vehicle has passed preliminary screening,
+  and you've accepted our preliminary offer. You can bring it to our office
+  during opening hours for final checks—no appointment needed. Please bring
+  the physical certified copy of your ID and the original vehicle papers. The
+  offer remains preliminary and may change after final inspection and
+  approval.
+
 Approved by Lukas in this chat: preliminary valuation first, then optional
 application. No identity documents, declarations or detailed inspection checks
 are required merely to display an estimate. Ask for pricing specifications,
@@ -998,11 +1075,9 @@ receipt/settlement-letter requirement. Only Lukas may record an individual
 exception at the existing release gate. No blanket high-value declaration
 exception, approval shortcut or change to loan calculations is authorised here.
 
-- Home assistance: Bring your item to our office, or ask us to come to you
-  within Windhoek for the final checks and collection. A fee applies and will
-  be quoted and confirmed before booking. Outside Windhoek? Contact us to
-  discuss availability and make arrangements. A request is not an approval of
-  the item, loan, collection or appointment.
+- Home assistance: We can assess and collect your item in the comfort of your
+  own home within Windhoek. A collection fee applies and is confirmed before
+  booking. Outside Windhoek? Contact us to discuss possible arrangements.
 - Reset safety: Do not reset a device to obtain an estimate. Any later reset
   requires informed consent and confirmation of a backup; a Hello screen alone
   is not ownership or Activation Lock evidence. Never upload account passwords

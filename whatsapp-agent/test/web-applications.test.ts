@@ -108,7 +108,7 @@ test('collection is saved only with the fee accepted and an address in Windhoek'
   const app=await application();const id=app.path.split('/').pop()!;
   const form=await (await fetch(base+app.path,{headers:{cookie:app.cookie}})).text();
   assert.match(form,/I accept the collection fee of N\$70\.00/);
-  assert.match(form,/Outside Windhoek\? Contact us to discuss availability and make arrangements\./);
+  assert.match(form,/Outside Windhoek\? Contact us to discuss possible arrangements\./);
   const noFee=await post(app.path,{csrf:app.csrf,intent:'save',visit:'home',collection_address:'5 Nelson Mandela Ave, Klein Windhoek'},app.cookie);
   assert.equal(noFee.status,400);assert.match(await noFee.text(),/tick to accept the N\$70\.00 fee/);
   const noAddress=await post(app.path,{csrf:app.csrf,intent:'save',visit:'home',collection_fee:'accept'},app.cookie);
@@ -186,11 +186,12 @@ test('iPhone acceptance scenario shows only three figures, then supports Pawn an
   store.db.prepare('INSERT OR IGNORE INTO public_range_categories (category_slug, cleared_by, cleared_at) VALUES (?,?,?)').run('phones',store.owner()!.id,new Date().toISOString());
   // The first page (since process review T2, the Value Checker's) asks for nothing personal.
   const first=await fetch(base+'/apply?category=phones&variant=iphone'), initial=await first.text();
-  assert.doesNotMatch(initial,/type="file"|name="email"|name="phone"/);
+  // Item photos may be given; nothing personal is asked (playbook section 12).
+  assert.doesNotMatch(initial,/name="email"|name="phone"|name="name"|name="kind"/);
   const estimate=await post('/apply',{category:'phones',variant:'iphone',description}), figures=await estimate.text();
   assert.equal(estimate.status,200);assert.equal((figures.match(/N\$/g) ?? []).length,3);
   assert.doesNotMatch(figures,/Assessed value|N\$7,830/);
-  assert.match(figures,/Estimated current market value/);assert.match(figures,/Estimated pawn loan/);assert.match(figures,/Estimated outright purchase offer/);
+  assert.match(figures,/Estimated current market value/);assert.match(figures,/Estimated pawn loan/);assert.match(figures,/Estimated purchase offer/);
   const precheck=/name="precheck" value="([^"]+)"/.exec(figures)![1]!;
   for(const option of ['pawn','sell']) {
     const start=await post('/continue',{precheck,option}), csrf=nonce(await start.text()), cookie=start.headers.get('set-cookie')!.split(';')[0]!;

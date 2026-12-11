@@ -122,6 +122,7 @@ export function buildServer(
     contracts,
     directory,
     quotes,
+    publicBaseUrl: config.publicBaseUrl,
   });
 
   // Spend alerts reach the owner's phone, not just the log (playbook section 9).
@@ -206,7 +207,8 @@ async function handleRequest(
     store, rules, publicBaseUrl: config.publicBaseUrl,
     service: valuationService,
     secret: config.whatsapp.appSecret || config.publicBaseUrl,
-    startApplication: (res, precheckId, option) => openSignUp(res, store, rules, precheckId, option),
+    startApplication: (res, precheckId, option, phone) => openSignUp(res, store, rules, precheckId, option, phone),
+    notifyOwner: (reviewId) => router.valueReviewOpened(reviewId),
   })) return;
 
   if (await inspectionRequest(request, response, url, store, rules, readBody, respondHtml, (jobId) => {
@@ -667,12 +669,13 @@ function signUpFor(store: Store, rules: Rules, precheckId: string, option: 'pawn
 }
 
 /** The contact-details form for a chosen option, with its CSRF cookie. */
-function openSignUp(response: ServerResponse, store: Store, rules: Rules, precheckId: string, option: 'pawn' | 'sell'): void {
+function openSignUp(response: ServerResponse, store: Store, rules: Rules, precheckId: string, option: 'pawn' | 'sell', phone?: string): void {
   const signUp = signUpFor(store, rules, precheckId, option);
   if ('status' in signUp) return respondHtml(response, signUp.status, signUp.html);
   const csrf = websiteNonce();
   response.setHeader('set-cookie', websiteCookie('__Host-eppic-intake', csrf));
-  respondHtml(response, 200, signUpPage(signUp.itemLabel, precheckId, option, signUp.amountCents, rules.playbook.whatsapp).replace('name="step" value="details">', `name="step" value="details"><input type="hidden" name="csrf" value="${csrf}">`));
+  // The WhatsApp number given while the figure was reviewed, reused (playbook section 12, step 4).
+  respondHtml(response, 200, signUpPage(signUp.itemLabel, precheckId, option, signUp.amountCents, rules.playbook.whatsapp, undefined, phone).replace('name="step" value="details">', `name="step" value="details"><input type="hidden" name="csrf" value="${csrf}">`));
 }
 
 function respondHtml(response: ServerResponse, status: number, body: string): void {

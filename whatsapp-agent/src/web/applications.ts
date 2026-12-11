@@ -12,7 +12,7 @@ import { proofOfPurchaseFor } from '../requirements.ts';
 import { evidenceFormat } from '../whatsapp/media.ts';
 import { can } from '../staff/access.ts';
 import { escapeHtml as esc } from '../html.ts';
-import { OUTSIDE_WINDHOEK, page } from './pages.ts';
+import { page } from './pages.ts';
 import { formatAmount } from '../money.ts';
 import type { VerificationMailer } from './email.ts';
 
@@ -109,8 +109,7 @@ function visitChoice(store: Store, rules: Rules, app: Application): string {
   }
   return `<label class="input-label" for="visit">How would you like to do the final checks?</label><select class="input" name="visit" id="visit">${office}<option value="home"${app.visit === 'home' ? ' selected' : ''}>Request assessment and collection at my location within Windhoek (fee ${fee})</option></select>
     <div class="input-group"><label class="input-label" for="collection_address">For collection: your address in Windhoek</label><textarea class="input" id="collection_address" name="collection_address" maxlength="300">${esc(app.collection_address ?? '')}</textarea></div>
-    <p><label><input type="checkbox" name="collection_fee" value="accept"${app.collection_fee_cents !== null ? ' checked' : ''}> For collection: I accept the collection fee of ${fee}</label></p>
-    <p>${esc(OUTSIDE_WINDHOEK)}</p>`;
+    <p><label><input type="checkbox" name="collection_fee" value="accept"${app.collection_fee_cents !== null ? ' checked' : ''}> For collection: I accept the collection fee of ${fee}</label></p>`;
 }
 function applicationPlan(store: Store, rules: Rules, app: Application) {
   const precheck = store.precheck(app.precheck_id)!;
@@ -174,10 +173,23 @@ function askedQuestions(plan: ReturnType<typeof buildQuestionPlan>, kinds: strin
     .map(q => ({ id: q.id, ask: readable(q.ask), kind: q.kind, optional: Boolean(q.optional), covers: q.covers ?? [q.id] }));
 }
 
+/**
+ * A vehicle's documents (playbook section 5; Lukas, 11 December 2026): an
+ * uploaded certified copy of the ID and uploaded vehicle papers, with the
+ * physical certified copy and the original papers brought to the final check.
+ */
+function isVehicle(store: Store, app: Application): boolean {
+  return store.precheck(app.precheck_id)!.category_slug === 'cars';
+}
+const VEHICLE_ID = 'Certified copy of your ID — upload a scan, and bring the physical certified copy to the final check';
+const VEHICLE_PAPERS = 'Vehicle papers — upload a copy, and bring the originals to the final check';
+
 function missing(store: Store, rules: Rules, app: Application, uploads: Upload[]): string[] {
   const kinds = uploads.map(f => f.kind), answers = JSON.parse(app.answers) as Record<string, string>;
   const result: string[] = [];
-  if (!kinds.includes('id')) result.push(rules.playbook.requirements.find(r=>/^id\b|copy of id/i.test(r)) ?? 'ID document');
+  const vehicle = isVehicle(store, app);
+  if (!kinds.includes('id')) result.push(vehicle ? VEHICLE_ID : rules.playbook.requirements.find(r=>/^id\b|copy of id/i.test(r)) ?? 'ID document');
+  if (vehicle && !kinds.includes('vehicle-papers')) result.push(VEHICLE_PAPERS);
   if (!kinds.includes('item')) result.push('Item photo');
   const market = store.db.prepare('SELECT quote_market_cents FROM prechecks WHERE id=?').get(app.precheck_id) as {quote_market_cents: number | null};
   const proof = proofOfPurchaseFor(rules, market.quote_market_cents);
@@ -217,11 +229,13 @@ function customerPage(store: Store, rules: Rules, app: Application, secret: stri
   }).join('');
   const kinds = new Map([['id',rules.playbook.requirements.find(r=>/^id\b|copy of id/i.test(r)) ?? 'ID document'], ['item','Item photos'], ['ownership','Proof of ownership'], ['police-declaration','Police declaration (where permitted)']]);
   for (const q of plan.questions) if (q.photoKind && !kinds.has(q.photoKind)) kinds.set(q.photoKind, q.ask);
+  if(isVehicle(store, app)) { kinds.set('id', VEHICLE_ID); kinds.set('vehicle-papers', VEHICLE_PAPERS); }
   if(proof.required) {
     kinds.set('ownership','Original receipt or settlement letter');
     kinds.set('police-declaration','Police declaration — does not replace the receipt requirement at this value');
   }
   return page('Your application — Eppic Pawn Shop', `<header><h1>Thanks, ${esc(app.name.split(/\s+/)[0]!)}</h1><p class="lead">Your ${app.option === 'pawn' ? 'pawn' : 'sale'} application. This is still an estimate; nothing here approves a loan.</p></header>
+    <div class="card card-highlight" role="status"><p>${esc(isVehicle(store, app) ? rules.playbook.website.acceptedOfferVehicle : rules.playbook.website.acceptedOffer)}</p></div>
     ${error ? `<p class="verification-banner" role="alert">${esc(error)}</p>` : ''}
     ${proof.instruction ? `<div class="card"><h2>Ownership evidence required</h2><p>${esc(proof.instruction)}</p><p>You can still submit for review with this outstanding. Only ${esc(rules.playbook.ownerLabel)} can record an individual exception at the existing release gate.</p></div>` : ''}
     <div class="card"><h2>Your progress</h2><ol class="plain"><li>Estimate, contact details and email verification received</li><li>${outstanding.length ? `${outstanding.length} outstanding checks or uploads` : 'Remote checklist received — evidence still needs verification'}</li><li>${app.status === 'submitted' ? 'Submitted for staff review; outstanding requirements remain outstanding' : 'Next: submit for staff review'}</li><li>${app.review_stage === 'reviewing' ? 'Staff are reviewing your application' : app.review_stage === 'visit-requested' ? 'Staff have requested a visit; confirm the arrangements with the shop' : 'Staff review pending'}</li><li>Physical inspection and ID comparison — not confirmed by this application</li><li>Final approval by our team, agreement and payment — pending</li></ol>
@@ -332,7 +346,7 @@ export async function applicationRequest(req: IncomingMessage, res: ServerRespon
       const form = await new Request('https://localhost',{method:'POST',headers:{'content-type':type},body:new Blob([new Uint8Array(raw)])}).formData();
       if (!validWebsiteCsrf(req,String(form.get('csrf') ?? ''),secret)) {send(res,403,'Invalid form token');return true;}
       const kind=String(form.get('kind') ?? ''), file=form.get('file');
-      const allowed = new Set(['id','item','ownership','police-declaration',...applicationPlan(store,rules,app).questions.flatMap(q=>q.photoKind ? [q.photoKind] : [])]);
+      const allowed = new Set(['id','item','ownership','police-declaration',...(isVehicle(store, app) ? ['vehicle-papers'] : []),...applicationPlan(store,rules,app).questions.flatMap(q=>q.photoKind ? [q.photoKind] : [])]);
       if (!allowed.has(kind) || !file || typeof file==='string' || file.size===0 || file.size>5_000_000) {send(res,400,'Choose a valid file of up to 5 MB');return true;}
       const previous=files(store,app.id);
       if(previous.length>=20 || previous.reduce((n,f)=>n+f.bytes,0)+file.size>50_000_000) {send(res,413,'Application upload limit reached; contact staff');return true;}

@@ -78,13 +78,14 @@ async function completeIntake(): Promise<void> {
 /**
  * The second half (Lukas, 10 and 11 December 2026; process spec 01, steps F
  * and G): the figure was approved, the customer chooses to pawn it, the
- * remaining checks and documents come in, and they pick a day and a time.
+ * remaining checks and documents come in, and they walk in during opening
+ * hours — no appointment (Lukas, 11 December 2026).
  */
 async function goAhead(): Promise<void> {
   await router.handle(fromCustomer('Pawn it'));
   for (let turn = 0; turn < 40; turn += 1) {
     const last = transport.to(CUSTOMER).at(-1) ?? '';
-    if (/see you/i.test(last)) return;
+    if (/no appointment needed/i.test(last)) return;
     if (/Which would you prefer/.test(last)) { await router.handle(fromCustomer("I'll bring it in")); continue; }
     if (/When would you like to come in/.test(last)) { await router.handle(fromCustomer('the second one')); continue; }
     if (/What time/.test(last)) { await router.handle(fromCustomer('11am')); continue; }
@@ -147,12 +148,13 @@ describe('end to end: message to decision', () => {
     assert.equal(conversationRow().status, 'active');
     assert.match(store.messages(conversationRow().id).at(-1)!.body, /N\$3,750\.00/);
 
-    // 6. They choose to pawn it: the ID and the rest come in, they pick a
-    //    time, and are told what to bring and where. Lukas is told each step.
+    // 6. They choose to pawn it: the ID and the rest come in, and they are
+    //    told to walk in during opening hours — no appointment — with what to
+    //    bring and where. Lukas is told each step.
     await goAhead();
     assert.ok(store.photos(approval.item_id).some((photo) => photo.kind === 'id'), 'the ID came after the figure');
     const confirmation = transport.to(CUSTOMER).at(-1)!;
-    assert.match(confirmation, /at about 11:00/);
+    assert.match(confirmation, /no appointment needed/);
     assert.match(confirmation, /Bring:/);
     assert.match(confirmation, new RegExp(rules.playbook.shop.address));
     assert.match(confirmation, /maps\.google\.com/);
@@ -160,13 +162,11 @@ describe('end to end: message to decision', () => {
     const toOwner = transport.to(OWNER).join('\n');
     assert.match(toOwner, /chose to \*pawn\* it/);
     assert.match(toOwner, /the remaining details are in/);
-    assert.match(toOwner, /is coming in .* at about 11:00/);
-    const visit = store.db.prepare('SELECT status, choice FROM visits WHERE item_id = ?').get(approval.item_id) as { status: string; choice: string };
-    assert.deepEqual({ ...visit }, { status: 'booked', choice: 'pawn' });
-    // The thread stays open until they arrive: a reply can still move the visit.
+    assert.match(toOwner, /will bring it to the office during opening hours to \*pawn\* it — a walk-in, no appointment/);
+    assert.equal(store.db.prepare('SELECT 1 FROM visits WHERE item_id = ?').get(approval.item_id), undefined, 'a walk-in books nothing');
+    // The thread stays open until they arrive; RECEIVED at the counter finishes it.
     assert.equal(conversationRow().status, 'active');
     await router.handle({ from: OWNER, messageId: 'wamid.owner-received', type: 'text', text: `received ${reference}` });
-    assert.equal((store.db.prepare('SELECT status FROM visits WHERE item_id = ?').get(approval.item_id) as { status: string }).status, 'arrived');
     assert.equal(conversationRow().status, 'closed');
     const transcript = store.messages(conversationRow().id);
     assert.ok(transcript.length > 15);

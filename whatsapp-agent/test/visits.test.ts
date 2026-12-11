@@ -167,9 +167,19 @@ describe('after the figure, on WhatsApp', () => {
   }
 
   /** The office: the same day is offered first. */
+  /** The office is a walk-in: no day or time is asked (Lukas, 11 December 2026). */
   async function atTheOffice(): Promise<void> {
     await say("I'll bring it in");
-    assert.match(last(), /We can do the final checks today if that suits you\. When would you like to come in: today, or Tuesday 15 December\?/);
+    assert.match(last(), /Come in whenever suits you while we're open — no appointment needed\./);
+  }
+
+  /** Collection keeps its booked time: the fee, the address, then a day and a time. */
+  async function collectionAt(day: string, time: string): Promise<void> {
+    await say('Come to me');
+    await say('yes');
+    await say('12 Nelson Mandela Ave, Klein Windhoek');
+    await say(day);
+    await say(time);
   }
 
   test('step F: both figures, one question, the three choices — and no ID asked for the estimate', async () => {
@@ -195,8 +205,8 @@ describe('after the figure, on WhatsApp', () => {
     assert.match(last(), /photo of your ID/, 'the ID is asked once they accept');
     await detailsIn(null);
     const said = transport.to(CUSTOMER).join('\n');
-    assert.match(said, /Your item has passed preliminary screening, and you've accepted our preliminary offer\. You can now bring it to our office for final checks, or request assessment and collection at your location within Windhoek\. A fee applies for this service, which we'll confirm before booking\. The offer remains subject to final checks and approval\./);
-    assert.match(said, /Outside Windhoek\? Contact us to discuss availability and make arrangements\./);
+    // Lukas's wording, read from playbook section 12.
+    assert.match(said, /Your item has passed preliminary screening, and you've accepted our preliminary offer\. You can bring it to our office during opening hours for final checks—no appointment needed—or request assessment and collection at your location within Windhoek\. We'll confirm the collection fee before booking\. The offer for your item remains preliminary and may change after final inspection and approval\./);
     assert.match(transport.to(OWNER).join('\n'), new RegExp(`Draft agreement prepared:\\* N\\$3,750\\.00 at \\d+% over \\d+ days`));
     assert.match(transport.to(OWNER).join('\n'), /issued for signing only after \*RECEIVED\*, the final checks and your \*RELEASE\*/);
     assert.equal((store.db.prepare('SELECT COUNT(*) AS n FROM contracts').get() as { n: number }).n, 0, 'nothing signable exists before release');
@@ -229,13 +239,13 @@ describe('after the figure, on WhatsApp', () => {
     assert.match(last(), /We'll be with you at about 14:00/);
   });
 
-  test('declining the collection fee offers the office instead, and books nothing until a time', async () => {
+  test('declining the collection fee offers the office instead — a walk-in, nothing booked', async () => {
     await approved();
     await detailsIn();
     await say('Come to me');
     await say('no');
     assert.match(transport.to(CUSTOMER).at(-2)!, /welcome to bring it to our office instead/);
-    assert.match(last(), /When would you like to come in/);
+    assert.match(last(), /no appointment needed/);
     assert.equal(visit(), undefined);
   });
 
@@ -248,61 +258,36 @@ describe('after the figure, on WhatsApp', () => {
     await detailsIn('Sell it');
     assert.match(transport.to(OWNER).join('\n'), new RegExp(`${reference}: the customer chose to \\*sell\\* it`));
     await atTheOffice();
-    await say('tomorrow'); // customers may still say it; we never do
-    await say('10am');
-    assert.equal(visit()!.choice, 'sell');
+    assert.match(transport.to(OWNER).join('\n'), new RegExp(`${reference}: .* will bring it to the office during opening hours to \\*sell\\* it — a walk-in, no appointment`));
+    assert.equal(visit(), undefined, 'a walk-in books nothing');
   });
 
-  test('a visit is agreed, reminded, and stopped by check-in', async () => {
+  test('the office is a walk-in: where and when we are open, what to bring, no time, no reminders', async () => {
     const reference = await approved();
     await detailsIn();
     await atTheOffice();
-
-    await say('Tue 15 Dec');
-    assert.match(last(), /What time on Tuesday 15 December\? We're open 08:00–17:00/);
-    await say('7pm');
-    assert.match(last(), /We're open 08:00–17:00 on Tuesday 15 December/, 'outside the hours is asked again');
-    await say('11');
-    const confirmation = last();
-    assert.match(confirmation, /see you on Tuesday 15 December at about 11:00/);
-    assert.doesNotMatch(transport.to(CUSTOMER).join('\n'), /tomorrow/i, 'never "tomorrow"');
-    assert.match(confirmation, /Where: 11 Delius Street, Windhoek West, Windhoek — https:\/\/maps\.google\.com\/\?q=11%20Delius/);
-    assert.match(confirmation, /Bring:\n• /);
-    assert.match(confirmation, new RegExp(`\\*${reference}\\*`));
-    assert.equal(visit()!.visit_at, windhoek('2026-12-15T11:00').toISOString());
-
-    // Nothing is due yet.
-    assert.equal(await router.visitReminders.tick(), 0);
-
-    // Six in the evening: the evening-before, once.
+    const walkIn = last();
+    assert.match(walkIn, /Where: 11 Delius Street, Windhoek West, Windhoek — https:\/\/maps\.google\.com\/\?q=11%20Delius/);
+    assert.match(walkIn, /Open: Monday–Saturday 08:00–17:00; closed Sundays and public holidays\./);
+    assert.match(walkIn, /Bring:\n• /);
+    assert.match(walkIn, new RegExp(`\\*${reference}\\*`));
+    assert.match(walkIn, /the same day/);
+    assert.doesNotMatch(transport.to(CUSTOMER).join('\n'), /tomorrow|What time|When would you like to come in/i, 'no slot, never "tomorrow"');
+    assert.equal(visit(), undefined);
     now = windhoek('2026-12-14T18:00');
-    assert.equal(await router.visitReminders.tick(), 1);
-    assert.match(last(), /on Tuesday at about 11:00/);
-    assert.equal(await router.visitReminders.tick(), 0, 'never twice');
+    assert.equal(await router.visitReminders.tick(), 0, 'nothing booked, nothing reminded');
 
-    // Ten the next morning: are you on your way?
-    now = windhoek('2026-12-15T10:00');
-    assert.equal(await router.visitReminders.tick(), 1);
-    assert.match(last(), /still on your way for 11:00/);
-
-    // "5 minutes away" is not a new time.
-    await say("yes I'm 5 minutes away");
-    assert.match(last(), /see you soon/);
-    assert.equal(visit()!.visit_at, windhoek('2026-12-15T11:00').toISOString());
-
-    // Check-in stops everything.
-    await router.handle({ from: OWNER, messageId: `wamid.o${(counter += 1)}`, type: 'text', text: `received ${reference}` });
-    assert.equal(visit()!.status, 'arrived');
-    now = windhoek('2026-12-15T12:30');
-    assert.equal(await router.visitReminders.tick(), 0, 'no "we missed you" to someone standing at the counter');
+    // A later message gets the details again, and can still ask for collection.
+    await say('what time do you close?');
+    assert.match(last(), /You're welcome any time we're open: Monday–Saturday 08:00–17:00/);
+    await say('actually can you come to me');
+    assert.match(last(), /Collection within Windhoek is N\$70\.00/);
   });
 
   test('"make it 4pm" is a time; "can you do N$4,500" is still a person\'s call', async () => {
     await approved();
     await detailsIn();
-    await atTheOffice();
-    await say('today');
-    await say('3pm');
+    await collectionAt('today', '3pm');
     await say('can you do N$4500 instead');
     assert.match(last(), /for a member of our team to decide/);
     assert.equal(visit()!.visit_at, windhoek('2026-12-14T15:00').toISOString(), 'the visit is unchanged');
@@ -311,27 +296,25 @@ describe('after the figure, on WhatsApp', () => {
   test('a reply moves the visit; a missed visit gets one follow-up, then a new day', async () => {
     await approved();
     await detailsIn();
-    await atTheOffice();
-    await say('today');
-    await say('3pm');
-    assert.match(last(), /see you today at about 15:00/);
+    await collectionAt('today', '3pm');
+    assert.match(last(), /we'll come to you today at about 15:00/);
 
     // A new time on the same day moves it, and the plan starts again.
     await say('can we make it 4pm');
-    assert.match(last(), /see you today at about 16:00/);
+    assert.match(last(), /we'll come to you today at about 16:00/);
     assert.equal(visit()!.visit_at, windhoek('2026-12-14T16:00').toISOString());
     assert.equal((store.db.prepare("SELECT COUNT(*) AS n FROM visits WHERE status = 'moved'").get() as { n: number }).n, 1);
 
     // They do not come. An hour later, one message — then nothing more.
     now = windhoek('2026-12-14T17:00');
     assert.equal(await router.visitReminders.tick(), 1);
-    assert.match(last(), /We missed you today/);
+    assert.match(last(), /We couldn't meet you today/);
     assert.equal(visit()!.status, 'missed');
     now = windhoek('2026-12-15T09:00');
     assert.equal(await router.visitReminders.tick(), 0, 'one follow-up, then stop');
 
     // Any reply starts the booking again, from the next open days.
     await say('sorry, something came up');
-    assert.match(last(), /When would you like to come in: today, or Wednesday 16 December\?/);
+    assert.match(last(), /When should we come: today, or Wednesday 16 December\?/);
   });
 });

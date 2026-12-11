@@ -223,9 +223,11 @@ footer a:hover { color: var(--accent-gold); }
 .price-success { color: var(--success); }
 
 .price-row {
-  display: flex; align-items: baseline; justify-content: space-between;
-  gap: var(--space-4); padding: var(--space-3) 0; border-bottom: 1px solid var(--border-subtle);
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
+  gap: var(--space-2) var(--space-4); padding: var(--space-3) 0; border-bottom: 1px solid var(--border-subtle);
 }
+/* One answer per line: a radio and its words stay together on a phone. */
+label.choice { display: flex; align-items: baseline; gap: var(--space-2); padding: var(--space-1) 0; }
 .price-row:last-child { border-bottom: none; }
 .price-row .label { flex-shrink: 0; }
 .price-row strong { font-variant-numeric: tabular-nums; font-weight: 700; }

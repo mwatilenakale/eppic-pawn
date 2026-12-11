@@ -11,6 +11,7 @@
  */
 
 import { CONDITION, MILEAGE } from './standards.ts';
+import type { Playbook } from '../playbook/index.ts';
 
 export type Grade = 'A' | 'B' | 'C' | 'D';
 
@@ -69,7 +70,7 @@ export interface Adjustment {
  * The adjustments for one item, against the grade-B, average-mileage
  * baseline. Battery below 80% means grade C at best, as approved.
  */
-export function adjustmentsFor(categorySlug: string, item: ItemAttributes, today: Date): Adjustment[] {
+export function adjustmentsFor(categorySlug: string, item: ItemAttributes, today: Date, accessories: Playbook['accessories']): Adjustment[] {
   const out: Adjustment[] = [];
   let grade = item.grade;
   if (item.batteryPct !== undefined && item.batteryPct < 80 && (grade === 'A' || grade === 'B')) grade = 'C';
@@ -80,8 +81,13 @@ export function adjustmentsFor(categorySlug: string, item: ItemAttributes, today
     if (item.batteryPct !== undefined && item.batteryPct < CONDITION.batteryThresholdPct) {
       out.push({ factor: 1 - CONDITION.lowBatteryPct / 100, reason: `battery ${item.batteryPct}% (under ${CONDITION.batteryThresholdPct}%)` });
     }
-    if (item.missingCharger) out.push({ factor: 1 - CONDITION.missingAccessoryPct / 100, reason: 'no charger' });
-    if (item.missingBox && categorySlug === 'phones') out.push({ factor: 1 - CONDITION.missingAccessoryPct / 100, reason: 'no box' });
+    // Box and charger, from the playbook (section 3, "Box and charger";
+    // Lukas, 11 December 2026). A rule of 0% adds no line at all.
+    const charger = categorySlug === 'laptops' ? accessories.missingChargerLaptopsPct : accessories.missingChargerPhonesPct;
+    if (item.missingCharger && charger > 0) out.push({ factor: 1 - charger / 100, reason: 'no charger' });
+    if (item.missingBox && categorySlug === 'phones' && accessories.missingBoxPhonesPct > 0) {
+      out.push({ factor: 1 - accessories.missingBoxPhonesPct / 100, reason: 'no box' });
+    }
   }
 
   if (categorySlug === 'cars' && item.mileageKm !== undefined && item.year !== undefined) {

@@ -91,10 +91,9 @@ async function intakeWithoutTheDeclaration(through: 'price' | 'all' = 'price', p
 }
 
 /** The office, the second day offered, at 11 — inside the hours on any open day. */
+/** The office is a walk-in (Lukas, 11 December 2026): the bring list comes with it. */
 async function bookAVisit(): Promise<void> {
   await say(CUSTOMER, "I'll bring it in");
-  await say(CUSTOMER, 'the second one');
-  await say(CUSTOMER, '11am');
 }
 
 const itemId = () => (store.db.prepare('SELECT id FROM items LIMIT 1').get() as { id: string }).id;

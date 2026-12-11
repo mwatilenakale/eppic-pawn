@@ -97,7 +97,24 @@ export interface ChecklistItem {
 }
 
 export interface Playbook {
-  website: { homeAssistance: string; resetSafety: string };
+  website: {
+    homeAssistance: string;
+    resetSafety: string;
+    /** Sent and shown once a preliminary offer is accepted (section 12, Lukas's wording). */
+    acceptedOffer: string;
+    /** The same, for a vehicle: the office only, and the physical documents to bring. */
+    acceptedOfferVehicle: string;
+    /** The header's words to a customer outside Windhoek. */
+    outsideWindhoek: string;
+    /** The owner-review wait on the value check page, in minutes (section 12). */
+    reviewWait: { askPhoneAfterMinutes: number; explainAfterMinutes: number };
+  };
+  /**
+   * Box and charger (section 3, "Box and charger"), as percentages off the
+   * estimated market value. Zero is a rule too: a phone without its charger
+   * loses nothing.
+   */
+  accessories: { missingBoxPhonesPct: number; missingChargerLaptopsPct: number; missingChargerPhonesPct: number };
   path: string;
   /** The number customers are told to message, from the document's header. */
   whatsapp: string;
@@ -254,7 +271,8 @@ export function loadPlaybook(path: string): Playbook {
 
   return {
     path,
-    website: readWebsitePolicy(path, need(12, 'website journey')),
+    website: readWebsitePolicy(path, need(12, 'website journey'), markdown),
+    accessories: readAccessories(path, need(SECTIONS.loanSizing, 'loan sizing')),
     whatsapp: readBusinessNumber(path, markdown),
     ownerLabel: readOwnerLabel(path, markdown),
     categories,
@@ -328,13 +346,55 @@ function readShop(path: string, markdown: string): Shop {
   return { address, hours, holidays };
 }
 
-function readWebsitePolicy(path: string, body: string): Playbook['website'] {
+function readWebsitePolicy(path: string, body: string, markdown: string): Playbook['website'] {
   const read = (label: string): string => {
     const match = new RegExp(`^- ${label}: ([^\\n]+(?:\\n  [^\\n]+)*)`, 'm').exec(body);
     if (!match) throw new PlaybookError(path, `website journey missing ${label}`);
     return match[1]!.replace(/\n  /g, ' ').trim();
   };
-  return { homeAssistance: read('Home assistance'), resetSafety: read('Reset safety') };
+  // "ask for … after **3 minutes**; after **5 minutes** explain …"
+  const wait = plain(read('Owner review wait'));
+  const ask = /after\s+(\d+)\s+minutes?/i.exec(wait);
+  const explain = /after\s+(\d+)\s+minutes?\s+explain/i.exec(wait);
+  if (!ask || !explain || Number(explain[1]) < Number(ask[1])) {
+    throw new PlaybookError(path, 'website journey: "Owner review wait" must give the minutes before asking for WhatsApp, then before explaining (e.g. after 3 minutes … after 5 minutes explain)');
+  }
+  const header = markdown.slice(0, /^## /m.exec(markdown)?.index ?? markdown.length);
+  const outside = /Customers elsewhere are told:\s*\*?"([^"]+)"/.exec(header)?.[1]?.replace(/\s+/g, ' ').trim();
+  if (!outside) throw new PlaybookError(path, 'the header does not say what a customer outside Windhoek is told (Customers elsewhere are told: "…")');
+  return {
+    homeAssistance: read('Home assistance'),
+    resetSafety: read('Reset safety'),
+    acceptedOffer: read('Accepted offer'),
+    acceptedOfferVehicle: read('Accepted offer, vehicles'),
+    outsideWindhoek: outside,
+    reviewWait: { askPhoneAfterMinutes: Number(ask[1]), explainAfterMinutes: Number(explain[1]) },
+  };
+}
+
+/**
+ * Section 3, "Box and charger": "Missing box (phones): **3%** off …". Every
+ * line is required, including the phone charger's "no deduction" — a rule the
+ * document does not state is not one the code may assume.
+ */
+function readAccessories(path: string, block: string): Playbook['accessories'] {
+  const start = /^### Box and charger/im.exec(block);
+  if (!start) throw new PlaybookError(path, `section ${SECTIONS.loanSizing} has no "Box and charger" subsection`);
+  const sub = block.slice(start.index + 4);
+  const lines = sub.slice(0, /^### /m.exec(sub)?.index ?? sub.length).split('\n').map(plain);
+  const pct = (pattern: RegExp, what: string): number => {
+    const line = lines.find((entry) => pattern.test(entry));
+    if (!line) throw new PlaybookError(path, `"Box and charger" does not say what a ${what} costs`);
+    if (/no deduction/i.test(line)) return 0;
+    const value = /(\d+(?:\.\d+)?)\s*%/.exec(line);
+    if (!value) throw new PlaybookError(path, `"Box and charger": no percentage for a ${what}`);
+    return Number(value[1]);
+  };
+  return {
+    missingBoxPhonesPct: pct(/^-?\s*Missing box \(phones\)/i, 'missing phone box'),
+    missingChargerLaptopsPct: pct(/^-?\s*Missing charger \(laptops\)/i, 'missing laptop charger'),
+    missingChargerPhonesPct: pct(/^-?\s*Missing charger \(phones\)/i, 'missing phone charger'),
+  };
 }
 
 /**

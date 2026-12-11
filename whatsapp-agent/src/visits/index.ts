@@ -188,6 +188,16 @@ export const visitCopy = {
     `Collection within Windhoek is ${fee}. We do the final checks with you there and bring the item back to the office. ` +
     `(The largest we can carry: ${largest.replace(/\.$/, '')}.)\n\nShall we go ahead at ${fee}? Reply *YES* or *NO*.`,
   collectionDeclined: "No problem — you're welcome to bring it to our office instead.",
+  /** The office takes walk-ins: no appointment, no time asked (playbook section 12). */
+  walkIn: (input: { address: string; hours: string; reference: string; bring: string[] }) =>
+    `Come in whenever suits you while we're open — no appointment needed.\n\n` +
+    `Where: ${input.address} — ${mapLink(input.address)}\nOpen: ${input.hours}.\n\n` +
+    (input.bring.length ? `Bring:\n${input.bring.map((line) => `• ${line}`).join('\n')}\n\n` : '') +
+    `Give our team your name or your reference, *${input.reference}*, when you arrive. ` +
+    'Everything can be done the same day once the final checks and approval are complete.',
+  walkInAgain: (address: string, hours: string, reference: string) =>
+    `You're welcome any time we're open: ${hours}, at ${address}. No appointment needed — just give your name or reference *${reference}*. ` +
+    'Would you rather we came to you within Windhoek? Just say "come to me".',
   askAddress: 'Where should we come? Please send your street address in Windhoek, or share your location.',
   askDay: (labels: string[], place: VisitPlace) => {
     const sameDay = labels[0] === 'today' ? 'We can do the final checks today if that suits you. ' : '';

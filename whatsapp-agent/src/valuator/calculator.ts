@@ -105,7 +105,7 @@ export function appraise(input: AppraiseInput): Appraisal | null {
   const low = used.length >= 3 ? weightedPercentile(used, 0.25) : Math.min(...used.map((entry) => entry.baselineCents));
   const high = used.length >= 3 ? weightedPercentile(used, 0.75) : Math.max(...used.map((entry) => entry.baselineCents));
 
-  const adjustments = adjustmentsFor(categorySlug, item, now);
+  const adjustments = adjustmentsFor(categorySlug, item, now, rules.playbook.accessories);
   const factor = adjustments.reduce((product, adjustment) => product * adjustment.factor, 1);
   const marketValueCents = round(point * factor);
   const marketLowCents = round(low * factor);

@@ -617,7 +617,9 @@ export function whatToBring(store: Store, rules: Rules, itemId: string): string[
   // certified copy (playbook section 5, 11 December 2026). The ID itself is
   // there either way, so staff can match it to the customer.
   const vehicle = store.item(itemId)?.category_slug === 'cars';
-  const lines = [vehicle ? 'Your original ID, and a certified copy of it' : 'Your ID, so we can match it to the photo you sent'];
+  const lines = [vehicle
+    ? 'Your original ID, and a certified copy of it'
+    : kinds.has('id') ? 'Your ID, so we can match it to the photo you sent' : 'Your ID'];
 
   if (kinds.has('ownership')) {
     lines.push(highValue

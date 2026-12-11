@@ -1,48 +1,65 @@
 /**
- * The public Value Checker (Lukas, 10 December 2026: "establish EPPIC as a
- * public asset valuation platform ... the homepage must prominently feature
- * a powerful, free public Value Checker").
+ * The public Value Checker — the first thing the website does (Lukas, 11
+ * December 2026: "Make page one primarily a value-check engine"; playbook
+ * section 12).
  *
- * What a visitor gets depends on what the shop can honestly say:
+ * One page. The form and the result stay together: the result appears under
+ * the customer's own answers, which they can change and check again.
  *
- * - **A range** — market value, what they could borrow, what we would pay
- *   outright — only when the category has passed its accuracy test and Lukas
- *   has cleared it, and this item passes the confidence gate (roadmap
- *   sections 6 and 8). Labelled non-binding.
- * - **The prices on record**, as asking prices seen online, with their links
- *   and dates, when there is evidence but no range may be shown yet. Facts,
- *   not a valuation.
- * - **Nothing made up**, when there is not enough evidence: the visitor is
- *   told so and offered a free valuation by the team.
+ * Where a figure comes from, in order (playbook section 12, step 3):
  *
- * Every result offers the next step — borrow against it, sell it to us, or
- * ask the team — which is how a visitor becomes a customer.
+ * 1. **Owner-verified** — a figure Lukas verified for the same item in the
+ *    last 14 days (section 3), worked out again for this item's condition
+ *    and accessories (valuator/verified.ts). Shown at once.
+ * 2. **A cleared category** — the engine's estimate, shown at once, only for
+ *    a category Lukas has cleared after its accuracy test and an item that
+ *    passes the confidence gate (CLAUDE.md).
+ * 3. **Otherwise, Lukas first.** The engine's proposed figure — or none —
+ *    goes to him on WhatsApp (web/value-review.ts) and the page keeps the
+ *    customer informed while he decides: after the playbook's first wait it
+ *    offers to send the result on WhatsApp, after the second it says the
+ *    estimate follows once reviewed, and outside opening hours it says so at
+ *    once. The page itself keeps the request and the result, so WhatsApp is
+ *    never required.
  *
- * Cost control: the engine (service.ts) serves every product it already
- * knows from the database at no cost. A visitor may run 20 checks an hour
- * but start at most 3 new searches a day, and all visitors together at most
- * 30% of the day's AI budget. With the budget spent, known products are
- * still valued exactly as before.
+ * Only three figures are ever shown: estimated current market value (the
+ * largest), estimated pawn loan and estimated purchase offer. Assessed value
+ * stays internal. No figure is invented: with no evidence and no verified
+ * figure, the customer is told our team is checking it.
+ *
+ * Cost control: the engine serves every product it already knows from the
+ * database at no cost. A visitor may run 20 checks an hour but start at most
+ * 3 new searches a day (valuator/standards.ts, PUBLIC_LIMITS).
  */
 
-import { createHmac, randomBytes } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Rules } from '../playbook/index.ts';
 import type { Store } from '../store/index.ts';
 import { escapeHtml as esc } from '../html.ts';
-import { page } from './pages.ts';
+import { formatAmount } from '../money.ts';
+import { page, officeDetails } from './pages.ts';
 import { sameOrigin } from './origin.ts';
 import type { ValuationService, ValuationAnswer } from '../valuator/service.ts';
 import { GRADE_LABELS, type Grade, type ItemAttributes } from '../valuator/condition.ts';
 import { PUBLIC_LIMITS } from '../valuator/standards.ts';
 import { valuationFrom } from '../valuator/quotes.ts';
+import { PriceMemory } from '../valuator/memory.ts';
+import { figuresFromVerified } from '../valuator/verified.ts';
+import type { Figures } from '../valuator/adjust.ts';
 import { evaluatePrecheck } from './precheck.ts';
 import { heroStage, PHONE_SCAN } from './illustrations.ts';
+import { ValueReviews, type ReviewRow } from './value-review.ts';
+import { openNow } from '../visits/calendar.ts';
+import { normalizePhone } from '../whatsapp/webhook.ts';
+import { evidenceFormat } from '../whatsapp/media.ts';
 
 /** Above this many checks an hour from everyone together, the site answers from the database only. */
 const SITE_CHECKS_PER_HOUR = 1_000;
-/** How long the waiting page keeps refreshing before it says the search is taking too long. */
+/** How long the page keeps refreshing while a price search runs, before going on without it. */
 const WAIT_SECONDS = 150;
+/** Item photos given with a check: how many, and how large. */
+const PHOTOS = { most: 3, bytes: 5_000_000 };
 
 interface CheckRow {
   id: string;
@@ -54,6 +71,7 @@ interface CheckRow {
   client_hash: string;
   research: string;
   outcome: string;
+  form: string;
 }
 
 export interface ValueCheckerOptions {
@@ -65,11 +83,13 @@ export interface ValueCheckerOptions {
   publicBaseUrl: string;
   now?: () => Date;
   /**
-   * Opens the contact-details form for an estimate stored as a precheck — the
-   * same form the old estimate page led to. Without it (a test that builds
-   * only this module), Pawn and Sell fall back to the WhatsApp hand-off.
+   * Opens the contact-details form for an accepted preliminary offer, with
+   * the phone number already given (if any). Without it (a test that builds
+   * only this module), acceptance falls back to the WhatsApp hand-off.
    */
-  startApplication?: (res: ServerResponse, precheckId: string, option: 'pawn' | 'sell') => void;
+  startApplication?: (res: ServerResponse, precheckId: string, option: 'pawn' | 'sell', phone?: string) => void;
+  /** Sends a new review to Lukas on WhatsApp. Without it the review is recorded and waits. */
+  notifyOwner?: (reviewId: string) => Promise<void>;
 }
 
 export async function valueCheckerRequest(req: IncomingMessage, res: ServerResponse, url: URL, options: ValueCheckerOptions): Promise<boolean> {
@@ -87,29 +107,41 @@ export async function valueCheckerRequest(req: IncomingMessage, res: ServerRespo
     return true;
   }
 
+  const notFound = () => send(res, 404, page('Not found', '<h1>That check has expired</h1><p><a href="/value">Check a value</a></p>', rules.playbook.whatsapp));
+
+  const accept = /^\/value\/([a-z0-9]{12})\/accept$/.exec(url.pathname);
+  // /go/pawn and /go/sell are the links of the page before this one; still answered for open tabs.
   const go = /^\/value\/([a-z0-9]{12})\/go\/(pawn|sell|team)$/.exec(url.pathname);
-  if (req.method === 'GET' && go) {
-    const check = load(options.store, go[1]!);
-    if (!check) { send(res, 404, page('Not found', '<h1>That check has expired</h1><p><a href="/value">Check a value</a></p>', rules.playbook.whatsapp)); return true; }
-    options.store.db.prepare('UPDATE value_checks SET next_step = ? WHERE id = ?').run(go[2]!, check.id);
-    // Process review T2: Pawn and Sell open the application with this check
-    // carried over — no second price search, and Sell stays on the website.
-    if (go[2] !== 'team' && options.startApplication) {
-      const precheckId = await precheckFrom(options, check);
-      options.startApplication(res, precheckId, go[2] as 'pawn' | 'sell');
+  if (req.method === 'GET' && (accept || go)) {
+    const check = load(options.store, (accept ?? go)![1]!);
+    if (!check) { notFound(); return true; }
+    const step = accept ? (url.searchParams.get('option') === 'sell' ? 'sell' : 'pawn') : go![2] as 'pawn' | 'sell' | 'team';
+    options.store.db.prepare('UPDATE value_checks SET next_step = ? WHERE id = ?').run(step, check.id);
+    if (step === 'team') { redirect(res, nextStepLink(rules, check, 'team')); return true; }
+    const figures = await shownFigures(options, check);
+    // Nothing to accept until there is a figure: back to the page, which says why.
+    if (!figures) { redirect(res, `/value/${check.id}#result`); return true; }
+    if (options.startApplication) {
+      const precheckId = recordAcceptance(options, check, figures);
+      options.startApplication(res, precheckId, step, reviews(options).forCheck(check.id)?.phone ?? undefined);
       return true;
     }
-    // The recognised product name ("Apple iPhone 13 Pro 256GB"), not however the visitor typed it.
-    const product = options.store.db.prepare('SELECT label FROM products WHERE key = ?').get(check.product_key) as { label: string } | undefined;
-    res.writeHead(303, { location: nextStepLink(rules, check, go[2] as 'pawn' | 'sell' | 'team', product?.label) });
-    res.end();
+    redirect(res, nextStepLink(rules, check, step));
+    return true;
+  }
+
+  const phone = /^\/value\/([a-z0-9]{12})\/phone$/.exec(url.pathname);
+  if (req.method === 'POST' && phone) {
+    const check = load(options.store, phone[1]!);
+    if (!check) { notFound(); return true; }
+    await givePhone(req, res, options, check);
     return true;
   }
 
   const result = /^\/value\/([a-z0-9]{12})$/.exec(url.pathname);
   if (req.method === 'GET' && result) {
     const check = load(options.store, result[1]!);
-    if (!check) { send(res, 404, page('Not found', '<h1>That check has expired</h1><p><a href="/value">Check a value</a></p>', rules.playbook.whatsapp)); return true; }
+    if (!check) { notFound(); return true; }
     send(res, 200, await resultPage(options, check));
     return true;
   }
@@ -118,14 +150,15 @@ export async function valueCheckerRequest(req: IncomingMessage, res: ServerRespo
   return true;
 }
 
-/** The homepage block: the checker first, before anything about pawning. */
+/** The homepage block: one card per category, straight into the check. */
 export function valueCheckerSection(rules: Rules): string {
   const cards = rules.categories.map((category) =>
     `<li><a class="category-card" href="/value?category=${encodeURIComponent(category.slug)}"><span class="category-name">${esc(shortLabel(category.label))}</span></a></li>`).join('');
   return `<div class="card card-highlight">
-    <span class="label">Free Value Checker</span>
-    <h2>What is it worth in Namibia today?</h2>
-    <p class="lead">Free, no name or number needed. We compare your item with real prices on Namibian and South African listings, and with what items like it have actually sold for, and adjust for its condition.</p>
+    <span class="label">Free value check</span>
+    <h2>What would you like to value?</h2>
+    <p class="lead">Choose your item. You'll see its estimated current market value, what you could borrow against it,
+    and our estimated purchase offer — free, and without obligation. No ID or documents are needed for an estimate.</p>
     <ul class="category-grid" style="margin-top:var(--space-4)">${cards}</ul>
   </div>`;
 }
@@ -133,104 +166,176 @@ export function valueCheckerSection(rules: Rules): string {
 // --- the form -------------------------------------------------------------
 
 function choosePage(rules: Rules): string {
-  // The approved stage, as the old estimate pages had: since process review
-  // T2 these are the only way to a figure. Its h1 is the page's one heading.
-  return page('Free Value Checker', `<h2>Free Value Checker</h2><p class="lead">What would you like to value?</p>${valueCheckerSection(rules)}`, rules.playbook.whatsapp, 1, ESTIMATE_STAGE);
+  return page('Free value check', `<h2>What is your item worth?</h2><p class="lead">Check its estimated second-hand market value, what you could borrow against it, and our estimated purchase offer.</p>${valueCheckerSection(rules)}`, rules.playbook.whatsapp, 1, ESTIMATE_STAGE);
 }
 
-function formPage(rules: Rules, categorySlug: string, problem = ''): string {
+/**
+ * Disables the button and says the check is running, so a second tap is not
+ * a second check. The server enforces the same with the form's token; this
+ * is the visible half. Allowed by its hash in the page's policy, nothing else.
+ */
+const SUBMIT_SCRIPT = "document.querySelectorAll('form[data-once]').forEach(function(f){f.addEventListener('submit',function(){var b=f.querySelector('button[type=submit]');if(b){b.disabled=true;b.textContent=b.getAttribute('data-busy')||'Checking…';}var s=f.querySelector('[data-status]');if(s){s.hidden=false;}});});";
+const SUBMIT_SCRIPT_HASH = `'sha256-${createHash('sha256').update(SUBMIT_SCRIPT).digest('base64')}'`;
+
+/** The form, with the customer's answers in it when they are checking again or something failed. */
+function form(rules: Rules, categorySlug: string, values: Record<string, string> = {}, problem = ''): string {
   const category = rules.category(categorySlug)!;
+  const one = singular(category.label);
   const grades = (Object.keys(GRADE_LABELS) as Grade[]).map((grade) =>
-    `<label class="choice"><input type="radio" name="grade" value="${grade}" required> <strong>${grade}</strong> — ${esc(GRADE_LABELS[grade])}</label>`).join('');
+    `<label class="choice"><input type="radio" name="grade" value="${grade}" required${values['grade'] === grade ? ' checked' : ''}> <strong>${grade}</strong> — ${esc(GRADE_LABELS[grade])}</label>`).join('');
+  const fields = (FIELDS[category.slug] ?? FIELDS['other']!)(values);
+  return `<form class="card" method="post" action="/value" enctype="multipart/form-data" data-once>
+<h2>${values['model'] || values['make'] ? 'Your answers' : `Value ${/^[aeiou]/i.test(one) ? 'an' : 'a'} ${esc(one)}`}</h2>
+${problem ? `<p class="verification-banner" role="alert">${esc(problem)}</p>` : ''}
+<input type="hidden" name="category" value="${esc(category.slug)}">
+<input type="hidden" name="token" value="${esc(randomUUID())}">
+<div style="position:absolute;left:-10000px" aria-hidden="true"><label>Leave this empty <input name="website" tabindex="-1" autocomplete="off"></label></div>
+${fields}
+<fieldset><legend>Condition</legend>${grades}</fieldset>
+<label for="photos">Photos of the item (optional, up to ${PHOTOS.most})</label>
+<input class="input" id="photos" name="photos" type="file" accept="image/jpeg,image/png,image/webp" multiple>
+<p class="muted">Photos help our team check your figure. Never photograph an ID, a password or a code for this.</p>
+<button class="btn btn-primary" type="submit" data-busy="Checking your item…">${values['model'] || values['make'] ? 'Check again' : 'Check my item’s value'}</button>
+<p class="muted" data-status hidden role="status">Checking your item — this can take up to a minute. Please keep this page open.</p>
+<p class="muted">Free and non-binding. No ID, documents or contact details are needed for an estimate.</p>
+</form>`;
+}
+
+function formPage(rules: Rules, categorySlug: string, problem = '', values: Record<string, string> = {}): string {
+  const category = rules.category(categorySlug)!;
   const one = singular(category.label);
   return page(`Value ${/^[aeiou]/i.test(one) ? 'an' : 'a'} ${one}`, `
 <p><a href="/value">← Something else</a></p>
-<h2>Value ${/^[aeiou]/i.test(one) ? 'an' : 'a'} ${esc(one)}</h2>
-${problem ? `<p class="card" role="alert">${esc(problem)}</p>` : ''}
-<form class="card" method="post" action="/value">
-<input type="hidden" name="category" value="${esc(category.slug)}">
-<div style="position:absolute;left:-10000px" aria-hidden="true"><label>Leave this empty <input name="website" tabindex="-1" autocomplete="off"></label></div>
-${FIELDS[category.slug] ?? FIELDS['other']!}
-<fieldset><legend>Condition</legend>${grades}</fieldset>
-<button class="btn btn-primary">Check the value</button>
-<p class="muted">Free and non-binding. We never ask for your name or number to check a value.</p>
-</form>`, rules.playbook.whatsapp, 1, ESTIMATE_STAGE);
+${form(rules, categorySlug, values, problem)}<script>${SUBMIT_SCRIPT}</script>`, rules.playbook.whatsapp, 1, ESTIMATE_STAGE);
 }
 
-const ESTIMATE_STAGE = heroStage(PHONE_SCAN, 'Discover your estimate.', 'Intelligent product assessment');
+const ESTIMATE_STAGE = heroStage(PHONE_SCAN, 'What is your item worth?', 'Free value check');
 
-/** "Phones (iPhone and Android)" → "phone": for "Value a phone", "Check another phone". */
+/** "Phones (iPhone and Android)" → "phone": for "Value a phone". */
 function singular(label: string): string {
   const short = shortLabel(label).toLowerCase();
   return short === 'tvs' ? 'TV' : short.replace(/s$/, '');
 }
 
-const text = (name: string, label: string, placeholder: string, required = true) =>
-  `<label for="${name}">${label}</label><input class="input" id="${name}" name="${name}" maxlength="80" placeholder="${placeholder}"${required ? ' required' : ''}>`;
-const number = (name: string, label: string, placeholder: string, required = true, max = 2_000_000) =>
-  `<label for="${name}">${label}</label><input class="input" id="${name}" name="${name}" inputmode="numeric" pattern="[0-9 ,]*" maxlength="9" placeholder="${placeholder}"${required ? ' required' : ''} data-max="${max}">`;
-const select = (name: string, label: string, options: string[], required = true) =>
-  `<label for="${name}">${label}</label><select class="input" id="${name}" name="${name}"${required ? ' required' : ''}><option value="">Choose…</option>${options.map((option) => `<option>${esc(option)}</option>`).join('')}</select>`;
-// Unticked to start (Lukas, 11 December 2026): nothing is answered on the
-// customer's behalf. Left unticked, the box or charger counts as missing,
-// so an estimate never comes out higher than what they told us.
-const tick = (name: string, label: string) => `<label class="choice"><input type="checkbox" name="${name}" value="yes"> ${label}</label>`;
+type Values = Record<string, string>;
+const attr = (value: string | undefined) => (value ? ` value="${esc(value)}"` : '');
+const text = (name: string, label: string, placeholder: string, required = true) => (v: Values) =>
+  `<label for="${name}">${label}</label><input class="input" id="${name}" name="${name}" maxlength="80" placeholder="${placeholder}"${attr(v[name])}${required ? ' required' : ''}>`;
+const number = (name: string, label: string, placeholder: string, required = true, max = 2_000_000) => (v: Values) =>
+  `<label for="${name}">${label}</label><input class="input" id="${name}" name="${name}" inputmode="numeric" pattern="[0-9 ,]*" maxlength="9" placeholder="${placeholder}"${attr(v[name])}${required ? ' required' : ''} data-max="${max}">`;
+const select = (name: string, label: string, options: string[], required = true) => (v: Values) =>
+  `<label for="${name}">${label}</label><select class="input" id="${name}" name="${name}"${required ? ' required' : ''}><option value="">Choose…</option>${options.map((option) => `<option${v[name] === option ? ' selected' : ''}>${esc(option)}</option>`).join('')}</select>`;
+/**
+ * Box and charger: Yes or No, neither chosen (Lukas, 11 December 2026). An
+ * answer is required, so nothing is assumed on the customer's behalf.
+ */
+const yesNo = (name: string, label: string) => (v: Values) =>
+  `<fieldset><legend>${label}</legend>${['yes', 'no'].map((answer) =>
+    `<label class="choice"><input type="radio" name="${name}" value="${answer}" required${v[name] === answer ? ' checked' : ''}> ${answer === 'yes' ? 'Yes' : 'No'}</label>`).join('')}</fieldset>`;
 
-const FIELDS: Record<string, string> = {
-  phones: [
+const all = (...parts: ((v: Values) => string)[]) => (v: Values) => parts.map((part) => part(v)).join('');
+
+const FIELDS: Record<string, (v: Values) => string> = {
+  phones: all(
     text('model', 'Make and model', 'iPhone 13 Pro, Samsung Galaxy S23…'),
     select('storage', 'Storage', ['32GB', '64GB', '128GB', '256GB', '512GB', '1TB']),
     number('battery', 'Battery health % (iPhone: Settings → Battery)', '88', false, 100),
-    tick('box', 'I have the box'), tick('charger', 'I have the charger'),
-  ].join(''),
-  laptops: [
+    yesNo('box', 'Do you have the box?'), yesNo('charger', 'Do you have the charger?'),
+  ),
+  laptops: all(
     text('model', 'Make and model', 'MacBook Air, Dell Latitude 5490…'),
     text('processor', 'Processor', 'M1, Intel i5, Ryzen 5…'),
     select('ram', 'Memory (RAM)', ['4GB', '8GB', '16GB', '32GB', '64GB']),
     select('storage', 'Storage', ['128GB', '256GB', '512GB', '1TB', '2TB']),
     number('year', 'Year (if you know it)', '2020', false, 2100),
     number('battery', 'Battery health % (if you know it)', '90', false, 100),
-    tick('charger', 'I have the charger'),
-  ].join(''),
-  tvs: [
+    yesNo('charger', 'Do you have the charger?'),
+  ),
+  tvs: all(
     text('model', 'Brand', 'Samsung, LG, Hisense…'),
     number('size', 'Screen size (inches)', '55', true, 120),
     select('panel', 'Screen type', ['LED', 'QLED', 'OLED', 'Not sure']),
-  ].join(''),
-  consoles: [
+  ),
+  consoles: all(
     select('model', 'Console', ['PlayStation 5 Disc', 'PlayStation 5 Digital', 'PlayStation 5 Pro', 'PlayStation 4', 'PlayStation 4 Pro', 'Xbox Series X', 'Xbox Series S', 'Xbox One', 'Nintendo Switch', 'Nintendo Switch OLED', 'Nintendo Switch Lite']),
     select('storage', 'Storage (if not standard)', ['Standard', '500GB', '825GB', '1TB', '2TB'], false),
-  ].join(''),
-  cars: [
+  ),
+  cars: all(
     text('make', 'Make', 'Volkswagen, Toyota…'),
     text('model', 'Model', 'Golf 7, Hilux, Polo Vivo…'),
     text('engine', 'Engine', '1.4 TSI, 2.8 GD-6…'),
     number('year', 'Year', '2015', true, 2100),
     number('mileage', 'Mileage (km)', '140000', true),
     select('transmission', 'Gearbox', ['Manual', 'Automatic']),
-  ].join(''),
+  ),
   other: text('model', 'What is it?', 'Make and model'),
 };
 
+/** The fields a form may carry, so a stored form holds nothing else. */
+const FORM_FIELDS = ['model', 'storage', 'battery', 'box', 'charger', 'processor', 'ram', 'year', 'size', 'panel', 'make', 'engine', 'mileage', 'transmission', 'grade'];
+
 // --- submitting -----------------------------------------------------------
+
+interface Posted { fields: URLSearchParams; photos: File[] }
+
+async function readPosted(req: IncomingMessage): Promise<Posted | 'too-large' | 'bad-type'> {
+  const type = req.headers['content-type'] ?? '';
+  const kind = type.split(';')[0];
+  if (kind === 'application/x-www-form-urlencoded') {
+    try { return { fields: new URLSearchParams((await body(req, 4096)).toString('utf8')), photos: [] }; }
+    catch { return 'too-large'; }
+  }
+  if (kind !== 'multipart/form-data') return 'bad-type';
+  let raw: Buffer;
+  try { raw = await body(req, PHOTOS.most * PHOTOS.bytes + 65_536); }
+  catch { return 'too-large'; }
+  const data = await new Request('https://localhost', { method: 'POST', headers: { 'content-type': type }, body: new Blob([new Uint8Array(raw)]) }).formData();
+  const fields = new URLSearchParams();
+  const photos: File[] = [];
+  for (const [name, value] of data.entries()) {
+    if (typeof value === 'string') fields.append(name, value);
+    else if (name === 'photos' && value.size > 0) photos.push(value);
+  }
+  return { fields, photos };
+}
 
 async function submit(req: IncomingMessage, res: ServerResponse, options: ValueCheckerOptions): Promise<void> {
   const { store, rules } = options;
-  if (req.headers['content-type']?.split(';')[0] !== 'application/x-www-form-urlencoded' || !sameOrigin(req, options.publicBaseUrl)) {
+  if (!sameOrigin(req, options.publicBaseUrl)) {
     send(res, 403, page('Not allowed', '<h1>Please use the form on our website</h1><p><a href="/value">Value Checker</a></p>', rules.playbook.whatsapp));
     return;
   }
-  let form: URLSearchParams;
-  try { form = new URLSearchParams((await body(req, 4096)).toString('utf8')); }
-  catch { send(res, 413, 'Too much'); return; }
+  const posted = await readPosted(req);
+  if (posted === 'bad-type') { send(res, 403, page('Not allowed', '<h1>Please use the form on our website</h1><p><a href="/value">Value Checker</a></p>', rules.playbook.whatsapp)); return; }
+  if (posted === 'too-large') { send(res, 413, page('Too large', `<h1>Those photos are too large</h1><p class="lead">Please send up to ${PHOTOS.most} photos of up to 5 MB each. Use your browser's Back button — your answers are still in the form.</p>`, rules.playbook.whatsapp)); return; }
+  const form = posted.fields;
 
   const category = rules.category(form.get('category') ?? '');
   if (!category) { send(res, 400, choosePage(rules)); return; }
+  const values = keep(form);
   // A field no person can see: whatever fills it is not a person.
-  if (form.get('website')) { send(res, 400, formPage(rules, category.slug, 'Please try again.')); return; }
+  if (form.get('website')) { send(res, 400, formPage(rules, category.slug, 'Please try again.', values)); return; }
+
+  // A second tap on the same form is the same check (playbook section 12).
+  const token = (form.get('token') ?? '').slice(0, 64);
+  if (token) {
+    const earlier = store.db.prepare('SELECT id FROM value_checks WHERE form_token = ?').get(token) as { id: string } | undefined;
+    if (earlier) { redirect(res, `/value/${earlier.id}#result`); return; }
+  }
 
   const read = readForm(category.slug, form);
-  if (typeof read === 'string') { send(res, 400, formPage(rules, category.slug, read)); return; }
+  if (typeof read === 'string') { send(res, 400, formPage(rules, category.slug, read, values)); return; }
+  if (posted.photos.length > PHOTOS.most) { send(res, 400, formPage(rules, category.slug, `Please choose up to ${PHOTOS.most} photos.`, values)); return; }
+  const photos: { content: Buffer; format: NonNullable<ReturnType<typeof evidenceFormat>> }[] = [];
+  for (const photo of posted.photos) {
+    const content = Buffer.from(await photo.arrayBuffer());
+    const format = evidenceFormat(content);
+    if (photo.size > PHOTOS.bytes || !format || format.type !== 'image') {
+      send(res, 400, formPage(rules, category.slug, 'Photos must be JPEG, PNG or WebP pictures of up to 5 MB each. Your answers are still here — choose the photos again.', values));
+      return;
+    }
+    photos.push({ content, format });
+  }
 
   const now = (options.now ?? (() => new Date()))();
   const client = clientHash(req, options.secret, now);
@@ -251,17 +356,40 @@ async function submit(req: IncomingMessage, res: ServerResponse, options: ValueC
   let research = 'unavailable';
   let productKey = `${category.slug}|~`;
   if (options.service) {
-    const answer = await options.service.value({ categorySlug: category.slug, variant: null, description: read.description, attributes: read.attributes, origin: 'public', research: mode });
-    research = answer.research;
-    productKey = answer.product.key;
+    try {
+      const answer = await options.service.value({ categorySlug: category.slug, variant: null, description: read.description, attributes: read.attributes, origin: 'public', research: mode });
+      research = answer.research;
+      productKey = answer.product.key;
+    } catch {
+      // Their answers are kept: the same form comes back, filled in.
+      send(res, 503, formPage(rules, category.slug, 'Something went wrong on our side while checking. Your answers are still here — please try again.', values));
+      return;
+    }
   }
-  store.db.prepare(
-    `INSERT INTO value_checks (id, at, category_slug, description, attributes, product_key, client_hash, research, outcome, cache)
-     VALUES (?,?,?,?,?,?,?,?,'pending',?)`,
-  ).run(id, now.toISOString(), category.slug, read.description, JSON.stringify(read.attributes), productKey, client, research,
-    research === 'not-needed' ? 'hit' : 'miss');
-  res.writeHead(303, { location: `/value/${id}` });
-  res.end();
+  store.transaction(() => {
+    store.db.prepare(
+      `INSERT INTO value_checks (id, at, category_slug, description, attributes, product_key, client_hash, research, outcome, cache, form, form_token)
+       VALUES (?,?,?,?,?,?,?,?,'pending',?,?,?)`,
+    ).run(id, now.toISOString(), category.slug, read.description, JSON.stringify(read.attributes), productKey, client, research,
+      research === 'not-needed' ? 'hit' : 'miss', JSON.stringify(values), token || null);
+    for (const photo of photos) {
+      if (!store.media) break;
+      const blob = store.media.put(photo.content, photo.format.extension);
+      store.db.prepare('INSERT INTO value_check_photos (id, check_id, media_path, mime_type, bytes, sha256, created_at) VALUES (?,?,?,?,?,?,?)')
+        .run(randomUUID(), id, blob.path, photo.format.mimeType, blob.bytes, blob.sha256, now.toISOString());
+    }
+  });
+  redirect(res, `/value/${id}#result`);
+}
+
+/** The answers worth keeping, as typed: shown again in the form. */
+function keep(form: URLSearchParams): Record<string, string> {
+  const values: Record<string, string> = {};
+  for (const name of FORM_FIELDS) {
+    const value = (form.get(name) ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 80);
+    if (value) values[name] = value;
+  }
+  return values;
 }
 
 interface FormRead { description: string; attributes: Partial<ItemAttributes> }
@@ -274,6 +402,7 @@ function readForm(categorySlug: string, form: URLSearchParams): FormRead | strin
     const value = Number(raw);
     return Number.isFinite(value) && value >= 0 && value <= max ? Math.round(value) : NaN;
   };
+  const yesNo = (name: string): boolean | null => field(name) === 'yes' ? true : field(name) === 'no' ? false : null;
   const grade = field('grade') as Grade;
   if (!['A', 'B', 'C', 'D'].includes(grade)) return 'Choose the condition.';
   const attributes: Partial<ItemAttributes> = { grade, gradeStated: true };
@@ -286,8 +415,11 @@ function readForm(categorySlug: string, form: URLSearchParams): FormRead | strin
       const battery = numeric('battery', 100);
       if (Number.isNaN(battery)) return 'Battery health is a percentage, 0 to 100.';
       if (battery !== undefined) attributes.batteryPct = battery;
-      if (form.get('box') !== 'yes') attributes.missingBox = true;
-      if (form.get('charger') !== 'yes') attributes.missingCharger = true;
+      const box = yesNo('box'), charger = yesNo('charger');
+      if (box === null) return 'Tell us whether you have the box: Yes or No.';
+      if (charger === null) return 'Tell us whether you have the charger: Yes or No.';
+      attributes.missingBox = !box;
+      attributes.missingCharger = !charger;
       break;
     }
     case 'laptops': {
@@ -296,7 +428,9 @@ function readForm(categorySlug: string, form: URLSearchParams): FormRead | strin
       description = `${field('model')} ${field('processor')} ${field('ram')} RAM ${field('storage')}${year ? ` ${year}` : ''}`;
       const battery = numeric('battery', 100);
       if (battery !== undefined && !Number.isNaN(battery)) attributes.batteryPct = battery;
-      if (form.get('charger') !== 'yes') attributes.missingCharger = true;
+      const charger = yesNo('charger');
+      if (charger === null) return 'Tell us whether you have the charger: Yes or No.';
+      attributes.missingCharger = !charger;
       break;
     }
     case 'tvs': {
@@ -327,61 +461,206 @@ function readForm(categorySlug: string, form: URLSearchParams): FormRead | strin
   return { description: description.replace(/\s+/g, ' ').trim(), attributes };
 }
 
-// --- the result -----------------------------------------------------------
+// --- where the figure comes from -------------------------------------------
+
+type Source =
+  | { kind: 'verified'; figures: Figures }
+  | { kind: 'range'; answer: ValuationAnswer }
+  | { kind: 'researching' }
+  | { kind: 'review'; review: ReviewRow };
+
+function reviews(options: ValueCheckerOptions): ValueReviews {
+  return new ValueReviews(options.store, options.rules, { clock: options.now, publicBaseUrl: options.publicBaseUrl });
+}
+
+async function sourceFor(options: ValueCheckerOptions, check: CheckRow, openReview: boolean): Promise<Source> {
+  const { rules, store } = options;
+  const now = (options.now ?? (() => new Date()))();
+  const attributes = JSON.parse(check.attributes) as Partial<ItemAttributes>;
+
+  // Once Lukas has been asked, his answer is this check's answer.
+  const asked = reviews(options).forCheck(check.id);
+  if (asked) return { kind: 'review', review: asked };
+
+  const remembered = new PriceMemory(store, rules, { clock: () => now })
+    .recall({ categorySlug: check.category_slug, variant: null, description: check.description }, { conditioned: true });
+  const verified = remembered ? figuresFromVerified(remembered, check.category_slug, attributes, rules, now) : null;
+  if (verified) return { kind: 'verified', figures: verified };
+
+  const answer = options.service
+    ? await options.service.value({ categorySlug: check.category_slug, variant: null, description: check.description, attributes, origin: 'public', research: 'never', count: false })
+    : null;
+  if (answer?.appraisal && answer.rangeAllowed) return { kind: 'range', answer };
+  // A search for this exact item is running: wait for it, so Lukas gets a figure to verify.
+  const age = (now.getTime() - Date.parse(check.at)) / 1000;
+  if (answer && options.service!.researching(answer.product.key) && age < WAIT_SECONDS) return { kind: 'researching' };
+  if (!openReview) return { kind: 'researching' };
+
+  const valuation = answer?.appraisal ? valuationFrom(answer.appraisal, rules) : null;
+  const proposed: Figures | null = valuation ? {
+    marketValueCents: valuation.basis.amountCents, assessedValueCents: valuation.assessedValueCents,
+    loanCents: valuation.suggestedLoanCents, buyNowCents: valuation.buyNowCents,
+  } : null;
+  const { review, created } = reviews(options).open(check.id, proposed);
+  if (created && options.notifyOwner) {
+    // Fire and forget: the page must not wait on WhatsApp. A failed send is
+    // logged by the router, and the review still waits for him.
+    void options.notifyOwner(review.id).catch(() => {});
+  }
+  return { kind: 'review', review };
+}
+
+/** The figures the customer may accept, if any. */
+async function shownFigures(options: ValueCheckerOptions, check: CheckRow): Promise<Figures | null> {
+  const source = await sourceFor(options, check, false);
+  if (source.kind === 'verified') return source.figures;
+  if (source.kind === 'review') return reviews(options).figures(source.review);
+  if (source.kind === 'range') {
+    const valuation = valuationFrom(source.answer.appraisal!, options.rules);
+    return { marketValueCents: valuation.basis.amountCents, assessedValueCents: valuation.assessedValueCents, loanCents: valuation.suggestedLoanCents, buyNowCents: valuation.buyNowCents };
+  }
+  return null;
+}
+
+// --- the page ---------------------------------------------------------------
 
 async function resultPage(options: ValueCheckerOptions, check: CheckRow): Promise<string> {
   const { rules, store } = options;
   const now = (options.now ?? (() => new Date()))();
-  const category = rules.category(check.category_slug);
-  const attributes = JSON.parse(check.attributes) as Partial<ItemAttributes>;
-  const answer = options.service
-    ? await options.service.value({ categorySlug: check.category_slug, variant: null, description: check.description, attributes, origin: 'public', research: 'never', count: false })
-    : null;
-  const age = (now.getTime() - Date.parse(check.at)) / 1000;
-  // The lock in the database is the truth: it is set before the search starts
-  // and cleared when it ends, in whichever process ran it.
-  const searching = Boolean(answer && options.service!.researching(answer.product.key));
-  const waiting = searching && age < WAIT_SECONDS;
+  const source = await sourceFor(options, check, true);
+  const label = (store.db.prepare('SELECT label FROM products WHERE key = ?').get(check.product_key) as { label: string } | undefined)?.label ?? check.description;
 
-  const outcome = !answer?.appraisal ? (waiting ? 'researching' : 'insufficient') : answer.rangeAllowed ? 'range' : 'prices';
-  store.db.prepare('UPDATE value_checks SET outcome = ?, low_cents = ?, high_cents = ?, confidence = ? WHERE id = ?').run(
-    outcome,
-    answer?.rangeAllowed ? answer.appraisal!.marketLowCents : null,
-    answer?.rangeAllowed ? answer.appraisal!.marketHighCents : null,
-    answer?.appraisal?.confidence ?? null,
-    check.id,
-  );
-  // The first answer the visitor sees ends the wait; later reloads don't move it.
-  if (outcome !== 'researching') {
-    store.db.prepare('UPDATE value_checks SET duration_ms = ? WHERE id = ? AND duration_ms IS NULL')
-      .run(Math.max(0, now.getTime() - Date.parse(check.at)), check.id);
+  const outcome = source.kind === 'review' ? `review-${source.review.status}` : source.kind;
+  store.db.prepare('UPDATE value_checks SET outcome = ? WHERE id = ?').run(outcome, check.id);
+  if (source.kind === 'range') {
+    const a = source.answer.appraisal!;
+    store.db.prepare('UPDATE value_checks SET low_cents = ?, high_cents = ?, confidence = ? WHERE id = ?').run(a.marketLowCents, a.marketHighCents, a.confidence, check.id);
   }
-
-  const label = answer?.product.label ?? check.description;
-  const head = `<p><a href="/value?category=${esc(check.category_slug)}">← Check another ${esc(singular(category?.label ?? 'items'))}</a></p>
-<span class="label">Free Value Checker</span>
-<h2>${esc(label)}</h2>
-<p class="muted">${esc(describeItem(attributes))}</p>`;
+  // The first answer the visitor sees ends the wait; later reloads don't move it.
+  if (source.kind !== 'researching') {
+    store.db.prepare('UPDATE value_checks SET duration_ms = ? WHERE id = ? AND duration_ms IS NULL').run(Math.max(0, now.getTime() - Date.parse(check.at)), check.id);
+  }
 
   let main: string;
-  if (waiting && outcome !== 'range') {
+  let refresh = 0;
+  const minimum = rules.playbook.loanSizing.minimumLoanCents;
+  if (source.kind === 'researching') {
+    refresh = 4;
     main = `<div class="card" role="status"><h2>Checking current prices…</h2>
-      <p class="lead">We haven't valued this exact item recently, so we're looking up current Namibian and South African prices now. This usually takes about 30 seconds — this page will update by itself.</p>
-      <p class="muted">Next time anyone checks this item, the answer will be instant.</p></div>`;
-  } else if (!answer?.appraisal) {
-    const latest = answer ? store.db.prepare('SELECT MAX(seen_on) AS seen FROM market_evidence WHERE item_key = ?').get(answer.product.key) as { seen: string | null } : null;
-    main = `<div class="card"><h2>We don't have enough recent prices for this exact item yet</h2>
-      <p class="lead">Rather than guess, we'll have a member of our team value it for you — free, and without obligation.</p>
-      ${latest?.seen ? `<p class="muted">The newest price we could find is from ${esc(latest.seen)} — too old to rely on for today's value.</p>` : ''}
-      ${check.research === 'over-budget' || check.research === 'unavailable' ? '<p class="muted">Our automatic price search has reached its limit for today. Items we already know are still valued instantly; please try this one again tomorrow, or ask our team now.</p>' : ''}</div>`;
-  } else if (answer.rangeAllowed) {
-    main = rangeCard(answer);
+      <p class="lead">We haven't valued this exact item recently, so we're looking up recent second-hand prices now. This usually takes about 30 seconds — this page updates by itself.</p></div>`;
+  } else if (source.kind === 'verified') {
+    main = source.figures.loanCents < minimum ? tooSmall(rules) : figuresCard(source.figures, 'Worked out from a recent valuation verified by our team, for the condition and accessories you gave.') + acceptCard(check, rules);
+  } else if (source.kind === 'range') {
+    main = rangeCard(source.answer) + acceptCard(check, rules);
   } else {
-    main = pricesCard(answer);
+    const review = source.review;
+    const figures = reviews(options).figures(review);
+    if (review.status === 'declined') {
+      main = `<div class="card"><h2>Our team can't make an offer on this one</h2><p class="lead">${review.note ? esc(review.note) : 'Thank you for checking.'} You're welcome to check something else.</p><a class="btn btn-secondary" href="/value">Check another item</a></div>`;
+    } else if (figures) {
+      main = figures.loanCents < minimum ? tooSmall(rules) : figuresCard(figures, 'Reviewed by our team for the details you gave.') + acceptCard(check, rules);
+    } else {
+      refresh = 20;
+      main = waitingCard(options, check, review, now);
+    }
   }
 
-  const refresh = waiting ? '<meta http-equiv="refresh" content="4">' : '';
-  return page(`${label} — value`, `${refresh}${head}${main}${nextSteps(check, answer)}`, rules.playbook.whatsapp, 2, ESTIMATE_STAGE);
+  const values = JSON.parse(check.form || '{}') as Record<string, string>;
+  const body = `<p><a href="/value">← Something else</a></p>
+${form(rules, check.category_slug, values)}
+<section id="result" aria-live="polite">
+<span class="label">Your result</span>
+<h2>${esc(label)}</h2>
+${main}
+</section>
+<script>${SUBMIT_SCRIPT}</script>`;
+  const head = refresh ? `<meta http-equiv="refresh" content="${refresh}">` : '';
+  return page(`${label} — value`, `${head}${body}`, rules.playbook.whatsapp, 2, ESTIMATE_STAGE);
+}
+
+/**
+ * Lukas has not answered yet (playbook section 12, "Owner review wait"). No
+ * countdown promises anything: the page says what is happening, offers
+ * WhatsApp after the first wait, and after the second says the estimate
+ * follows once reviewed. Outside opening hours, all of that at once.
+ */
+/**
+ * Where the wait has got to: closed (explain at once), checking, or past the
+ * playbook's second wait (explain); and whether to offer WhatsApp yet.
+ */
+export function reviewWaitStage(rules: Rules, requestedAt: string, now: Date): { stage: 'closed' | 'checking' | 'explain'; offerWhatsApp: boolean } {
+  const { askPhoneAfterMinutes, explainAfterMinutes } = rules.playbook.website.reviewWait;
+  const minutes = (now.getTime() - Date.parse(requestedAt)) / 60_000;
+  if (!isOpen(rules, now)) return { stage: 'closed', offerWhatsApp: true };
+  return { stage: minutes < explainAfterMinutes ? 'checking' : 'explain', offerWhatsApp: minutes >= askPhoneAfterMinutes };
+}
+
+function waitingCard(options: ValueCheckerOptions, check: CheckRow, review: ReviewRow, now: Date): string {
+  const { rules } = options;
+  const { stage, offerWhatsApp } = reviewWaitStage(rules, review.created_at, now);
+  const link = `${options.publicBaseUrl.replace(/\/$/, '')}/value/${check.id}`;
+  const lines: string[] = [];
+  if (stage === 'closed') {
+    lines.push(`<h2>Our team will review this when we're open</h2>
+      <p class="lead">We're closed right now, so your figure is reviewed once we open. Nothing is decided automatically, and we won't guess a number.</p>`);
+  } else if (stage === 'checking') {
+    lines.push(`<h2>Our team is checking your figure</h2>
+      <p class="lead">We haven't valued this exact item recently, so a member of our team is checking it now. This page updates by itself.</p>`);
+  } else {
+    lines.push(`<h2>Your estimate will follow once reviewed</h2>
+      <p class="lead">Our team hasn't finished reviewing it yet. ${review.phone ? "We'll send it on WhatsApp, and it will appear here," : 'It will appear here'} as soon as it has been — there's no need to keep this page open.</p>`);
+  }
+  if (offerWhatsApp) lines.push(review.phone ? whatsappStep(rules, review) : phoneForm(check));
+  lines.push(`<p class="muted">Your result stays on this page: <a href="/value/${check.id}">${esc(link)}</a>. Save the link to come back to it — WhatsApp is optional.</p>`);
+  if (stage === 'closed') lines.push(`<h3>Our hours</h3>${officeDetails(rules)}`);
+  return `<div class="card" role="status">${lines.join('\n')}</div>`;
+}
+
+function phoneForm(check: CheckRow): string {
+  return `<form method="post" action="/value/${check.id}/phone" data-once>
+    <h3>Get your result on WhatsApp</h3>
+    <p>No need to keep this page open. Leave your WhatsApp number and we'll send your estimate there once it has been reviewed. Optional.</p>
+    <label for="whatsapp">WhatsApp number</label>
+    <input class="input" id="whatsapp" name="phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="24" placeholder="081 123 4567" required>
+    <button class="btn btn-secondary" type="submit" data-busy="Saving…">Send my result on WhatsApp</button>
+  </form>`;
+}
+
+/**
+ * WhatsApp lets a business message someone free only within 24 hours of
+ * their last message to it, so the customer sends one first. Nothing is ever
+ * sent as a paid message (Lukas, 11 December 2026).
+ */
+function whatsappStep(rules: Rules, review: ReviewRow): string {
+  const number = rules.playbook.whatsapp.replace(/\D/g, '').replace(/^0/, '264');
+  const href = `https://wa.me/${number}?text=${encodeURIComponent(`Hi, please send my value check result here. Value check ${review.reference}`)}`;
+  return `<h3>One last step for WhatsApp</h3>
+    <p>Tap below and send us the message that appears. WhatsApp only lets us reply to someone who has written to us, so your result can then come straight to you.</p>
+    <a class="btn btn-secondary" href="${esc(href)}">Open WhatsApp</a>`;
+}
+
+async function givePhone(req: IncomingMessage, res: ServerResponse, options: ValueCheckerOptions, check: CheckRow): Promise<void> {
+  const { rules } = options;
+  if (req.headers['content-type']?.split(';')[0] !== 'application/x-www-form-urlencoded' || !sameOrigin(req, options.publicBaseUrl)) {
+    send(res, 403, page('Not allowed', '<h1>Please use the form on our website</h1>', rules.playbook.whatsapp));
+    return;
+  }
+  let form: URLSearchParams;
+  try { form = new URLSearchParams((await body(req, 1024)).toString('utf8')); }
+  catch { send(res, 413, 'Too much'); return; }
+  const review = reviews(options).forCheck(check.id);
+  if (!review) { redirect(res, `/value/${check.id}#result`); return; }
+  const typed = (form.get('phone') ?? '').trim();
+  if (!/^[\d\s+()-]{7,24}$/.test(typed) || !/^\d{7,15}$/.test(typed.replace(/\D/g, ''))) {
+    send(res, 400, page('Check the number', `<h1>That doesn't look like a phone number</h1><p class="lead">Local format is fine — 081 123 4567. <a href="/value/${check.id}#result">Back to your result</a></p>`, rules.playbook.whatsapp));
+    return;
+  }
+  reviews(options).setPhone(review.id, normalizePhone(typed));
+  redirect(res, `/value/${check.id}#result`);
+}
+
+function isOpen(rules: Rules, now: Date): boolean {
+  return openNow(rules.playbook.shop, now);
 }
 
 /**
@@ -405,108 +684,83 @@ export function displayRange(lowCents: number, highCents: number, stepNad: numbe
   return low === high ? low : `${low} – ${high}`;
 }
 
+const PRELIMINARY = 'This is a preliminary estimate, not an offer: the final amount follows the inspection, the ownership check and approval, and may go up or down.';
+
+/** The three figures, market value largest (playbook section 12). */
+function threeFigures(market: string | null, loan: string, buy: string, basis: string): string {
+  return `<div class="card card-highlight">
+    ${market ? `<span class="label">Estimated current market value</span>
+    <div class="price-display price-large price-accent" style="margin:var(--space-2) 0 var(--space-6)">${esc(market)}</div>` : ''}
+    <div class="price-row"><span class="label">Estimated pawn loan<span class="badge">Keep it</span></span><strong class="price-accent">${esc(loan)}</strong></div>
+    <div class="price-row"><span class="label">Estimated purchase offer<span class="badge">Most cash</span></span><strong class="price-success">${esc(buy)}</strong></div>
+    <p class="muted" style="margin-top:var(--space-5)">${esc(basis)} ${PRELIMINARY}</p>
+  </div>`;
+}
+
+function figuresCard(figures: Figures, basis: string): string {
+  return threeFigures(figures.marketValueCents !== null ? formatAmount(figures.marketValueCents) : null, formatAmount(figures.loanCents), formatAmount(figures.buyNowCents), basis);
+}
+
 function rangeCard(answer: ValuationAnswer): string {
   const a = answer.appraisal!;
   // Market value to the nearest N$100 below; what we lend or pay to the N$50 below.
-  return `<div class="card card-highlight">
-    <span class="label">Estimated value in Namibia today</span>
-    <div class="price-display price-large price-accent" style="margin:var(--space-2) 0 var(--space-6)">${esc(displayRange(a.marketLowCents, a.marketHighCents, 100))}</div>
-    <div class="price-row"><span class="label">Borrow against it<span class="badge">Keep it</span></span><strong class="price-accent">${esc(displayRange(a.loanLowCents, a.loanHighCents, 50))}</strong></div>
-    <div class="price-row"><span class="label">Sell it to us outright<span class="badge">Most cash</span></span><strong class="price-success">${esc(displayRange(a.buyNowLowCents, a.buyNowHighCents, 50))}</strong></div>
-    <p class="muted" style="margin-top:var(--space-5)">Based on ${a.used.length} recent prices for this item, adjusted for the condition you gave. This is a non-binding estimate, not an offer: the final amount follows an inspection and ownership check.</p>
-    ${evidenceList(answer, 'The prices behind it')}
-  </div>`;
+  return threeFigures(displayRange(a.marketLowCents, a.marketHighCents, 100), displayRange(a.loanLowCents, a.loanHighCents, 50),
+    displayRange(a.buyNowLowCents, a.buyNowHighCents, 50),
+    `Estimated from ${a.used.length} recent second-hand prices for this item, adjusted for the condition you gave.`);
 }
 
-function pricesCard(answer: ValuationAnswer): string {
-  const a = answer.appraisal!;
-  const why = !answer.categoryCleared
-    ? 'Our automatic ranges for this kind of item are still being tested for accuracy, so for now our team values each one personally — free.'
-    : `We need a little more before we can give a reliable range: ${a.gateFailures.map((reason) => reason.replace(/^missing: /, '')).join('; ')}.`;
-  return `<div class="card">
-    <h2>What we've found</h2>
-    <p class="lead">${esc(why)}</p>
-    ${evidenceList(answer, 'Asking prices seen online (not our valuation)')}
-  </div>`;
-}
-
-function evidenceList(answer: ValuationAnswer, title: string): string {
-  const rows = [...answer.appraisal!.used]
-    .sort((a, b) => a.row.tier - b.row.tier || b.row.seen_on.localeCompare(a.row.seen_on))
-    .slice(0, 8);
-  if (rows.length === 0) return '';
-  return `<h3 style="margin-top:var(--space-5)">${esc(title)}</h3><ul class="plain">${rows.map(({ row }) => {
-    const shown = `${row.currency === 'ZAR' ? 'R' : 'N$'}${(row.price_cents / 100).toLocaleString('en-US', { maximumFractionDigits: 0 })}`;
-    const what = row.kind === 'our-sale' ? 'sold by us' : 'asking';
-    const where = row.url ? `<a href="${esc(row.url)}" rel="noopener noreferrer nofollow">${esc(row.source_name)}</a>` : esc(row.source_name);
-    // A listing that showed no date carries the day it was found, and says so.
-    const when = /date not shown/.test(row.note) ? `found ${row.seen_on}` : row.seen_on;
-    const condition = row.condition && row.condition !== 'not stated' ? `<br><span class="muted">${esc(row.condition.slice(0, 90))}</span>` : '';
-    return `<li style="display:block;margin-bottom:var(--space-3)"><strong>${esc(shown)}</strong> ${what} · ${where}${row.country === 'ZA' ? ' (South Africa)' : ''} · ${esc(when)}${condition}</li>`;
-  }).join('')}</ul>`;
-}
-
-function nextSteps(check: CheckRow, answer: ValuationAnswer | null): string {
-  const base = `/value/${check.id}/go`;
-  return `<div class="card"><h2>Want cash for it?</h2>
-    <p class="lead">${answer?.rangeAllowed ? 'Turn this estimate into an offer.' : 'Get a free, no-obligation valuation from our team.'}</p>
-    <a class="btn btn-primary" href="${base}/pawn">Borrow against it</a>
-    <a class="btn btn-secondary" href="${base}/sell">Sell it to us</a>
-    <a class="btn btn-secondary" href="${base}/team">Ask our team on WhatsApp</a>
-    <p class="muted">Pawn: you keep ownership and collect it when you repay. Sell: more cash now, and the item is ours.</p></div>`;
+function tooSmall(rules: Rules): string {
+  return `<div class="card"><h2>This one is too small for us</h2>
+    <p class="lead">We don't take on loans under ${esc(formatAmount(rules.playbook.loanSizing.minimumLoanCents))} — a small loan is the same work as a big one. If you have something worth more, we'd gladly look at it.</p>
+    <a class="btn btn-secondary" href="/value">Check another item</a></div>`;
 }
 
 /**
- * The check, as the application's estimate record. Read from the evidence
- * already gathered (`research: 'never'`), so choosing Pawn or Sell never
- * starts a search. The figures are stored only where the visitor was allowed
- * to see a range — the same gate as the page they just read; otherwise the
- * application goes on "with pricing pending" and our team values it. The
- * engine's market value is kept either way: it sizes the proof of purchase
- * asked for, never a figure shown.
+ * Accepting moves to the next stage; it approves nothing (playbook section 12,
+ * steps 4–5). Pawn or sell, then name, phone and email, then documents.
  */
-async function precheckFrom(options: ValueCheckerOptions, check: CheckRow): Promise<string> {
+function acceptCard(check: CheckRow, rules: Rules): string {
+  return `<form class="card" method="get" action="/value/${check.id}/accept">
+    <h2>Happy with this?</h2>
+    <fieldset><legend>How would you like to go ahead?</legend>
+      <label class="choice"><input type="radio" name="option" value="pawn" required checked> Pawn it — borrow against it and keep ownership</label>
+      <label class="choice"><input type="radio" name="option" value="sell" required> Sell it to us — more cash now</label>
+    </fieldset>
+    <button class="btn btn-primary" type="submit">Accept preliminary offer</button>
+    <p class="muted">Next we ask for your name, phone and email, then your ID and proof of ownership. Accepting does not guarantee the final amount or approve the transaction — the item still has its final inspection and ${esc(rules.playbook.ownerLabel)}'s approval.</p>
+  </form>`;
+}
+
+/**
+ * The accepted figures, as the application's estimate record. Read back from
+ * the server's own figures, never from the page.
+ */
+function recordAcceptance(options: ValueCheckerOptions, check: CheckRow, figures: Figures): string {
   const { rules, store } = options;
-  const attributes = JSON.parse(check.attributes) as Partial<ItemAttributes>;
-  const answer = options.service
-    ? await options.service.value({ categorySlug: check.category_slug, variant: null, description: check.description, attributes, origin: 'public', research: 'never', count: false })
-    : null;
-  const valuation = answer?.appraisal ? valuationFrom(answer.appraisal, rules) : null;
-  const shown = answer?.rangeAllowed && valuation ? valuation : null;
   const { minimumLoanCents } = rules.playbook.loanSizing;
-  const quote = shown ? {
-    marketValueCents: shown.basis.amountCents, assessedValueCents: shown.assessedValueCents,
-    loanCents: shown.suggestedLoanCents, buyNowCents: shown.buyNowCents,
-    fromAdjustment: false, belowMinimum: shown.belowMinimum, minimumLoanCents,
-  } : null;
-  const description = answer?.product.label ?? check.description;
+  const quote = {
+    marketValueCents: figures.marketValueCents ?? 0, assessedValueCents: figures.assessedValueCents ?? 0,
+    loanCents: figures.loanCents, buyNowCents: figures.buyNowCents,
+    fromAdjustment: false, belowMinimum: figures.loanCents < minimumLoanCents, minimumLoanCents,
+  };
+  const description = (store.db.prepare('SELECT label FROM products WHERE key = ?').get(check.product_key) as { label: string } | undefined)?.label ?? check.description;
   const outcome = evaluatePrecheck(rules, {
     phase: 'estimate', category: check.category_slug, variant: null, description, answers: {},
-    quote, marketValueCents: valuation?.basis.amountCents ?? null, withheld: Boolean(valuation && !quote),
+    quote, marketValueCents: figures.marketValueCents, withheld: false,
   });
   const id = store.recordPrecheck({
     categorySlug: check.category_slug, variant: null, description, answers: outcome.answers, status: outcome.status,
-    loanCents: outcome.quote?.loanCents ?? null, buyNowCents: outcome.quote?.buyNowCents ?? null,
+    loanCents: figures.loanCents, buyNowCents: figures.buyNowCents,
   });
-  store.db.prepare('UPDATE prechecks SET quote_market_cents=? WHERE id=?').run(valuation?.basis.amountCents ?? null, id);
+  store.db.prepare('UPDATE prechecks SET quote_market_cents=? WHERE id=?').run(figures.marketValueCents, id);
   return id;
 }
 
-function nextStepLink(rules: Rules, check: CheckRow, step: 'pawn' | 'sell' | 'team', label?: string): string {
+function nextStepLink(rules: Rules, check: CheckRow, step: 'pawn' | 'sell' | 'team'): string {
   // Only for the team, or where the application cannot be opened here.
   const number = rules.playbook.whatsapp.replace(/\D/g, '').replace(/^0/, '264');
   const wants = step === 'sell' ? "I'd like to sell" : step === 'pawn' ? "I'd like to pawn" : "I'd like a valuation for";
-  return `https://wa.me/${number}?text=${encodeURIComponent(`Hi, ${wants} my ${label || check.description}. (Value check ${check.id.slice(0, 6).toUpperCase()})`)}`;
-}
-
-function describeItem(attributes: Partial<ItemAttributes>): string {
-  const parts: string[] = [];
-  if (attributes.grade) parts.push(`Condition ${attributes.grade}: ${GRADE_LABELS[attributes.grade]}`);
-  if (attributes.batteryPct !== undefined) parts.push(`battery ${attributes.batteryPct}%`);
-  if (attributes.mileageKm !== undefined) parts.push(`${attributes.mileageKm.toLocaleString('en-US')} km`);
-  if (attributes.missingBox) parts.push('no box');
-  if (attributes.missingCharger) parts.push('no charger');
-  return parts.join(' · ');
+  return `https://wa.me/${number}?text=${encodeURIComponent(`Hi, ${wants} my ${check.description}. (Value check ${check.id.slice(0, 6).toUpperCase()})`)}`;
 }
 
 // --- plumbing ---------------------------------------------------------------
@@ -531,6 +785,11 @@ function shortLabel(label: string): string {
   return label.replace(/\s*\(.*\)$/, '');
 }
 
+function redirect(res: ServerResponse, location: string): void {
+  res.writeHead(303, { location, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' });
+  res.end();
+}
+
 function send(res: ServerResponse, status: number, html: string): void {
   res.writeHead(status, {
     'content-type': 'text/html; charset=utf-8',
@@ -538,7 +797,7 @@ function send(res: ServerResponse, status: number, html: string): void {
     'referrer-policy': 'no-referrer',
     'x-content-type-options': 'nosniff',
     'x-frame-options': 'DENY',
-    'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; form-action 'self' https://wa.me; base-uri 'none'; frame-ancestors 'none'",
+    'content-security-policy': `default-src 'none'; style-src 'unsafe-inline'; script-src ${SUBMIT_SCRIPT_HASH}; img-src 'self' data:; form-action 'self' https://wa.me; base-uri 'none'; frame-ancestors 'none'`,
   });
   res.end(html);
 }
@@ -551,5 +810,5 @@ async function body(req: IncomingMessage, limit: number): Promise<Buffer> {
     if (size > limit) throw new Error('body-limit');
     chunks.push(Buffer.from(chunk));
   }
-  return Buffer.concat(chunks);
+  return Buffer.from(Buffer.concat(chunks));
 }

@@ -48,9 +48,9 @@ export class PhotoRetention {
   }
 
   /** Photos whose enquiry has ended, and whose image is still on disk. */
-  due(): { photos: { id: string; media_path: string; bytes: number | null }[]; uploads: { id: string; media_path: string; bytes: number }[] } {
+  due(): { photos: { id: string; media_path: string; bytes: number | null }[]; uploads: { id: string; media_path: string; bytes: number }[]; checks: { id: string; media_path: string; bytes: number }[] } {
     const days = this.#rules.playbook.enquiryPhotoDays;
-    if (days === null) return { photos: [], uploads: [] };
+    if (days === null) return { photos: [], uploads: [], checks: [] };
     const cutoff = new Date(this.#now().getTime() - days * DAY_MS).toISOString();
     const photos = this.#store.db.prepare(
       `SELECT p.id, p.media_path, p.bytes FROM item_photos p JOIN items i ON i.id = p.item_id
@@ -66,18 +66,26 @@ export class PhotoRetention {
        WHERE u.discarded_at IS NULL AND u.created_at < ? AND w.updated_at < ?
          AND NOT EXISTS (SELECT 1 FROM loans l JOIN customers c ON c.id = l.customer_id WHERE c.phone = w.phone)`,
     ).all(cutoff, cutoff) as { id: string; media_path: string; bytes: number }[];
-    return { photos, uploads };
+    // Photos given with a website value check: the same schedule, kept while
+    // the figure is still waiting on Lukas. The application asks for its own
+    // item photos, and keeps them by its own rule above.
+    const checks = this.#store.db.prepare(
+      `SELECT p.id, p.media_path, p.bytes FROM value_check_photos p
+       WHERE p.discarded_at IS NULL AND p.created_at < ?
+         AND NOT EXISTS (SELECT 1 FROM value_reviews r WHERE r.check_id = p.check_id AND r.status = 'pending')`,
+    ).all(cutoff) as { id: string; media_path: string; bytes: number }[];
+    return { photos, uploads, checks };
   }
 
   /** Delete the images of ended enquiries. The records stay. */
   sweep(): RetentionResult {
     const days = this.#rules.playbook.enquiryPhotoDays;
-    const { photos, uploads } = this.due();
+    const { photos, uploads, checks } = this.due();
     const at = this.#now().toISOString();
     let bytes = 0;
     let deletedPhotos = 0;
     let deletedUploads = 0;
-    for (const [table, rows] of [['item_photos', photos], ['web_application_uploads', uploads]] as const) {
+    for (const [table, rows] of [['item_photos', photos], ['web_application_uploads', uploads], ['value_check_photos', checks]] as const) {
       const mark = this.#store.db.prepare(`UPDATE ${table} SET discarded_at = ? WHERE id = ? AND discarded_at IS NULL`);
       for (const row of rows) {
         if (!removeFile(row.media_path)) continue;
