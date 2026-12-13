@@ -152,6 +152,19 @@ describe('an unknown address, and a wrong method', () => {
     assert.ok(!logged.includes(CUSTOMER) && !logged.includes(CUSTOMER.replace('+', '')), 'no phone number');
   });
 
+  test('a private link is never logged: its path is the key to the page', async () => {
+    for (const [method, path, kept] of [
+      ['DELETE', '/c/signinglinksecret', '/c/…'],
+      ['POST', `/staff/${'s'.repeat(43)}`, '/staff/…'],
+      ['GET', '/nowhere/valuelinksecret', '/nowhere/…'],
+    ] as const) {
+      lines.length = 0;
+      await fetch(`${base}${path}`, { method });
+      assert.ok(find('server.trouble').some((l) => l.includes(kept)), `${method} ${kept} is logged`);
+      assert.ok(!logText().includes(path.split('/')[2]!), `${kept}: the secret part is not`);
+    }
+  });
+
   test('a wrong method on a known page is a 405 that says what is allowed', async () => {
     for (const [method, path, allow] of [
       ['POST', '/', 'GET'],

@@ -267,7 +267,7 @@ export function buildServer(
         }
         return;
       }
-      logError('server.request_failed', error, { method: request.method ?? '(none)', path: pathOf(request.url ?? '/') });
+      logError('server.request_failed', error, { method: request.method ?? '(none)', path: loggedPath(pathOf(request.url ?? '/')) });
       if (!response.headersSent && !response.destroyed) respondHtml(response, 500, troubleForStatus(getRules(), 500));
     });
     inFlight.add(work);
@@ -782,6 +782,15 @@ function pathOf(rawUrl: string): string {
   try { return new URL(rawUrl, 'http://localhost').pathname; } catch { return '(unparseable)'; }
 }
 
+/**
+ * What the log may hold of a path: its first part only. In /c/TOKEN,
+ * /staff/TOKEN and /value/ID the rest is itself the key to a private page.
+ */
+function loggedPath(pathname: string): string {
+  const [first = '', ...rest] = pathname.split('/').slice(1);
+  return rest.some(Boolean) ? `/${first}/…` : `/${first}`;
+}
+
 /** Routes answered to a machine (Meta/Twilio): short plain text, never a page. */
 function isMachineRoute(rawUrl: string): boolean {
   const path = pathOf(rawUrl);
@@ -801,7 +810,7 @@ function respondTrouble(request: IncomingMessage, response: ServerResponse, rule
   log('server.trouble', {
     status,
     method: request.method ?? '(none)',
-    path: pathname,
+    path: loggedPath(pathname),
     ...(allowed ? { allow: allowed.join(',') } : {}),
   });
   if (pathname === '/staff' || pathname.startsWith('/staff/')) {
