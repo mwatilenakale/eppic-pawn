@@ -1,7 +1,7 @@
 /**
  * T-perf: the public pages stay light, and lighter than they were.
  *
- * Before (measured 13 December 2026, local server, `landingPage(rules)`):
+ * Before (measured 13 December 2026, local server, `landingPage(rules, 'https://www.eppicpawnshop.com')`):
  * homepage 29,046 bytes of which the inline stylesheet was 21,703 (75%) and
  * 4,854 bytes of that was CSS comments no browser needs. `page()` now serves
  * the same stylesheet without its comments and formatting whitespace:
@@ -46,7 +46,7 @@ const needles = [
 ];
 
 test('the served stylesheet carries no CSS comments and is well under the raw theme', () => {
-  const served = styleOf(landingPage(rules));
+  const served = styleOf(landingPage(rules, 'https://www.eppicpawnshop.com'));
   assert.doesNotMatch(served, /\/\*/, 'comments are for readers of theme.ts, not for phones');
   assert.ok(bytes(served) < bytes(THEME) * 0.75, `served ${bytes(served)} vs raw ${bytes(THEME)}`);
   assert.ok(bytes(served) <= 16_000, `served stylesheet grew to ${bytes(served)} bytes`);
@@ -54,7 +54,7 @@ test('the served stylesheet carries no CSS comments and is well under the raw th
 
 test('every public page keeps the pinned approved-motion strings', () => {
   for (const html of [
-    landingPage(rules),
+    landingPage(rules, 'https://www.eppicpawnshop.com'),
     visitPage(rules, false),
     shopPage([], rules.playbook.whatsapp),
     collectionPage(rules),
@@ -66,13 +66,13 @@ test('every public page keeps the pinned approved-motion strings', () => {
 });
 
 test('the homepage is under the pre-change weight by a wide margin', () => {
-  const html = landingPage(rules);
+  const html = landingPage(rules, 'https://www.eppicpawnshop.com');
   // 29,046 bytes before the change; the stylesheet alone accounted for the gap.
   assert.ok(bytes(html) < 24_000, `homepage is ${bytes(html)} bytes`);
 });
 
 test('no words, links or pictures were traded for the saving', () => {
-  const html = landingPage(rules);
+  const html = landingPage(rules, 'https://www.eppicpawnshop.com');
   for (const category of rules.categories) {
     assert.ok(html.includes(`/value?category=${category.slug}`), `${category.slug} card link gone`);
   }

@@ -271,10 +271,120 @@ describe('the PawnShop structured data', () => {
     );
   });
 
-  test('it is exported, not inserted into any page', async () => {
+  test('it is on the landing page, in the head, once — and on no other public page', async () => {
     const { body } = await get('/');
-    assert.doesNotMatch(body, /application\/ld\+json/, 'the landing page carries no structured data yet');
-    assert.doesNotMatch(body, /PawnShop/, 'and no PawnShop block');
+    const block = pawnShopJsonLd(rules, ORIGIN);
+    assert.ok(body.includes(block), 'the landing page carries the block exactly as built');
+    assert.equal(body.match(/application\/ld\+json/g)?.length, 1, 'once, not repeated');
+    const head = body.slice(0, body.indexOf('</head>'));
+    assert.ok(head.includes(block), 'the block is in the <head>');
+    for (const path of PUBLIC_PAGES) {
+      if (path === '/') continue;
+      const { body: other } = await get(path);
+      assert.doesNotMatch(other, /application\/ld\+json/, `${path} carries no structured data`);
+    }
+  });
+
+  test('the block is compact, and the landing page stays under the 30.0 KB page budget', async () => {
+    const block = pawnShopJsonLd(rules, ORIGIN);
+    const json = /^<script type="application\/ld\+json">([\s\S]*)<\/script>$/.exec(block)?.[1];
+    assert.ok(json);
+    assert.doesNotMatch(json!, /\n/, 'printed without spaces, unlike the pretty form');
+    assert.ok(!json!.includes('": '), 'no space after a key separator');
+    const { body } = await get('/');
+    assert.ok(Buffer.byteLength(body, 'utf8') < 30 * 1024, `landing page is ${Buffer.byteLength(body, 'utf8')} bytes`);
+  });
+
+  test('the landing page\'s Content-Security-Policy allows the block', async () => {
+    const { headers } = await get('/');
+    assert.match(headers.get('content-security-policy') ?? '', /script-src 'unsafe-inline'/,
+      'the ld+json script element is covered by the page\'s script policy');
+  });
+
+  test('a "<" in a published fact cannot break out of the script block', () => {
+    const fake = {
+      playbook: {
+        shop: { address: '1 <script>alert(1)</script> Street, Windhoek', hours: [] },
+        whatsapp: '081-813-1462',
+      },
+    } as never;
+    const block = pawnShopJsonLd(fake, ORIGIN);
+    const json = /^<script type="application\/ld\+json">([\s\S]*)<\/script>$/.exec(block)?.[1];
+    assert.ok(json, 'still a single ld+json script');
+    assert.doesNotMatch(json!, /</, 'no raw "<" inside the JSON');
+    assert.match(json!, /\\u003cscript/, 'the "<" is escaped');
+    const data = JSON.parse(json!) as { address: { streetAddress: string } };
+    assert.equal(data.address.streetAddress, '1 <script>alert(1)</script> Street', 'and it parses back to the same words');
+  });
+});
+
+/** One customer's value-check result, made the way a visitor makes it. */
+async function makeValueCheck(): Promise<string> {
+  const response = await fetch(`${base}/value`, {
+    method: 'POST', redirect: 'manual',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      category: 'phones', model: 'iPhone 13 Pro', storage: '256GB', grade: 'B', box: 'yes', charger: 'yes',
+    }),
+  });
+  assert.equal(response.status, 303, 'the check redirects to its own result page');
+  const location = response.headers.get('location') ?? '';
+  const id = /\/value\/([a-z0-9]{12})/.exec(location)?.[1];
+  assert.ok(id, `a result id in ${location}`);
+  return id;
+}
+
+describe('X-Robots-Tag: noindex on pages that belong to one customer', () => {
+  test('no public page carries it', async () => {
+    for (const path of PUBLIC_PAGES) {
+      const response = await fetch(`${base}${path}`, { redirect: 'manual' });
+      assert.equal(response.status, 200, `${path} answers`);
+      assert.equal(response.headers.get('x-robots-tag'), null, `${path} must stay indexable`);
+    }
+  });
+
+  test('a value-check result page carries it, and so do its steps', async () => {
+    const id = await makeValueCheck();
+    for (const path of [`/value/${id}`, `/value/${id}/accept?option=pawn`, `/value/${id}/go/team`]) {
+      const response = await fetch(`${base}${path}`, { redirect: 'manual' });
+      assert.match(response.headers.get('x-robots-tag') ?? '', /noindex/, `${path} is one customer's page`);
+    }
+    const unknown = await fetch(`${base}/value/abcdef123456`, { redirect: 'manual' });
+    assert.match(unknown.headers.get('x-robots-tag') ?? '', /noindex/, 'even an unknown id under /value/ carries it');
+  });
+
+  test('the phone step carries it', async () => {
+    const id = await makeValueCheck();
+    const response = await fetch(`${base}/value/${id}/phone`, {
+      method: 'POST', redirect: 'manual',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ phone: 'not a phone' }),
+    });
+    assert.match(response.headers.get('x-robots-tag') ?? '', /noindex/, '/value/<id>/phone is one customer\'s step');
+  });
+
+  test('application pages carry it', async () => {
+    for (const path of ['/application/login', '/application/12345678-1234-1234-1234-123456789abc']) {
+      const { headers } = await get(path);
+      assert.match(headers.get('x-robots-tag') ?? '', /noindex/, `${path} is one customer's page`);
+    }
+  });
+
+  test('/continue carries it, on the page it renders and on its plain refusals', async () => {
+    const post = (fields: Record<string, string>) => fetch(`${base}/continue`, {
+      method: 'POST', redirect: 'manual',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams(fields),
+    });
+    const form = await post({ option: 'pawn', precheck: 'no-such-estimate' });
+    assert.match(form.headers.get('x-robots-tag') ?? '', /noindex/, 'the sign-up page answer');
+    const refused = await post({ precheck: 'x' });
+    assert.match(refused.headers.get('x-robots-tag') ?? '', /noindex/, 'the plain refusal');
+  });
+
+  test('a signing page carries it', async () => {
+    const { headers } = await get('/c/some-signing-token');
+    assert.match(headers.get('x-robots-tag') ?? '', /noindex/, '/c/<token> is one customer\'s page');
   });
 });
 

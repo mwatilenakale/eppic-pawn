@@ -178,7 +178,7 @@ describe('the website and the contract', () => {
 
     const phones = rules.category('phones')!;
     const pages = [
-      landingPage(rules),
+      landingPage(rules, 'https://www.eppicpawnshop.com'),
       chooseCategoryPage(rules),
       chooseCategoryPage(rules, "We don't normally take a fridge, but it isn't an automatic no."),
       questionsPage(rules, phones, 'iphone', precheckQuestions(rules, 'phones', 'iphone')),

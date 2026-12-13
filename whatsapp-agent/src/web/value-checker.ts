@@ -54,6 +54,7 @@ import { ValueReviews, asSentence, type ReviewRow } from './value-review.ts';
 import { openNow } from '../visits/calendar.ts';
 import { normalizePhone } from '../whatsapp/webhook.ts';
 import { evidenceFormat } from '../whatsapp/media.ts';
+import { noindexHeaders } from './search-engines.ts';
 
 /** Above this many checks an hour from everyone together, the site answers from the database only. */
 const SITE_CHECKS_PER_HOUR = 1_000;
@@ -108,7 +109,7 @@ export async function valueCheckerRequest(req: IncomingMessage, res: ServerRespo
     return true;
   }
 
-  const notFound = () => send(res, 404, page('Not found', '<h1>That check has expired</h1><p><a href="/value">Check a value</a></p>', rules.playbook.whatsapp));
+  const notFound = () => send(res, 404, page('Not found', '<h1>That check has expired</h1><p><a href="/value">Check a value</a></p>', rules.playbook.whatsapp), true);
 
   const accept = /^\/value\/([a-z0-9]{12})\/accept$/.exec(url.pathname);
   // /go/pawn and /go/sell are the links of the page before this one; still answered for open tabs.
@@ -118,16 +119,16 @@ export async function valueCheckerRequest(req: IncomingMessage, res: ServerRespo
     if (!check) { notFound(); return true; }
     const step = accept ? (url.searchParams.get('option') === 'sell' ? 'sell' : 'pawn') : go![2] as 'pawn' | 'sell' | 'team';
     options.store.db.prepare('UPDATE value_checks SET next_step = ? WHERE id = ?').run(step, check.id);
-    if (step === 'team') { redirect(res, nextStepLink(rules, check, 'team')); return true; }
+    if (step === 'team') { redirect(res, nextStepLink(rules, check, 'team'), true); return true; }
     const figures = await shownFigures(options, check);
     // Nothing to accept until there is a figure: back to the page, which says why.
-    if (!figures) { redirect(res, `/value/${check.id}#result`); return true; }
+    if (!figures) { redirect(res, `/value/${check.id}#result`, true); return true; }
     if (options.startApplication) {
       const precheckId = recordAcceptance(options, check, figures);
       options.startApplication(res, precheckId, step, reviews(options).forCheck(check.id)?.phone ?? undefined);
       return true;
     }
-    redirect(res, nextStepLink(rules, check, step));
+    redirect(res, nextStepLink(rules, check, step), true);
     return true;
   }
 
@@ -143,11 +144,11 @@ export async function valueCheckerRequest(req: IncomingMessage, res: ServerRespo
   if (req.method === 'GET' && result) {
     const check = load(options.store, result[1]!);
     if (!check) { notFound(); return true; }
-    send(res, 200, await resultPage(options, check));
+    send(res, 200, await resultPage(options, check), true);
     return true;
   }
 
-  send(res, 404, page('Not found', '<h1>Not found</h1>', rules.playbook.whatsapp));
+  send(res, 404, page('Not found', '<h1>Not found</h1>', rules.playbook.whatsapp), true);
   return true;
 }
 
@@ -336,7 +337,7 @@ async function submit(req: IncomingMessage, res: ServerResponse, options: ValueC
   const token = (form.get('token') ?? '').slice(0, 64);
   if (token) {
     const earlier = store.db.prepare('SELECT id FROM value_checks WHERE form_token = ?').get(token) as { id: string } | undefined;
-    if (earlier) { redirect(res, `/value/${earlier.id}#result`); return; }
+    if (earlier) { redirect(res, `/value/${earlier.id}#result`, true); return; }
   }
 
   const read = readForm(category.slug, form);
@@ -395,7 +396,7 @@ async function submit(req: IncomingMessage, res: ServerResponse, options: ValueC
         .run(randomUUID(), id, blob.path, photo.format.mimeType, blob.bytes, blob.sha256, now.toISOString());
     }
   });
-  redirect(res, `/value/${id}#result`);
+  redirect(res, `/value/${id}#result`, true);
 }
 
 /** The answers worth keeping, as typed: shown again in the form. */
@@ -670,21 +671,21 @@ function whatsappStep(rules: Rules, review: ReviewRow, heading = 3): string {
 async function givePhone(req: IncomingMessage, res: ServerResponse, options: ValueCheckerOptions, check: CheckRow): Promise<void> {
   const { rules } = options;
   if (req.headers['content-type']?.split(';')[0] !== 'application/x-www-form-urlencoded' || !sameOrigin(req, options.publicBaseUrl)) {
-    send(res, 403, page('Not allowed', '<h1>Please use the form on our website</h1>', rules.playbook.whatsapp));
+    send(res, 403, page('Not allowed', '<h1>Please use the form on our website</h1>', rules.playbook.whatsapp), true);
     return;
   }
   let form: URLSearchParams;
   try { form = new URLSearchParams((await body(req, 1024)).toString('utf8')); }
-  catch { send(res, 413, 'Too much'); return; }
+  catch { send(res, 413, 'Too much', true); return; }
   const review = reviews(options).forCheck(check.id);
-  if (!review) { redirect(res, `/value/${check.id}#result`); return; }
+  if (!review) { redirect(res, `/value/${check.id}#result`, true); return; }
   const typed = (form.get('phone') ?? '').trim();
   if (!/^[\d\s+()-]{7,24}$/.test(typed) || !/^\d{7,15}$/.test(typed.replace(/\D/g, ''))) {
-    send(res, 400, await resultPage(options, check, `That doesn't look like a phone number. Local format is fine — 081 123 4567.`, typed));
+    send(res, 400, await resultPage(options, check, `That doesn't look like a phone number. Local format is fine — 081 123 4567.`, typed), true);
     return;
   }
   reviews(options).setPhone(review.id, normalizePhone(typed));
-  redirect(res, `/value/${check.id}#result`);
+  redirect(res, `/value/${check.id}#result`, true);
 }
 
 function isOpen(rules: Rules, now: Date): boolean {
@@ -815,16 +816,23 @@ function shortLabel(label: string): string {
   return label.replace(/\s*\(.*\)$/, '');
 }
 
-function redirect(res: ServerResponse, location: string): void {
-  res.writeHead(303, { location, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' });
+function redirect(res: ServerResponse, location: string, privatePage = false): void {
+  res.writeHead(303, { ...(privatePage ? noindexHeaders() : {}), location, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' });
   res.end();
 }
 
-function send(res: ServerResponse, status: number, html: string): void {
+/**
+ * Answers a value-check page. The public check itself (`/value`) goes out
+ * without a robots header and stays indexable; one customer's result page
+ * (`/value/<id>`) and its steps go out with `X-Robots-Tag: noindex`, so a
+ * shared link cannot become a search result (`web/search-engines.ts`).
+ */
+function send(res: ServerResponse, status: number, html: string, privatePage = false): void {
   res.writeHead(status, {
     'content-type': 'text/html; charset=utf-8',
     'cache-control': 'no-store',
     'referrer-policy': 'no-referrer',
+    ...(privatePage ? noindexHeaders() : {}),
     'x-content-type-options': 'nosniff',
     'x-frame-options': 'DENY',
     'content-security-policy': `default-src 'none'; style-src 'unsafe-inline'; script-src ${SUBMIT_SCRIPT_HASH}; img-src 'self' data:; form-action 'self' https://wa.me; base-uri 'none'; frame-ancestors 'none'`,

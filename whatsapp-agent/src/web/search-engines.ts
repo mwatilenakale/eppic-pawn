@@ -2,9 +2,11 @@
  * What a search engine may read, and where the shop says it lives.
  *
  * Three small things, all built from facts the project already publishes:
- * `GET /robots.txt`, `GET /sitemap.xml`, and an exported block of schema.org
- * `PawnShop` structured data that a page can carry when the Chief of Staff
- * asks for it — this module deliberately does not put it into any page.
+ * `GET /robots.txt`, `GET /sitemap.xml`, and the schema.org `PawnShop`
+ * structured data that the landing page carries in its head. A page that
+ * belongs to one customer is kept out of search results twice over: it is
+ * absent from both files above, and its responses carry
+ * `X-Robots-Tag: noindex` (see `noindexHeaders`).
  *
  * Nothing here is a business rule a page does not already state. The name is
  * `BUSINESS` in `contract/document.ts`, the legal name, trading name and
@@ -161,6 +163,22 @@ function openingHours(rules: Rules): { '@type': 'OpeningHoursSpecification'; day
 }
 
 /**
+ * `X-Robots-Tag: noindex`, for every response that belongs to one customer.
+ *
+ * `robots.txt` and the sitemap keep crawlers away from these addresses, but
+ * neither stops a search engine that was handed the link some other way —
+ * a shared URL, a bookmarked result page — from indexing it under the
+ * customer's own words. The header is the answer that travels with the
+ * response itself, so the existing response helpers add it there:
+ * the value checker's result page and its steps, the application pages,
+ * `/continue`, and the signing pages. Public pages never carry it: a
+ * `noindex` the shop did not mean would hide the shop.
+ */
+export function noindexHeaders(): { 'x-robots-tag': string } {
+  return { 'x-robots-tag': 'noindex' };
+}
+
+/**
  * The shop's street address as schema.org wants it: house number and street,
  * the suburb the playbook names, then the town and country.
  *
@@ -223,9 +241,19 @@ function telephone(rules: Rules): string {
  * customers are told "our team", never a name (playbook header).
  *
  * **Where this goes:** as a `<script type="application/ld+json">` block in
- * the `<head>` of the landing page (`landingPage` in `web/pages.ts`) — the
- * page a Windhoek searcher lands on. It is exported, not inserted, so the
- * page change is a separate, reviewable edit.
+ * the `<head>` of the landing page only (`landingPage` in `web/pages.ts`) —
+ * the page a Windhoek searcher lands on. `page()` there takes it as a
+ * parameter, so no other page can carry it by accident.
+ *
+ * Printed without spaces, because the landing page has a 30.0 KB budget
+ * (`npm run page-budget`) and no reader of this block needs the indent.
+ *
+ * Every `<` in the JSON is written as the six characters `\u003c`. The
+ * facts above come from the playbook, and a `<` in one would otherwise
+ * meet the `</script>` the block ends with: the browser would close the
+ * script early and print the rest as content. The JSON still parses
+ * back to the same words, because `\u003c` is the escape `JSON.parse`
+ * itself reads.
  */
 export function pawnShopJsonLd(rules: Rules, publicBaseUrl: string): string {
   const data = {
@@ -238,7 +266,7 @@ export function pawnShopJsonLd(rules: Rules, publicBaseUrl: string): string {
     address: postalAddress(rules),
     openingHoursSpecification: openingHours(rules),
   };
-  return `<script type="application/ld+json">${JSON.stringify(data, null, 2)}</script>`;
+  return `<script type="application/ld+json">${JSON.stringify(data).replace(/</g, '\\u003c')}</script>`;
 }
 
 /** Writes a plain document with the cache headers a crawler-friendly file wants. */

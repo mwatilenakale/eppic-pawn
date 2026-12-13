@@ -114,7 +114,11 @@ describe('the landing page', () => {
   test('loads nothing from anywhere else', async () => {
     const { html } = await get('/');
     assert.doesNotMatch(html, /<script[^>]+src=/i);
-    assert.doesNotMatch(html, /https?:\/\/(?!wa\.me)/i, 'no third-party assets');
+    // The structured data names the shop's own origin and schema.org in its
+    // JSON; neither is fetched. What must never appear is an asset pulled
+    // from another server.
+    assert.doesNotMatch(html.replace(/<script type="application\/ld\+json">[\s\S]*?<\/script>/, ''),
+      /https?:\/\/(?!wa\.me)/i, 'no third-party assets');
   });
 
   test('says it is a pawn shop, above the fold and not only in the footer', async () => {
@@ -542,7 +546,10 @@ describe('the approved motion design', () => {
       // image, font or frame pulled off another server.
       assert.doesNotMatch(html, /<img|<iframe|@import/i, `${path} loads something`);
       assert.doesNotMatch(html, /<script[^>]+src=/i, `${path} loads an external script`);
-      assert.doesNotMatch(html, /https?:\/\/(?!wa\.me)/i, `${path} references an outside origin`);
+      // The landing page's structured data names the shop's own origin and
+      // schema.org inside its JSON, which is text, not a fetch.
+      assert.doesNotMatch(html.replace(/<script type="application\/ld\+json">[\s\S]*?<\/script>/, ''),
+        /https?:\/\/(?!wa\.me)/i, `${path} references an outside origin`);
     }
   });
 

@@ -28,6 +28,7 @@ import {
 } from './illustrations.ts';
 import { whatsappLink, type PrecheckOutcome, type PrecheckQuote } from './precheck.ts';
 import { exampleFor } from './ask-a-customer.ts';
+import { pawnShopJsonLd } from './search-engines.ts';
 // The step bar's words: one list shared with WhatsApp.
 import { STEPS } from '../steps.ts';
 
@@ -83,8 +84,8 @@ const THEME_SERVED = THEME
   .replace(/;}/g, '}')
   .trim();
 
-export function page(title: string, body: string, whatsapp: string, step?: number, hero = ''): string {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(title)}</title><meta name="description" content="Eppic Pawn Shop, Windhoek — cash against cars, phones, laptops, TVs and consoles."><meta name="color-scheme" content="dark"><style>${THEME_SERVED}</style></head><body><div class="container page-enter">${siteNav()}${hero}${step ? stepBar(step) : ''}${body}<footer>${escapeHtml(BUSINESS.name)} t/a ${escapeHtml(BUSINESS.tradingAs)} · ${escapeHtml(BUSINESS.place)}<br>WhatsApp ${escapeHtml(whatsapp)}<br><a href="/application/login">Return to application</a><br><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/data-deletion">Delete my data</a></footer></div></body></html>`;
+export function page(title: string, body: string, whatsapp: string, step?: number, hero = '', structuredData = ''): string {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(title)}</title><meta name="description" content="Eppic Pawn Shop, Windhoek — cash against cars, phones, laptops, TVs and consoles."><meta name="color-scheme" content="dark">${structuredData}<style>${THEME_SERVED}</style></head><body><div class="container page-enter">${siteNav()}${hero}${step ? stepBar(step) : ''}${body}<footer>${escapeHtml(BUSINESS.name)} t/a ${escapeHtml(BUSINESS.tradingAs)} · ${escapeHtml(BUSINESS.place)}<br>WhatsApp ${escapeHtml(whatsapp)}<br><a href="/application/login">Return to application</a><br><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/data-deletion">Delete my data</a></footer></div></body></html>`;
 }
 
 /**
@@ -121,7 +122,7 @@ function categoryCard(category: Rules['categories'][number]): string {
   return `<li><a class="category-card" href="/value?category=${encodeURIComponent(category.slug)}">${iconFor(category.slug)}<span class="category-name">${escapeHtml(shortLabel(category.label))}</span></a></li>`;
 }
 
-export function landingPage(rules: Rules): string {
+export function landingPage(rules: Rules, publicBaseUrl: string): string {
   const categories = rules.categories.map(categoryCard).join('');
 
   return page(`${BUSINESS.tradingAs} — what is your item worth?`, `
@@ -169,7 +170,10 @@ export function landingPage(rules: Rules): string {
       <p class="muted">Walk in any time we're open — no appointment needed. Each step follows as soon as the one before is done, so it can all be finished the same day.</p>
       <a class="btn btn-secondary" href="/visit">Visit us</a><a class="btn btn-secondary" href="/collection">Collection in Windhoek</a>
     </div>`,
-    rules.playbook.whatsapp, 1, heroStage(PAWN_MARK, 'What is your item worth?', 'Pawn. Shop. Discover.'));
+    rules.playbook.whatsapp, 1, heroStage(PAWN_MARK, 'What is your item worth?', 'Pawn. Shop. Discover.'),
+    // The one public page a searcher lands on carries the shop's structured
+    // data; every other page through `page()` leaves this empty.
+    pawnShopJsonLd(rules, publicBaseUrl));
 }
 
 const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];

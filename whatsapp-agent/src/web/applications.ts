@@ -16,6 +16,7 @@ import { page } from './pages.ts';
 import { formatAmount } from '../money.ts';
 import type { VerificationMailer } from './email.ts';
 import { describeAttributes, type ItemAttributes } from '../valuator/condition.ts';
+import { noindexHeaders } from './search-engines.ts';
 
 /** Marks the value check's own answers among a precheck's (web/value-checker.ts writes them). */
 export const VALUE_CHECK_ANSWERS = 'value-check';
@@ -69,7 +70,7 @@ export async function beginWebsiteApplication(store: Store, response: ServerResp
   try { await mailer({to:input.email,url:`${new URL(publicBaseUrl).origin}/application/access/${verification}`,requestId:`application-${id}`}); }
   catch { store.audit({actor:'website',action:'web.application.email.failed',entity:'web_application',entityId:id,details:{}});customerMessage(response,503,getRules(),'We could not send your email','<p>We could not send your verification email, and no documents have been accepted. Please go back and try again in a little while.</p>');return; }
   store.audit({actor: 'website', action: 'web.application.created', entity: 'web_application', entityId: id, details: { option: input.option }});
-  response.writeHead(303, { location: `/application/${id}`, 'set-cookie': websiteCookie(cookieName(id), secret), 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' });
+  response.writeHead(303, { ...noindexHeaders(), location: `/application/${id}`, 'set-cookie': websiteCookie(cookieName(id), secret), 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' });
   response.end();
 }
 async function body(req: IncomingMessage, limit: number): Promise<Buffer> {
@@ -106,8 +107,10 @@ interface FormDraft {
   uploadKind?: string;
 }
 function send(res: ServerResponse, status: number, text: string, html = false): void {
+  // Every answer from this module belongs to one customer (or to staff
+  // looking at one), so it carries `X-Robots-Tag: noindex` with it.
   res.writeHead(status, { 'content-type': html ? 'text/html; charset=utf-8' : 'text/plain; charset=utf-8',
-    'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'x-content-type-options': 'nosniff',
+    'cache-control': 'no-store', 'referrer-policy': 'no-referrer', ...noindexHeaders(), 'x-content-type-options': 'nosniff',
     'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" });
   res.end(text);
 }
@@ -375,7 +378,7 @@ export async function applicationRequest(req: IncomingMessage, res: ServerRespon
     const changed=store.db.prepare('UPDATE web_applications SET email_verified_at=?,verification_hash=NULL,verification_expires_at=NULL,session_hash=?,expires_at=? WHERE id=? AND verification_hash=? AND verification_expires_at>?').run(new Date().toISOString(),digest(secret),Date.now()+7*86400000,app.id,digest(token),Date.now());
     if(changed.changes!==1) {customerMessage(res,410,rules,'This link has expired or was already used','<p>This email link has expired, or it was already used. Please ask for a new one and open the newest email.</p><p><a href="/application/login">Request a fresh access link</a></p>');return true;}
     store.audit({actor:'website',action:'web.application.email.verified',entity:'web_application',entityId:app.id,details:{}});
-    res.writeHead(303,{location:`/application/${app.id}`,'set-cookie':websiteCookie(cookieName(app.id),secret),'cache-control':'no-store','referrer-policy':'no-referrer'});res.end();return true;
+    res.writeHead(303,{...noindexHeaders(),location:`/application/${app.id}`,'set-cookie':websiteCookie(cookieName(app.id),secret),'cache-control':'no-store','referrer-policy':'no-referrer'});res.end();return true;
   }
   const staff = /^\/staff\/([A-Za-z0-9_-]{20,64})\/applications(?:\/([a-f0-9-]{36})(?:\/file\/([a-f0-9-]{36}))?)?$/.exec(url.pathname);
   if (staff) {
@@ -390,7 +393,7 @@ export async function applicationRequest(req: IncomingMessage, res: ServerRespon
       const changed=store.db.prepare("UPDATE web_applications SET review_stage=?,updated_at=? WHERE id=? AND status='submitted' AND email_verified_at IS NOT NULL").run(stage!,new Date().toISOString(),staff[2]);
       if(changed.changes!==1) {send(res,409,'Only submitted, email-verified applications can enter staff review');return true;}
       store.audit({actor:user!.id,action:'web.application.review.updated',entity:'web_application',entityId:staff[2],details:{stage}});
-      res.writeHead(303,{location:url.pathname,'cache-control':'no-store','referrer-policy':'no-referrer'});res.end();return true;
+      res.writeHead(303,{...noindexHeaders(),location:url.pathname,'cache-control':'no-store','referrer-policy':'no-referrer'});res.end();return true;
     }
     if (!staff[2]) {
       const apps = store.db.prepare('SELECT id,name,status,created_at FROM web_applications ORDER BY created_at DESC LIMIT 200').all() as unknown as {id:string;name:string;status:string;created_at:string}[];
@@ -405,7 +408,7 @@ export async function applicationRequest(req: IncomingMessage, res: ServerRespon
       if (file.discarded_at) {send(res,410,'This file was deleted when the enquiry ended (playbook section 9). Its record and the details read from it are kept.');return true;}
       const content = store.media.get(file.media_path);
       store.audit({actor:user!.id,action:'web.application.file.read',entity:'web_application',entityId:app.id,details:{fileId:file.id}});
-      res.writeHead(200,{'content-type':'application/octet-stream','content-disposition':'attachment; filename="evidence.bin"','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','content-security-policy':"default-src 'none'; sandbox"});res.end(content);return true;
+      res.writeHead(200,{'content-type':'application/octet-stream','content-disposition':'attachment; filename="evidence.bin"','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer',...noindexHeaders(),'content-security-policy':"default-src 'none'; sandbox"});res.end(content);return true;
     }
     const plan = applicationPlan(store,rules,app);
     const declared = declarationOf(store,app);
@@ -453,7 +456,7 @@ export async function applicationRequest(req: IncomingMessage, res: ServerRespon
       // file sent as another type is a correction, and one we have deleted is
       // needed again, so both are taken.
       if (previous.some(f => f.sha256 === sha256 && f.kind === kind && !f.discarded_at)) {
-        res.writeHead(303,{location:`/application/${app.id}`,'cache-control':'no-store','referrer-policy':'no-referrer'});res.end();return true;
+        res.writeHead(303,{...noindexHeaders(),location:`/application/${app.id}`,'cache-control':'no-store','referrer-policy':'no-referrer'});res.end();return true;
       }
       const blob=store.media.put(content,format.extension), id=randomUUID();
       store.db.prepare('INSERT INTO web_application_uploads(id,application_id,kind,media_path,mime_type,bytes,sha256,created_at) VALUES(?,?,?,?,?,?,?,?)').run(id,app.id,kind,blob.path,format.mimeType,blob.bytes,sha256,new Date().toISOString());
@@ -517,7 +520,7 @@ export async function applicationRequest(req: IncomingMessage, res: ServerRespon
         if(visit==='home' && !alreadyFee) store.audit({actor:'website',action:'collection.fee_confirmed',entity:'web_application',entityId:app.id,details:{feeCents:fee}});
       } else {send(res,400,customerPage(store,rules,app,secret,'That button was not recognised, so nothing changed. Please use the buttons on this page.'),true);return true;}
     }
-    res.writeHead(303,{location:`/application/${app.id}`,'cache-control':'no-store','referrer-policy':'no-referrer'});res.end();
+    res.writeHead(303,{...noindexHeaders(),location:`/application/${app.id}`,'cache-control':'no-store','referrer-policy':'no-referrer'});res.end();
   } catch(error) {
     if(error instanceof Error && error.message==='body-limit') send(res,413,customerPage(store,rules,app,secret,'That file or form is too large. Please choose a smaller file of up to 5 MB and try again — nothing was saved from it.'),true);
     else throw error;

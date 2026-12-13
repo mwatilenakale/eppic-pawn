@@ -32,7 +32,7 @@ import { chooseCategoryPage, collectionPage, landingPage, outcomePage, page, que
 import { Sales } from './book/sale.ts';
 import { formatAmount } from './money.ts';
 import { sameOrigin } from './web/origin.ts';
-import { searchEnginesRequest } from './web/search-engines.ts';
+import { noindexHeaders, searchEnginesRequest } from './web/search-engines.ts';
 import { dataDeletionPage, privacyPage, termsPage } from './web/legal.ts';
 import { log, logError, logStartupConfiguration, redactPhone, describeSecret } from './log.ts';
 import { describeWebhookFields } from './webhook-fields.ts';
@@ -413,7 +413,7 @@ async function handleRequest(
 
   // --- the public website (architecture step 6) ---------------------------
   if (request.method === 'GET' && url.pathname === '/') {
-    return respondHtml(response, 200, landingPage(rules));
+    return respondHtml(response, 200, landingPage(rules, config.publicBaseUrl));
   }
   if (request.method === 'GET' && url.pathname === '/visit') {
     return respondHtml(response,200,visitPage(rules,url.searchParams.get('type')==='home'));
@@ -485,7 +485,7 @@ async function handleRequest(
         chooseCategoryPage(rules, `We don't normally take ${wanted}, but it isn't an automatic no.`),
       );
     }
-    response.writeHead(303, { location: wanted ? `/value?category=${encodeURIComponent(wanted)}` : '/value', 'cache-control': 'no-store' });
+    response.writeHead(303, { ...noindexHeaders(), location: wanted ? `/value?category=${encodeURIComponent(wanted)}` : '/value', 'cache-control': 'no-store' });
     response.end();
     return;
   }
@@ -576,25 +576,29 @@ async function handleRequest(
   // second carries the details and records the lead. Nothing is asked of
   // anybody who only wanted to know what their phone is worth.
   if (request.method === 'POST' && url.pathname === '/continue') {
-    if (request.headers['content-type']?.split(';')[0] !== 'application/x-www-form-urlencoded') return respondTroublePage(response, rules, 415);
+    // One customer's step: the sign-up page, its refusals and its plain-word
+    // errors all answer with `X-Robots-Tag: noindex` (see `respondPrivate`).
+    const privateRespond = (status: number, body: string) => respondPrivate(response, status, body);
+    const privateHtml = (status: number, body: string) => respondHtmlPrivate(response, status, body);
+    if (request.headers['content-type']?.split(';')[0] !== 'application/x-www-form-urlencoded') return privateHtml(415, troubleForStatus(rules, 415));
     // no-referrer can make a same-site browser form send Origin: null.
     // The details post always requires the unpredictable intake CSRF cookie.
-    if (!sameOrigin(request, config.publicBaseUrl)) return respond(response, 403, 'Invalid origin');
+    if (!sameOrigin(request, config.publicBaseUrl)) return privateRespond(403, 'Invalid origin');
     let continueRaw: Buffer;
     try { continueRaw = await readBody(request); }
     catch (error) { if (respondBodyError(request, response, error)) return; throw error; }
     const form = new URLSearchParams(continueRaw.toString('utf8'));
     const precheckId = form.get('precheck') ?? '';
-    if (!['pawn','sell'].includes(form.get('option') ?? '')) return respond(response, 400, 'Invalid option');
+    if (!['pawn','sell'].includes(form.get('option') ?? '')) return privateRespond(400, 'Invalid option');
     const option = form.get('option') === 'sell' ? 'sell' : 'pawn';
 
     if (form.get('step') !== 'details') return openSignUp(response, store, rules, precheckId, option);
 
     const signUp = signUpFor(store, rules, precheckId, option);
-    if ('status' in signUp) return respondHtml(response, signUp.status, signUp.html);
+    if ('status' in signUp) return privateHtml(signUp.status, signUp.html);
     const { itemLabel, amountCents } = signUp;
 
-    if (!validWebsiteCsrf(request, form.get('csrf') ?? '')) return respond(response, 403, 'Invalid form token');
+    if (!validWebsiteCsrf(request, form.get('csrf') ?? '')) return privateRespond(403, 'Invalid form token');
     const email = (form.get('email') ?? '').trim();
     const name = (form.get('name') ?? '').trim();
     const phone = (form.get('phone') ?? '').trim();
@@ -606,7 +610,7 @@ async function handleRequest(
           ? 'Please enter your email address.'
           : null;
     if (problem) {
-      return respondHtml(response, 200, signUpPage(itemLabel, precheckId, option, amountCents, rules.playbook.whatsapp, problem).replace('name="step" value="details">', `name="step" value="details"><input type="hidden" name="csrf" value="${form.get('csrf')}">`));
+      return privateHtml(200, signUpPage(itemLabel, precheckId, option, amountCents, rules.playbook.whatsapp, problem).replace('name="step" value="details">', `name="step" value="details"><input type="hidden" name="csrf" value="${form.get('csrf')}">`));
     }
 
     // Without an email sender the private application cannot exist, and a
@@ -619,7 +623,7 @@ async function handleRequest(
       store.claimPrecheck(precheckId, { option, amountCents, name, phone });
       const text = `Hello, I am ${name.trim()}. I would like to ${option === 'pawn' ? 'pawn' : 'sell'} my ${itemLabel} — the website estimated about ${formatAmount(amountCents)}.`;
       log('application.whatsapp_handoff', { option, reason: 'no email sender configured' });
-      return respondHtml(response, 200, whatsappHandoffPage(
+      return privateHtml(200, whatsappHandoffPage(
         name, option, amountCents, whatsappLink(rules.playbook.whatsapp, text),
         rules.playbook.whatsapp, rules.playbook.ownerLabel));
     }
@@ -735,21 +739,21 @@ async function handleRequest(
       try {
         const contract = contracts.openForSigning(token);
         if (contract.status === 'signed') {
-          return respondHtml(response, 200, signedPage(contract, rules.playbook.whatsapp));
+          return respondHtmlPrivate(response, 200, signedPage(contract, rules.playbook.whatsapp));
         }
         // Nothing to sign until the item is here. Told on the page rather
         // than only on submit, so a customer who opens the link at home
         // learns it before filling anything in (playbook section 7).
         if (!store.item(contract.item_id)?.received_at) {
-          return respondHtml(response, 200, contractErrorPage(
+          return respondHtmlPrivate(response, 200, contractErrorPage(
             'Your agreement is ready, but it can only be signed at the shop, once the item is with us. '
               + `Bring it in to ${BUSINESS.tradingAs} and you can sign on this same link while you are there.`,
             rules.playbook.whatsapp,
           ));
         }
-        return respondHtml(response, 200, signingPage(contract));
+        return respondHtmlPrivate(response, 200, signingPage(contract));
       } catch (error) {
-        return respondHtml(response, 404, contractErrorPage(messageFor(error), rules.playbook.whatsapp));
+        return respondHtmlPrivate(response, 404, contractErrorPage(messageFor(error), rules.playbook.whatsapp));
       }
     }
 
@@ -766,11 +770,11 @@ async function handleRequest(
       // Tell Lukas and the customer, but never fail the signature because a
       // WhatsApp message did not go out — the contract is already signed.
       router.announceSignature(signed).catch((error) => logError('server.signature_announce_failed', error));
-      return respondHtml(response, 200, signedPage(signed.contract, rules.playbook.whatsapp));
+      return respondHtmlPrivate(response, 200, signedPage(signed.contract, rules.playbook.whatsapp));
     } catch (error) {
       if (!(error instanceof ContractError)) throw error;
       const contract = contracts.openForSigning(token);
-      return respondHtml(response, 400, signingPage(contract, { error: messageFor(error) }));
+      return respondHtmlPrivate(response, 400, signingPage(contract, { error: messageFor(error) }));
     }
   }
 
@@ -895,11 +899,11 @@ function signUpFor(store: Store, rules: Rules, precheckId: string, option: 'pawn
 /** The contact-details form for a chosen option, with its CSRF cookie. */
 function openSignUp(response: ServerResponse, store: Store, rules: Rules, precheckId: string, option: 'pawn' | 'sell', phone?: string): void {
   const signUp = signUpFor(store, rules, precheckId, option);
-  if ('status' in signUp) return respondHtml(response, signUp.status, signUp.html);
+  if ('status' in signUp) return respondHtmlPrivate(response, signUp.status, signUp.html);
   const csrf = websiteNonce();
   response.setHeader('set-cookie', websiteCookie('__Host-eppic-intake', csrf));
   // The WhatsApp number given while the figure was reviewed, reused (playbook section 12, step 4).
-  respondHtml(response, 200, signUpPage(signUp.itemLabel, precheckId, option, signUp.amountCents, rules.playbook.whatsapp, undefined, phone).replace('name="step" value="details">', `name="step" value="details"><input type="hidden" name="csrf" value="${csrf}">`));
+  respondHtmlPrivate(response, 200, signUpPage(signUp.itemLabel, precheckId, option, signUp.amountCents, rules.playbook.whatsapp, undefined, phone).replace('name="step" value="details">', `name="step" value="details"><input type="hidden" name="csrf" value="${csrf}">`));
 }
 
 function respondHtml(response: ServerResponse, status: number, body: string): void {
@@ -912,6 +916,24 @@ function respondHtml(response: ServerResponse, status: number, body: string): vo
     'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
   });
   response.end(body);
+}
+
+/**
+ * `respondHtml` for a page that belongs to one customer: the same headers,
+ * plus `X-Robots-Tag: noindex` (`web/search-engines.ts`). Used for the
+ * signing pages and `/continue`'s answers, so a shared link cannot become
+ * a search result under the customer's own words. Public pages keep going
+ * through `respondHtml` and stay indexable.
+ */
+function respondHtmlPrivate(response: ServerResponse, status: number, body: string): void {
+  response.setHeader('x-robots-tag', noindexHeaders()['x-robots-tag']);
+  respondHtml(response, status, body);
+}
+
+/** `respond` for one customer's page: a plain refusal still says noindex. */
+function respondPrivate(response: ServerResponse, status: number, body: string): void {
+  response.setHeader('x-robots-tag', noindexHeaders()['x-robots-tag']);
+  respond(response, status, body);
 }
 
 function readBody(request: IncomingMessage): Promise<Buffer> {
