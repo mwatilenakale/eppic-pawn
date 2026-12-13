@@ -60,27 +60,31 @@ function capitalise(text: string): string {
  *
  * Exported because the application pages render their own bodies through it.
  */
+/**
+ * The stylesheet, with the bytes a browser does not need removed.
+ *
+ * `theme.ts` stays readable — it is the design system a person edits. What is
+ * served drops its CSS comments (4,854 of 21,703 bytes before this) and the
+ * formatting whitespace around punctuation. The space before `{` and after
+ * `:` is kept deliberately: tests pin `--accent-gold: #f5aa24`, the five
+ * `animation: …` lines and `@keyframes <name> ` exactly, and `.scan { … top:
+ * 55px` for the reduced-motion resting place. Descendant and sibling spaces
+ * (`* + *`, `.card form`, `label + .input`) are untouched — only whitespace
+ * runs and spaces adjacent to `{ } ; , >` collapse, which CSS treats as free.
+ *
+ * Computed once: every page pays for the same sheet, and `page()` is called
+ * per request.
+ */
+const THEME_SERVED = THEME
+  .replace(/\/\*[\s\S]*?\*\//g, '')
+  .replace(/\s+/g, ' ')
+  .replace(/([{};,>]) /g, '$1')
+  .replace(/ ([;,>])/g, '$1')
+  .replace(/;}/g, '}')
+  .trim();
+
 export function page(title: string, body: string, whatsapp: string, step?: number, hero = ''): string {
-  return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escapeHtml(title)}</title>
-<meta name="description" content="Eppic Pawn Shop, Windhoek — cash against cars, phones, laptops, TVs and consoles.">
-<meta name="color-scheme" content="dark">
-<style>${THEME}</style>
-</head>
-<body><div class="container page-enter">
-${siteNav()}
-${hero}
-${step ? stepBar(step) : ''}
-${body}
-<footer>${escapeHtml(BUSINESS.name)} t/a ${escapeHtml(BUSINESS.tradingAs)} · ${escapeHtml(BUSINESS.place)}<br>
-WhatsApp ${escapeHtml(whatsapp)}<br>
-<a href="/application/login">Return to application</a><br><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/data-deletion">Delete my data</a></footer>
-</div></body>
-</html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(title)}</title><meta name="description" content="Eppic Pawn Shop, Windhoek — cash against cars, phones, laptops, TVs and consoles."><meta name="color-scheme" content="dark"><style>${THEME_SERVED}</style></head><body><div class="container page-enter">${siteNav()}${hero}${step ? stepBar(step) : ''}${body}<footer>${escapeHtml(BUSINESS.name)} t/a ${escapeHtml(BUSINESS.tradingAs)} · ${escapeHtml(BUSINESS.place)}<br>WhatsApp ${escapeHtml(whatsapp)}<br><a href="/application/login">Return to application</a><br><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/data-deletion">Delete my data</a></footer></div></body></html>`;
 }
 
 /**
@@ -94,12 +98,7 @@ WhatsApp ${escapeHtml(whatsapp)}<br>
  * when. Collection is on "Visit us", alongside the office.
  */
 function siteNav(): string {
-  return `<nav class="site-nav" aria-label="Main">
-    <a href="/">Value an item</a>
-    <a href="/application/login">My item</a>
-    <a href="/visit">Visit us</a>
-    <a href="/shop">Shop</a>
-  </nav>`;
+  return `<nav class="site-nav" aria-label="Main"><a href="/">Value an item</a><a href="/application/login">My item</a><a href="/visit">Visit us</a><a href="/shop">Shop</a></nav>`;
 }
 
 /** 1 Your item → 2 Its value → 3 Our team checks → 4 Final checks → 5 Cash. */
@@ -107,11 +106,8 @@ function stepBar(current: number): string {
   return `<div class="step-bar">${STEPS.map((label, index) => {
     const number = index + 1;
     const state = number < current ? 'completed' : number === current ? 'active' : 'pending';
-    const connector = index > 0 ? `<div class="step-connector ${number <= current ? 'completed' : ''}"></div>` : '';
-    return `${connector}<div class="step">
-      <div class="step-number ${state}">${number < current ? '&check;' : number}</div>
-      <span class="step-label ${state === 'active' ? 'active' : ''}">${label}</span>
-    </div>`;
+    const connector = index > 0 ? `<div class="step-connector${number <= current ? ' completed' : ''}"></div>` : '';
+    return `${connector}<div class="step"><div class="step-number ${state}">${number < current ? '&check;' : number}</div><span class="step-label${state === 'active' ? ' active' : ''}">${label}</span></div>`;
   }).join('')}</div>`;
 }
 
@@ -120,15 +116,13 @@ function stepBar(current: number): string {
  * of the page's content and visual emphasis"). The check comes first and
  * takes most of the page; the office and collection come last, smaller.
  */
+/** One category card, shared by the landing and category pages. */
+function categoryCard(category: Rules['categories'][number]): string {
+  return `<li><a class="category-card" href="/value?category=${encodeURIComponent(category.slug)}">${iconFor(category.slug)}<span class="category-name">${escapeHtml(shortLabel(category.label))}</span></a></li>`;
+}
+
 export function landingPage(rules: Rules): string {
-  const categories = rules.categories
-    .map(
-      (category) => `<li><a class="category-card" href="/value?category=${encodeURIComponent(category.slug)}">
-        ${iconFor(category.slug)}
-        <span class="category-name">${escapeHtml(shortLabel(category.label))}</span>
-      </a></li>`,
-    )
-    .join('');
+  const categories = rules.categories.map(categoryCard).join('');
 
   return page(`${BUSINESS.tradingAs} — what is your item worth?`, `
     <header>
@@ -219,14 +213,7 @@ export function visitPage(rules: Rules, home: boolean): string {
 }
 
 export function chooseCategoryPage(rules: Rules, error?: string): string {
-  const categories = rules.categories
-    .map(
-      (category) => `<li><a class="category-card" href="/value?category=${encodeURIComponent(category.slug)}">
-        ${iconFor(category.slug)}
-        <span class="category-name">${escapeHtml(shortLabel(category.label))}</span>
-      </a></li>`,
-    )
-    .join('');
+  const categories = rules.categories.map(categoryCard).join('');
 
   return page('What do you have? — Eppic Pawn Shop', `
     <header><h1>What do you have?</h1></header>
