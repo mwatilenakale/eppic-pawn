@@ -19,7 +19,7 @@ export interface OutboundMessage {
   /** For a message to staff: the customer conversation it is about. Not sent. */
   about?: string | null;
   /** For a message to staff: what sort of message it is. Not sent. */
-  kind?: 'approval' | 'handover' | 'forward' | 'case' | 'reply' | 'ask-amount' | 'ask-reason' | 'other';
+  kind?: 'approval' | 'handover' | 'forward' | 'case' | 'reply' | 'ask-amount' | 'ask-reason' | 'ask-cancelled' | 'other';
 }
 
 export interface DownloadedMedia {
@@ -321,6 +321,13 @@ export class WindowAwareTransport implements WhatsAppTransport {
   readonly #lastInbound: (phone: string) => { at: string; source: 'meta' | 'received' } | null;
   readonly #clock: () => Date;
   readonly #onFailure: (message: OutboundMessage, error: Error) => void | Promise<void>;
+  // Assigned only when the raw transport can do them, so `if (transport.sendImage)`
+  // callers stay honest: a prototype method that always throws would make an
+  // image-less transport look capable, and the "cannot send" branch of a
+  // caller (complete-with-photos, do not retry) would never fire. Same
+  // pattern as StaffMemoryTransport.
+  readonly sendImage?: (message: OutboundImage) => Promise<string>;
+  readonly sendButtons?: (message: OutboundButtons) => Promise<string>;
 
   constructor(raw: WhatsAppTransport, options: {
     lastInboundAt: (phone: string) => { at: string; source: 'meta' | 'received' } | null;
@@ -330,6 +337,18 @@ export class WindowAwareTransport implements WhatsAppTransport {
     this.#raw = raw; this.#lastInbound = options.lastInboundAt;
     this.#clock = options.clock ?? (() => new Date());
     this.#onFailure = options.onFailure ?? ((message, error) => console.error(`[whatsapp] Send to ${message.to} failed`, error));
+    if (raw.sendImage) {
+      this.sendImage = async (message) => {
+        if (!this.#windowOpen(message.to)) throw new WhatsAppError('Outside the 24-hour window: images cannot be sent');
+        return raw.sendImage!(message);
+      };
+    }
+    if (raw.sendButtons) {
+      this.sendButtons = async (message) => {
+        if (!this.#windowOpen(message.to)) throw new WhatsAppError('Outside the 24-hour window: buttons cannot be sent');
+        return raw.sendButtons!(message);
+      };
+    }
   }
 
   async sendText(message: OutboundMessage): Promise<string> {
@@ -353,23 +372,10 @@ export class WindowAwareTransport implements WhatsAppTransport {
     }
   }
 
-  /**
-   * Only inside the 24-hour window: outside it Meta delivers templates
-   * alone, and a picture cannot be one. Refused rather than attempted, so
-   * the caller knows the text list is all that went.
-   */
-  async sendImage(message: OutboundImage): Promise<string> {
-    if (!this.#raw.sendImage) throw new WhatsAppError('This transport cannot send images');
-    if (!this.#windowOpen(message.to)) throw new WhatsAppError('Outside the 24-hour window: images cannot be sent');
-    return this.#raw.sendImage(message);
-  }
-
-  /** Same rule as a picture: an interactive message is free-form, never a template. */
-  async sendButtons(message: OutboundButtons): Promise<string> {
-    if (!this.#raw.sendButtons) throw new WhatsAppError('This transport cannot send buttons');
-    if (!this.#windowOpen(message.to)) throw new WhatsAppError('Outside the 24-hour window: buttons cannot be sent');
-    return this.#raw.sendButtons(message);
-  }
+  // sendImage/sendButtons live in the constructor so they exist only when
+  // the raw transport has them (see the fields above). Inside the window
+  // only; refused rather than attempted outside it, so the caller knows
+  // the text list is all that went.
 
   #windowOpen(phone: string): boolean {
     const inbound = this.#lastInbound(phone);

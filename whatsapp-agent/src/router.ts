@@ -41,7 +41,7 @@ import { InspectionQueue } from './inspection/queue.ts';
 import { referenceFor } from './reference.ts';
 import { ReleaseGate, parseReleaseCommand } from './approval/release.ts';
 import { AgreedFigure, parseAgreedCommand } from './approval/agreed.ts';
-import { approvalButtons, parseApprovalButton, askAmount, askReason, referenceOfAsk, isBareAmount, readsAsReason, ASK_OPEN_MS } from './approval/buttons.ts';
+import { approvalButtons, parseApprovalButton, askAmount, askReason, referenceOfAsk, openAskQuestions, askedWhichOne, whichOneMessage, isBareAmount, readsAsReason, ASK_OPEN_MS, type OpenAskQuestion } from './approval/buttons.ts';
 import { MOST_REPLY_BUTTONS, REPLY_BUTTON_BODY_LIMIT, REPLY_BUTTON_TITLE_LIMIT, WindowAwareTransport, type WhatsAppTransport, type OutboundMessage } from './whatsapp/transport.ts';
 import { Collections } from './book/collections.ts';
 import { QuoteService } from './valuator/quotes.ts';
@@ -222,41 +222,100 @@ export class AgentRouter {
   async #resendUndeliveredReviews(): Promise<void> {
     const last = this.#store.lastStaffMessageOut(this.#owner.id)?.kind;
     if (last === 'ask-amount' || last === 'ask-reason') return;
+    // Open amount/reason questions also block the resend: after a reply to
+    // one, the Which one? message is the last thing sent, so the older guard
+    // above no longer sees the open questions. A question closed by a
+    // decision or a cancellation is not open; #openAsk derives that from
+    // the stored decisions and cancellations. Only asks inside
+    // ASK_OPEN_MS are considered, so trimming the scan window is safe.
+    const since = new Date(this.#clock().getTime() - ASK_OPEN_MS).toISOString();
+    const asks = this.#store.db.prepare(
+      "SELECT body, kind, at FROM staff_messages WHERE user_id = ? AND direction = 'out' AND kind IN ('ask-amount', 'ask-reason') AND at >= ? ORDER BY at, rowid",
+    ).all(this.#owner.id, since) as { body: string; kind: string; at: string }[];
+    const candidates = openAskQuestions(asks, this.#clock().getTime());
+    if (this.#openAsk(candidates).length > 0) return;
     for (const review of this.#reviews.pending()) {
-      if (!review.owner_notified_at) await this.valueReviewOpened(review.id);
+      if (!review.owner_notified_at) { await this.valueReviewOpened(review.id); continue; }
+      const delivered = this.#reviews.ownerDelivery(review);
+      if (!delivered) continue;
+      const [{ n }] = this.#store.db.prepare('SELECT COUNT(*) AS n FROM value_check_photos WHERE check_id = ? AND discarded_at IS NULL')
+        .all(review.check_id) as [{ n: number }];
+      if (!delivered.buttons || delivered.photosSent < (n ?? 0)) await this.valueReviewOpened(review.id);
     }
   }
 
   async #sendReviewToOwner(review: ReviewRow): Promise<void> {
     const photos = this.#store.db.prepare('SELECT media_path FROM value_check_photos WHERE check_id = ? AND discarded_at IS NULL ORDER BY created_at')
       .all(review.check_id) as { media_path: string }[];
-    try {
-      await this.#transport.sendText({ to: this.#ownerPhone, body: this.#reviews.ownerMessage(review, photos.length), kind: 'other' });
-    } catch (error) {
-      // Left unmarked, so it goes again when he next writes.
-      logError('value_review.owner_not_reached', error);
+    // What has already reached him, recorded part by part (migration 36), so
+    // a failure is retried as only the missing parts — the text is never
+    // repeated, and a restart loses nothing. Null (an old row, or the text
+    // never arrived) means the text goes first, as before.
+    const delivered = this.#reviews.ownerDelivery(review);
+    if (!review.owner_notified_at) {
+      try {
+        await this.#transport.sendText({ to: this.#ownerPhone, body: this.#reviews.ownerMessage(review, photos.length), kind: 'other' });
+      } catch (error) {
+        // Left unmarked, so it goes again when he next writes.
+        logError('value_review.owner_not_reached', error);
+        return;
+      }
+      // Outside his 24-hour window only the words go, as a template: the photos
+      // and buttons cannot. Left unmarked, so all of it goes once he writes.
+      if (!windowOpen(this.#store, this.#ownerPhone, this.#clock())) return;
+      this.#reviews.markOwnerNotified(review.id);
+      // The text has arrived; record the starting point for the parts that
+      // follow, so a failure on both buttons and the first photo still leaves
+      // a delivery record (and NULL stays reserved for pre-migration rows).
+      this.#reviews.recordOwnerDelivery(review.id, { buttons: false, photosSent: 0 });
+    }
+    // The words are with him. From here each part is recorded as it lands, so
+    // only what is missing is sent next time he writes.
+    const progress = delivered ?? { buttons: false, photosSent: 0 };
+    let buttonsDone = progress.buttons;
+    let photosSent = progress.photosSent;
+    if (!buttonsDone) {
+      if (this.#transport.sendButtons) {
+        const { body, buttons } = approvalButtons(review.reference, review.proposed_loan_cents);
+        try {
+          await this.#transport.sendButtons({ to: this.#ownerPhone, body, buttons, kind: 'other' });
+          buttonsDone = true;
+          this.#reviews.recordOwnerDelivery(review.id, { buttons: true, photosSent });
+        } catch (error) { logError('value_review.buttons_not_sent', error); }
+      } else {
+        buttonsDone = true;
+        this.#reviews.recordOwnerDelivery(review.id, { buttons: true, photosSent });
+      }
+    }
+    if (!this.#transport.sendImage || !this.#store.media) {
+      // A transport that cannot send images can never deliver the photos:
+      // the delivery is complete *for this transport*, so record every part
+      // as done and do not retry on the next message. Checking
+      // `photosSent < photos.length` here would leave the row permanently
+      // incomplete on such a transport — it would be retried forever.
+      this.#reviews.recordOwnerDelivery(review.id, { buttons: buttonsDone, photosSent: photos.length });
       return;
     }
-    // Outside his 24-hour window only the words go, as a template: the photos
-    // and buttons cannot. Left unmarked, so all of it goes once he writes.
-    if (!windowOpen(this.#store, this.#ownerPhone, this.#clock())) return;
-    this.#reviews.markOwnerNotified(review.id);
-    if (this.#transport.sendButtons) {
-      const { body, buttons } = approvalButtons(review.reference, review.proposed_loan_cents);
-      try { await this.#transport.sendButtons({ to: this.#ownerPhone, body, buttons, kind: 'other' }); }
-      catch (error) { logError('value_review.buttons_not_sent', error); }
-    }
-    if (!this.#transport.sendImage || !this.#store.media) return;
-    for (const photo of photos) {
+    // Photos resume where they stopped: each one is recorded as it lands.
+    // A photo that is skipped (not an image) is counted, so the resume point
+    // stays honest.
+    for (let index = photosSent; index < photos.length; index += 1) {
+      const photo = photos[index]!;
       try {
         const content = this.#store.media.get(photo.media_path);
         const format = evidenceFormat(content);
-        if (!format || format.type !== 'image') continue;
+        if (!format || format.type !== 'image') { photosSent = index + 1; continue; }
         await this.#transport.sendImage({ to: this.#ownerPhone, content, mimeType: format.mimeType, caption: `${review.reference} — customer's photo` });
+        photosSent = index + 1;
+        this.#reviews.recordOwnerDelivery(review.id, { buttons: buttonsDone, photosSent });
       } catch (error) {
         logError('value_review.photo_not_sent', error);
         break;
       }
+    }
+    if (photosSent >= photos.length) {
+      // Fully delivered: record it, so the resend check stops here for good.
+      this.#reviews.recordOwnerDelivery(review.id, { buttons: buttonsDone, photosSent });
     }
   }
 
@@ -307,14 +366,19 @@ export class AgentRouter {
       }
       this.#reviews.setPhone(review.id, phone);
     }
-    const waiting = review ? [this.#reviews.get(review.id)!] : this.#reviews.unsentFor(phone);
+    // The named check first, then every other unsent verified figure for this
+    // same number, never another number's. Without a name, all of this number's.
+    const namedRow = review ? this.#reviews.get(review.id)! : null;
+    const waiting = namedRow
+      ? [namedRow, ...this.#reviews.unsentForExcept(phone, namedRow.id)]
+      : this.#reviews.unsentFor(phone);
     if (waiting.length === 0) return false;
     if (!review) {
       const known = this.#store.customerByPhone(event.from);
       const busy = Boolean(known && this.#store.activeConversation(known.id));
       const justSayingHello = event.type === 'text' && /^\s*(hi|hello|hey|good\s+(morning|afternoon|evening)|thanks?|thank you|ok|okay|yes)[\s!.,]*$/i.test(event.text ?? '');
       if (busy || !justSayingHello) {
-        for (const entry of waiting) await this.#sendReviewToCustomer(entry);
+        for (const entry of waiting) await this.#sendReviewToCustomer({ ...entry, phone: entry.phone ?? phone });
         return false;
       }
     }
@@ -609,6 +673,43 @@ export class AgentRouter {
   }
 
   /**
+   * Whether the ask placed at `askAt` for `reference` is closed by a stored
+   * event — a decision on its check/application at/after the ask, or a
+   * cancellation recorded after it. Derived from stored messages and
+   * decisions, so a restart loses nothing: the cancelled marker and
+   * `decided_at` both name the reference.
+   */
+  #askClosed(reference: string, askAt: string): boolean {
+    const askMs = Date.parse(askAt);
+    // A cancellation names the reference(s) it closed: a single cancel starts
+    // with its reference ("<REF> — cancelled. …"), a cancel-all lists them
+    // ("all open questions cancelled — REF1, REF2 …"). So match the reference
+    // as a whole token anywhere in a cancellation recorded at/after the ask.
+    // A later re-ask is after the cancellation, so it is not closed by it.
+    const cancellations = this.#store.db.prepare(
+      "SELECT body FROM staff_messages WHERE user_id = ? AND direction = 'out' AND kind = 'ask-cancelled' AND at >= ? ORDER BY at DESC, rowid DESC",
+    ).all(this.#owner.id, askAt) as { body: string }[];
+    for (const row of cancellations) {
+      const tokens = row.body.split(/[^A-HJ-NP-Z2-9]+/).filter(Boolean);
+      if (tokens.includes(reference)) return true;
+    }
+    const review = this.#reviews.byReference(reference);
+    if (review && review.status !== 'pending' && review.decided_at && Date.parse(review.decided_at) >= askMs) return true;
+    const approvals = this.#store.db.prepare(
+      "SELECT id, decided_at FROM approvals WHERE status != 'pending' AND decided_at IS NOT NULL",
+    ).all() as { id: string; decided_at: string | null }[];
+    for (const entry of approvals) {
+      if (referenceFor(entry.id) === reference && entry.decided_at && Date.parse(entry.decided_at) >= askMs) return true;
+    }
+    return false;
+  }
+
+  /** The currently open questions, with stored decisions/cancellations applied. */
+  #openAsk(open: readonly OpenAskQuestion[]): OpenAskQuestion[] {
+    return open.filter((question) => !this.#askClosed(question.reference, question.at));
+  }
+
+  /**
    * A pressed approval button, or the answer to the question one asked.
    * Returns the typed command it stands for, `true` when it was dealt with
    * here (a question asked, a stale press answered), or `null` when this
@@ -643,18 +744,46 @@ export class AgentRouter {
       return true;
     }
 
-    const last = this.#store.lastStaffMessageOut(this.#owner.id);
-    if (last?.kind !== 'ask-amount' && last?.kind !== 'ask-reason') return null;
-    if (!(this.#clock().getTime() - Date.parse(last.at) < ASK_OPEN_MS)) return null;
-    const reference = referenceOfAsk(last.body);
     const text = (event.text ?? '').trim();
-    if (!reference || !text) return null;
-    if (/^cancel[.!]?$/i.test(text)) {
-      await this.#transport.sendText({ to: this.#ownerPhone, body: `Nothing changed: ${reference} is still waiting for you.` });
+    if (!text) return null;
+    // Only straight after the question. Once anything else has reached him, a
+    // bare number or sentence may be about that, and must not decide a price.
+    const last = this.#store.lastStaffMessageOut(this.#owner.id);
+    const unclear = Boolean(last && askedWhichOne(last.body));
+    if (last?.kind !== 'ask-amount' && last?.kind !== 'ask-reason' && !unclear) return null;
+    const since = new Date(this.#clock().getTime() - ASK_OPEN_MS).toISOString();
+    const asks = this.#store.db.prepare(
+      "SELECT body, kind, at FROM staff_messages WHERE user_id = ? AND direction = 'out' AND kind IN ('ask-amount', 'ask-reason') AND at >= ? ORDER BY at, rowid",
+    ).all(this.#owner.id, since) as { body: string; kind: string; at: string }[];
+    const candidates = openAskQuestions(asks, this.#clock().getTime());
+    const open = this.#openAsk(candidates);
+    if (open.length === 0) return null;
+    if (open.length > 1 || unclear) {
+      // More than one question open. A bare *cancel* closes them all (the
+      // simpler reading, and the one asked for); any other bare answer
+      // belongs to none of them, so change nothing and ask which one.
+      if (/^cancel[.!]?$/i.test(text)) {
+        const references = open.map((question) => question.reference).join(', ');
+        await this.#transport.sendText({
+          to: this.#ownerPhone,
+          body: `Nothing changed: all open questions cancelled — ${references} are still waiting for you.`,
+          kind: 'ask-cancelled',
+        });
+        return true;
+      }
+      const answersAny = isBareAmount(text)
+        || (open.some((question) => question.kind === 'reason') && readsAsReason(text));
+      if (!answersAny) return null;
+      await this.#transport.sendText({ to: this.#ownerPhone, body: whichOneMessage(open) });
       return true;
     }
-    if (last.kind === 'ask-amount') return isBareAmount(text) ? `APPROVE ${reference} ${text}` : null;
-    return readsAsReason(text) ? `DECLINE ${reference} ${text}` : null;
+    const only = open[0]!;
+    if (/^cancel[.!]?$/i.test(text)) {
+      await this.#transport.sendText({ to: this.#ownerPhone, body: `${only.reference} — cancelled. Nothing changed: ${only.reference} is still waiting for you.`, kind: 'ask-cancelled' });
+      return true;
+    }
+    if (only.kind === 'amount') return isBareAmount(text) ? `APPROVE ${only.reference} ${text}` : null;
+    return readsAsReason(text) ? `DECLINE ${only.reference} ${text}` : null;
   }
 
   /**

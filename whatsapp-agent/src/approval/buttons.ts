@@ -64,6 +64,52 @@ export function referenceOfAsk(body: string): string | null {
   return first && REFERENCE.test(first) ? first : null;
 }
 
+export interface OpenAskQuestion {
+  reference: string;
+  kind: 'amount' | 'reason';
+  at: string;
+}
+
+/**
+ * Questions still open if nothing else closed them: the latest asking per
+ * reference and kind, inside ASK_OPEN_MS. Whether a question is closed by a
+ * decision or a cancellation is a router concern, which also reads the
+ * stored decisions/cancellations; this helper only ages.
+ */
+export function openAskQuestions(
+  rows: readonly { body: string; kind: string; at: string }[],
+  nowMs: number,
+): OpenAskQuestion[] {
+  const latest = new Map<string, OpenAskQuestion>();
+  for (const row of rows) {
+    if (row.kind !== 'ask-amount' && row.kind !== 'ask-reason') continue;
+    if (!(nowMs - Date.parse(row.at) < ASK_OPEN_MS)) continue;
+    const reference = referenceOfAsk(row.body);
+    if (!reference) continue;
+    const kind = row.kind === 'ask-amount' ? 'amount' : 'reason';
+    const key = `${reference}:${kind}`;
+    const existing = latest.get(key);
+    if (!existing || Date.parse(row.at) > Date.parse(existing.at)) {
+      latest.set(key, { reference, kind, at: row.at });
+    }
+  }
+  return [...latest.values()].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+}
+
+const WHICH_ONE = 'Which one? Nothing was changed. More than one question is open';
+/** Whether the last message to him was that question, so a bare answer is still unclear. */
+export function askedWhichOne(body: string): boolean {
+  return body.startsWith(WHICH_ONE);
+}
+
+/** Several questions open and a bare answer: change nothing, ask which one. */
+export function whichOneMessage(questions: readonly OpenAskQuestion[]): string {
+  const lines = questions.map((question) => question.kind === 'amount'
+    ? `• ${question.reference} — what figure should we offer? Reply *APPROVE ${question.reference} <amount>*.`
+    : `• ${question.reference} — what is the reason? Reply *DECLINE ${question.reference} <reason>*.`);
+  return `${WHICH_ONE} — send it again with the reference:\n${lines.join('\n')}`;
+}
+
 /** "2800", "N$2,800", "2 800.00" — an amount and nothing else. */
 export function isBareAmount(text: string): boolean {
   return /^(n\$\s?)?\d[\d\s,.]*$/i.test(text.trim());

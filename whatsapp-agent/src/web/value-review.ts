@@ -30,6 +30,7 @@ import { parseOwnerReply } from '../approval/index.ts';
 import { applyAdjustment, type Figures, type FigureEdits } from '../valuator/adjust.ts';
 import { PriceMemory } from '../valuator/memory.ts';
 import { describeAttributes, type ItemAttributes } from '../valuator/condition.ts';
+import { normalizePhone, samePhone } from '../whatsapp/webhook.ts';
 
 export interface ReviewRow {
   id: string;
@@ -50,7 +51,15 @@ export interface ReviewRow {
   sent_at: string | null;
   /** When the request reached Lukas; null if it has not. */
   owner_notified_at: string | null;
+  /** Which parts reached Lukas (buttons/photos) since migration 36; null on older rows. */
+  owner_delivery: string | null;
   created_at: string;
+}
+
+/** What of the request to Lukas has been delivered, recorded after each part. */
+export interface OwnerDelivery {
+  buttons: boolean;
+  photosSent: number;
 }
 
 interface CheckFacts { id: string; category_slug: string; description: string; attributes: string; product_key: string }
@@ -91,10 +100,21 @@ export class ValueReviews {
     return (this.#store.db.prepare('SELECT * FROM value_reviews WHERE reference = ?').get(reference.toUpperCase()) as ReviewRow | undefined) ?? null;
   }
 
-  /** Verified figures not yet sent to this number on WhatsApp. */
+  /**
+   * Verified figures not yet sent to this number on WhatsApp. The number is
+   * compared after normalization, so the same number badly typed on the page
+   * (a missing leading 0) is the same customer — and no other row is matched.
+   */
   unsentFor(phone: string): ReviewRow[] {
-    return this.#store.db.prepare("SELECT * FROM value_reviews WHERE phone = ? AND status != 'pending' AND sent_at IS NULL ORDER BY created_at")
-      .all(phone) as unknown as ReviewRow[];
+    const wanted = normalizePhone(phone);
+    const rows = this.#store.db.prepare("SELECT * FROM value_reviews WHERE phone IS NOT NULL AND status != 'pending' AND sent_at IS NULL ORDER BY created_at")
+      .all() as unknown as ReviewRow[];
+    return rows.filter((review) => samePhone(review.phone!, wanted));
+  }
+
+  /** Unsent figures for this number's checks, after the named one (by id). */
+  unsentForExcept(phone: string, namedId: string): ReviewRow[] {
+    return this.unsentFor(phone).filter((review) => review.id !== namedId);
   }
 
   /**
@@ -130,6 +150,29 @@ export class ValueReviews {
 
   markOwnerNotified(id: string): void {
     this.#store.db.prepare('UPDATE value_reviews SET owner_notified_at = ? WHERE id = ?').run(this.#now().toISOString(), id);
+  }
+
+  /**
+   * What of the request to Lukas has been delivered. NULL (a row from before
+   * migration 36) is complete: it was sent whole or not at all, and is never
+   * treated as missing parts.
+   */
+  ownerDelivery(review: ReviewRow): OwnerDelivery | null {
+    if (review.owner_delivery === null || review.owner_delivery === undefined) return null;
+    try {
+      const parsed = JSON.parse(review.owner_delivery) as Partial<OwnerDelivery>;
+      return {
+        buttons: parsed.buttons === true,
+        photosSent: Number.isSafeInteger(parsed.photosSent) && (parsed.photosSent as number) >= 0 ? (parsed.photosSent as number) : 0,
+      };
+    } catch {
+      return { buttons: false, photosSent: 0 };
+    }
+  }
+
+  recordOwnerDelivery(id: string, delivery: OwnerDelivery): void {
+    this.#store.db.prepare('UPDATE value_reviews SET owner_delivery = ? WHERE id = ?')
+      .run(JSON.stringify({ buttons: delivery.buttons, photosSent: delivery.photosSent }), id);
   }
 
   markSent(id: string): void {

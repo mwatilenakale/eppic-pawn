@@ -31,7 +31,7 @@ export interface User { id: string; name: string; phone: string; role: Role }
  * on an approval and was asked for the figure or the reason; the body starts
  * with the application's reference (process review T7).
  */
-export type StaffMessageKind = 'approval' | 'handover' | 'forward' | 'case' | 'reply' | 'ask-amount' | 'ask-reason' | 'other';
+export type StaffMessageKind = 'approval' | 'handover' | 'forward' | 'case' | 'reply' | 'ask-amount' | 'ask-reason' | 'ask-cancelled' | 'other';
 export interface StaffMessage {
   id: string;
   at: string;
