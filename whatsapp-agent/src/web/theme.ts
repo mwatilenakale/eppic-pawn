@@ -141,6 +141,7 @@ h3 { font-size: 18px; font-weight: 600; line-height: 1.4; }
  */
 a { color: var(--accent-gold); text-underline-offset: 3px; text-decoration-thickness: 1px; }
 a:hover { color: var(--accent-gold-hover); }
+footer a, a.back { display: inline-block; padding: 6px 4px; } /* large enough for a thumb */
 footer a { color: var(--text-secondary); }
 footer a:hover { color: var(--accent-gold); }
 

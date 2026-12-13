@@ -474,7 +474,7 @@ export class IntakeAgent {
     // Asked about, never assumed. (A clear new item in this very message is
     // handled as a change of item instead.)
     const lastAt = this.#store.messages(conversation.id).at(-1)?.created_at ?? null;
-    const gap = idleDays(lastAt);
+    const gap = idleDays(lastAt, this.#now());
     // An open offer is not stale: "the figure is here whenever you're ready"
     // (process spec 01, step F), so a YES days later is just a YES.
     // Nor is anything after it: they accepted a figure, and a booked visit is
@@ -604,7 +604,7 @@ export class IntakeAgent {
         photosReceived: this.#photoKinds(state),
         history: conversation ? this.#store.messages(conversation.id).map((message) => ({ direction: message.direction, body: message.body })) : [],
         previousItems,
-        idleDays: conversation ? idleDays(this.#store.messages(conversation.id).at(-1)?.created_at ?? null) : null,
+        idleDays: conversation ? idleDays(this.#store.messages(conversation.id).at(-1)?.created_at ?? null, this.#now()) : null,
       },
     };
   }
@@ -2194,9 +2194,9 @@ function customerGaps(missing: Question[]): string[] {
 }
 
 /** Days since an ISO time, or null. */
-function idleDays(at: string | null): number | null {
+function idleDays(at: string | null, now: Date): number | null {
   if (!at) return null;
-  const ms = Date.now() - Date.parse(at);
+  const ms = now.getTime() - Date.parse(at);
   return Number.isFinite(ms) ? Math.floor(ms / 86_400_000) : null;
 }
 

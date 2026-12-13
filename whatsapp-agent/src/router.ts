@@ -294,10 +294,15 @@ export class AgentRouter {
     if (review && review.phone !== phone) {
       // The same number badly typed on the page (a missing leading 0) is put
       // right. A different one is somebody else, or a mistyped code: the
-      // figure stays with the person who asked for it.
-      const sameEnding = review.phone?.replace(/\D/g, '').slice(-8) === phone.replace(/\D/g, '').slice(-8);
-      if (review.phone && !sameEnding) {
-        await this.#safeSend(event.from, `Value check ${review.reference} was asked for from a different number, so I can't send it here. Please check the code, or open your result on our website, where it stays.`);
+      // figure stays with the person who asked for it. And where no number
+      // was given on the page at all, quoting the four-character code never
+      // makes the writer its recipient — the number must come from the page,
+      // or the figure could be claimed by anyone who guesses or sees a code.
+      const sameEnding = review.phone !== null && review.phone.replace(/\D/g, '').slice(-8) === phone.replace(/\D/g, '').slice(-8);
+      if (!sameEnding) {
+        await this.#safeSend(event.from, review.phone
+          ? `Value check ${review.reference} was asked for from a different number, so I can't send it here. Please check the code, or open your result on our website, where it stays.`
+          : `Value check ${review.reference} has no WhatsApp number to send the result to yet. Please open your result on our website and leave your number there, and we'll send it here once it's reviewed.`);
         return true;
       }
       this.#reviews.setPhone(review.id, phone);

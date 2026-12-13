@@ -60,6 +60,12 @@ export interface ReviewDecision {
   review?: ReviewRow;
 }
 
+/** The reason he typed, as a sentence of its own: "too old" → "Too old." */
+export function asSentence(note: string): string {
+  const text = note.trim();
+  return text.charAt(0).toUpperCase() + text.slice(1) + (/[.!?…]$/.test(text) ? '' : '.');
+}
+
 export class ValueReviews {
   readonly #store: Store;
   readonly #rules: Rules;
@@ -183,7 +189,7 @@ export class ValueReviews {
     const check = this.check(review);
     if (review.status === 'declined') {
       return `Our team has looked at your ${this.label(check)} (value check ${review.reference}) and can't make an offer on this one, sorry.` +
-        (review.note ? ` ${review.note}` : '') + ' You are welcome to check something else on our website.';
+        (review.note ? ` ${asSentence(review.note)}` : '') +' You are welcome to check something else on our website.';
     }
     const figures = this.figures(review)!;
     const { minimumLoanCents } = this.#rules.playbook.loanSizing;

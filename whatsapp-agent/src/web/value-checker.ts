@@ -50,7 +50,7 @@ import type { Figures } from '../valuator/adjust.ts';
 import { evaluatePrecheck } from './precheck.ts';
 import { VALUE_CHECK_ANSWERS } from './applications.ts';
 import { heroStage, PHONE_SCAN } from './illustrations.ts';
-import { ValueReviews, type ReviewRow } from './value-review.ts';
+import { ValueReviews, asSentence, type ReviewRow } from './value-review.ts';
 import { openNow } from '../visits/calendar.ts';
 import { normalizePhone } from '../whatsapp/webhook.ts';
 import { evidenceFormat } from '../whatsapp/media.ts';
@@ -216,7 +216,7 @@ function formPage(rules: Rules, categorySlug: string, problem = '', values: Reco
   const category = rules.category(categorySlug)!;
   const one = singular(category.label);
   return page(`Value ${/^[aeiou]/i.test(one) ? 'an' : 'a'} ${one}`, `
-<p><a href="/value">← Something else</a></p>
+<p><a class="back" href="/value">← Something else</a></p>
 ${form(rules, categorySlug, values, problem)}<script>${SUBMIT_SCRIPT}</script>`, rules.playbook.whatsapp, 1, ESTIMATE_STAGE);
 }
 
@@ -570,7 +570,7 @@ async function resultPage(options: ValueCheckerOptions, check: CheckRow): Promis
     const review = source.review;
     const figures = reviews(options).figures(review);
     if (review.status === 'declined') {
-      main = `<div class="card"><h2>Our team can't make an offer on this one</h2><p class="lead">${review.note ? esc(review.note) : 'Thank you for checking.'} You're welcome to check something else.</p><a class="btn btn-secondary" href="/value">Check another item</a></div>`;
+      main = `<div class="card"><h2>Our team can't make an offer on this one</h2><p class="lead">${review.note ? esc(asSentence(review.note)) : 'Thank you for checking.'} You're welcome to check something else.</p><a class="btn btn-secondary" href="/value">Check another item</a></div>`;
     } else if (figures) {
       main = figures.loanCents < minimum ? tooSmall(rules) : figuresCard(figures, 'Reviewed by our team for the details you gave.') + acceptCard(check, rules);
     } else {
@@ -580,7 +580,7 @@ async function resultPage(options: ValueCheckerOptions, check: CheckRow): Promis
   }
 
   const values = JSON.parse(check.form || '{}') as Record<string, string>;
-  const body = `<p><a href="/value">← Something else</a></p>
+  const body = `<p><a class="back" href="/value">← Something else</a></p>
 ${form(rules, check.category_slug, values)}
 <section id="result" aria-live="polite"${refresh ? ` data-refresh="${refresh}"` : ''}>
 <span class="label">Your result</span>
