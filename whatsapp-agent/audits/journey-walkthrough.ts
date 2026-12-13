@@ -14,13 +14,47 @@
  *
  * Chromium is driven over the DevTools protocol with no new dependency,
  * reusing the exported helpers of scripts/page-budget.ts (findChromium,
- * externalHosts). Every step runs twice: phone 390x844 with touch, and
- * desktop 1440x900, each against a fresh in-memory site so the two runs
- * never share state. A failed step never stops the rest: failures are
- * collected per step, a table of steps with PASS/FAIL and a reason is
- * printed at the end, report.json is written to --out (default
- * audits/journey-output), everything is closed, and the process exits 1
- * if any step failed.
+ * externalHosts). In the sandbox the browser comes from
+ * `process.env.CHROME_PATH` with `--no-sandbox`; elsewhere the same
+ * executable is found by findChromium without that flag. Every step runs
+ * twice: phone 390x844 with touch, and desktop 1440x900, each against a
+ * fresh in-memory site so the two runs never share state. A failed step
+ * never stops the rest: failures are collected per step, a table of steps
+ * with PASS/FAIL and a reason is printed at the end, report.json is
+ * written to --out (default audits/journey-output), everything is closed,
+ * and the process exits 1 if any step failed.
+ *
+ * Three later covers were added at the end of each viewport run:
+ *
+ * 1. The waiting page in opening hours (playbook section 12): a second
+ *    uncleared phone check, submitted while the shop is open, is watched
+ *    as the playbook's waits elapse — the WhatsApp phone form appears
+ *    after the ask-phone minutes, the "estimate follows once reviewed"
+ *    explanation after the explain minutes — and the owner approving
+ *    while the customer waits puts the three figures on that same page.
+ *    Both clocks are fixed before anything runs: the server's own
+ *    clock — this process *is* the server, so the script installs a
+ *    fixed `Date` before building the site, while `ValueReviews`
+ *    (which stamps the review row) and the stage check both read that
+ *    process clock; steps 10-11 *move* it, never sleep — and the
+ *    browser's, with `Runtime.addBinding` plus a
+ *    `Date` override evaluated on every new document, pinned to a
+ *    weekday at 10:00 in Windhoek. Virtual time (`Emulation.
+ *    setVirtualTimePolicy` 'pause'/'pauseIfNetworkFetchesPending' with a
+ *    small budget, as first tried) freezes the load event and hangs
+ *    every pinned navigation — that hang, at step 10, is the proof this
+ *    script no longer uses it. The review row is created at the fixed
+ *    instant, so advancing the clock by the playbook's minutes puts the
+ *    page past each wait with no back-dating.
+ * 2. Every document and photo kind the application asks for, uploaded
+ *    for real through the page's own file input (`DOM.setFileInputFiles`)
+ *    with small made-up PNG images, one kind at a time.
+ * 3. "Send for review" pressed on the application page, then checked
+ *    from both sides: the customer sees the sent state, and the owner's
+ *    staff applications list and detail page show the submitted
+ *    application with its uploads and nothing outstanding approved —
+ *    a submitted application notifies nobody on WhatsApp, and the step
+ *    reports exactly that, rather than pretending it does.
  *
  * At every step a full-page screenshot is saved, and the step records:
  * console errors, failed requests, requests to another host, sideways
@@ -33,7 +67,6 @@ import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { mkdtempSync } from 'node:fs';
 import { once } from 'node:events';
-import { randomBytes } from 'node:crypto';
 import { Store, generateMediaKey } from '../src/store/index.ts';
 import { buildServer } from '../src/server.ts';
 import { MemoryTransport } from '../src/whatsapp/transport.ts';
@@ -66,6 +99,17 @@ const DECLINED_CHECK = {
   storage: '256GB',
   battery: '88',
   grade: 'B',
+} as const;
+// The waiting-page check (steps 10-11): distinct from step 3's and step
+// 8's, and seeded with the same mock evidence, because APPROVE of a
+// review with no proposed figure verifies nothing and the page stays
+// waiting — which is a fixture gap, not the website taking the
+// customer's wait away.
+const WAITING_CHECK = {
+  model: 'Samsung Galaxy S24',
+  storage: '256GB',
+  battery: '91',
+  grade: 'A',
 } as const;
 // Mock evidence prices (cents), as test/valuation-engine.test.ts seeds.
 const MOCK_PRICES = [750_000, 780_000, 760_000, 740_000];
@@ -107,13 +151,97 @@ interface Site {
   built: ReturnType<typeof buildServer>;
   mediaDir: string;
   mailed: { to: string; url: string; requestId: string }[];
+  /** The owner user the router ensured, for minting the staff link (step 13). */
+  ownerUserId: string;
+  /**
+   * The server clock for this in-memory site: the process `Date` this
+   * script installs before building the site (see `AuditDate` below).
+   * `buildServer` wires `valueCheckerRequest` with no `now`, and
+   * `ValueReviews` stamps the review row from the process clock, so
+   * this one clock decides both the stamp and the stage. Steps 10-11
+   * move it and the browser clock together, then restore the real one.
+   */
+  setClock: (instantMs: number) => void;
   close: () => Promise<void>;
+}
+
+/** A tiny valid PNG (1x1) — evidenceFormat checks the IHDR header, not content. */
+const TINY_PNG = Buffer.from(
+  '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63c0f000000100010000000000000000',
+  'hex',
+);
+
+/**
+ * A weekday at 10:00 in Windhoek as a UTC instant (Windhoek is UTC+2, no
+ * daylight saving), for fixing both clocks on the waiting-page steps.
+ * 2026-12-14 is a Monday and not a listed holiday. The browser clock
+ * only stamps what the page's own scripts see; the server decides
+ * opening hours and the review waits — from the review row's
+ * `created_at` against its own `now`, both read from this process's
+ * clock (see `AuditDate` below). Moving that one clock moves the shop
+ * into opening hours and the wait forward together.
+ */
+const AUDIT_WINDHOEK_10AM_UTC = Date.parse('2026-12-14T08:00:00.000Z');
+
+/**
+ * The in-process server clock. `buildServer` passes no `now` to the
+ * value checker, and `ValueReviews` reads its own clock default
+ * (`() => new Date()`), so the only clock this script can fix for the
+ * server is the process `Date` itself: a subclass held to the fixed
+ * instant by an offset from real time, installed before the site is
+ * built and restored when it closes. Moving the clock is changing the
+ * offset; nothing sleeps. `RealDate` stays reachable for the real
+ * instant (restoring the clock, stamping the report), because
+ * `Date.now()` under the offset is the fixed clock.
+ *
+ * The offset is anchored at the real instant the clock is set, so the
+ * first read after setting is exactly the fixed instant; after that
+ * the fixed clock advances with real time, a few milliseconds past
+ * 10:00 by the time the review row is stamped. Two things depend on
+ * that: the stage is measured in whole minutes (0, then 3, then 6),
+ * where a few milliseconds never cross a boundary, and this script's
+ * own timeouts (`Date.now() + 15_000` in the navigation waits) still
+ * fire — a frozen clock would hang step 2. The exact-instant check is
+ * therefore a window: the stamp must fall within a second of 10:00.
+ */
+const RealDate = Date;
+/** Real instant at which the fixed clock was set. */
+let clockAnchoredAtRealMs = 0;
+/** The fixed instant the clock reads at `clockAnchoredAtRealMs`. */
+let clockAnchoredAtFixedMs: number | null = null;
+function realNowMs(): number {
+  return RealDate.now();
+}
+function fixedNowMs(): number {
+  if (clockAnchoredAtFixedMs === null) return RealDate.now();
+  return clockAnchoredAtFixedMs + Math.max(0, RealDate.now() - clockAnchoredAtRealMs);
+}
+class AuditDate extends RealDate {
+  constructor(value?: number | string | Date) {
+    super(value === undefined ? fixedNowMs() : (value as number));
+  }
+  static override now(): number {
+    return fixedNowMs();
+  }
+}
+function installAuditClock(): void {
+  clockAnchoredAtRealMs = RealDate.now();
+  (globalThis as unknown as { Date: DateConstructor }).Date = AuditDate as unknown as DateConstructor;
+}
+function restoreAuditClock(): void {
+  clockAnchoredAtFixedMs = null;
+  (globalThis as unknown as { Date: DateConstructor }).Date = RealDate;
+}
+/** Pin the process clock so it reads `instantMs` now, then advances. */
+function setAuditClock(instantMs: number): void {
+  clockAnchoredAtRealMs = RealDate.now();
+  clockAnchoredAtFixedMs = instantMs;
 }
 
 function seedEvidence(store: Store): void {
   const seenOn = new Date().toISOString().slice(0, 10);
   const rows: NewEvidence[] = [];
-  for (const model of [PHONE_CHECK.model, DECLINED_CHECK.model]) {
+  for (const model of [PHONE_CHECK.model, DECLINED_CHECK.model, WAITING_CHECK.model]) {
     const key = identify('phones', `${model} ${PHONE_CHECK.storage}`).key;
     MOCK_PRICES.forEach((priceCents, i) => {
       rows.push({
@@ -139,6 +267,18 @@ function seedEvidence(store: Store): void {
 async function buildSite(): Promise<Site> {
   const mediaDir = mkdtempSync(join(tmpdir(), 'eppic-journey-'));
   const mediaKey = Buffer.from(generateMediaKey(), 'hex');
+  // This process is the server, so its clock is ours to fix: the audit
+  // Date offset above, installed before the site is built. The waiting-
+  // page steps move the offset by the playbook's minutes instead of
+  // sleeping, and the fixed instant is the same weekday 10:00 the
+  // browser is pinned to, so the shop is open whatever time the
+  // walkthrough itself runs at. The Store keeps its default clock —
+  // `ValueReviews` reads the process Date, not the Store's — and
+  // `seedEvidence` stamps its `seenOn` from the offset date, which is
+  // fine: evidence seeded "today" differs from the real today only by
+  // the offset, and nothing reads a stage from it.
+  installAuditClock();
+  setAuditClock(AUDIT_WINDHOEK_10AM_UTC);
   const store = new Store(':memory:', { mediaDirectory: mediaDir, mediaKey });
   seedEvidence(store);
   const transport = new MemoryTransport();
@@ -174,6 +314,8 @@ async function buildSite(): Promise<Site> {
   built.server.listen(0, '127.0.0.1');
   await once(built.server, 'listening');
   const port = (built.server.address() as { port: number }).port;
+  // The router ensured this user when it was built.
+  const ownerUserId = built.router ? (store.owner()?.id ?? '') : '';
   return {
     origin: `http://127.0.0.1:${port}`,
     store,
@@ -181,6 +323,10 @@ async function buildSite(): Promise<Site> {
     built,
     mediaDir,
     mailed,
+    ownerUserId,
+    setClock: (instantMs: number) => {
+      setAuditClock(instantMs);
+    },
     close: async () => {
       try {
         await built.shutdown();
@@ -193,6 +339,7 @@ async function buildSite(): Promise<Site> {
         // already closed by shutdown when the store was not passed in — it was.
       }
       rmSync(mediaDir, { recursive: true, force: true });
+      restoreAuditClock();
     },
   };
 }
@@ -261,19 +408,20 @@ interface Browser {
 async function launchChromium(executable: string): Promise<Browser> {
   const { spawn } = await import('node:child_process');
   const profile = mkdtempSync(join(tmpdir(), 'eppic-journey-chrome-'));
-  const child = spawn(
-    executable,
-    [
-      '--headless',
-      '--remote-debugging-port=0',
-      `--user-data-dir=${profile}`,
-      '--no-first-run',
-      '--no-default-browser-check',
-      '--disable-extensions',
-      'about:blank',
-    ],
-    { stdio: ['ignore', 'ignore', 'pipe'] },
-  );
+  const args = [
+    '--headless',
+    '--remote-debugging-port=0',
+    `--user-data-dir=${profile}`,
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--disable-extensions',
+    'about:blank',
+  ];
+  // The sandbox: the browser is named by CHROME_PATH and needs --no-sandbox
+  // to start at all. Without the variable, a locally installed Chromium
+  // starts without it.
+  if (process.env['CHROME_PATH']) args.splice(2, 0, '--no-sandbox');
+  const child = spawn(executable, args, { stdio: ['ignore', 'ignore', 'pipe'] });
   const stop = () => {
     child.kill();
     // Chromium may still be writing as it closes.
@@ -323,6 +471,7 @@ class PageSession {
   readonly requestUrls: string[] = [];
   private readonly cdp: Cdp;
   private unsubscribe: () => void;
+  private clockScriptId: string | null = null;
   currentUrl = 'about:blank';
   loadCount = 0;
 
@@ -472,6 +621,90 @@ class PageSession {
       el.dispatchEvent(new Event('input', { bubbles: true }));
       el.dispatchEvent(new Event('click', { bubbles: true }));
       el.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+  }
+
+  /**
+   * Pin this page's clock to a fixed instant, for the waiting-page
+   * steps: a weekday at 10:00 in Windhoek. Virtual time
+   * (`Emulation.setVirtualTimePolicy`, as first tried — 'pause', then
+   * 'pauseIfNetworkFetchesPending' with a small budget) froze the load
+   * event and hung every pinned navigation at step 10, so the clock is
+   * pinned instead with a `Date` override evaluated on every new
+   * document: the page's own scripts see the fixed instant, timers run
+   * on the real clock, and navigations complete. The stage is moved by
+   * advancing the fixed instant (`pinClockToMondayTen` again, with the
+   * moved instant) and reloading, never by sleeping. Page-scoped, so it
+   * is set on the target that needs it.
+   */
+  async pinClockToMondayTen(instantMs: number = AUDIT_WINDHOEK_10AM_UTC): Promise<void> {
+    if (this.clockScriptId) {
+      await this.s('Page.removeScriptToEvaluateOnNewDocument', { identifier: this.clockScriptId }).catch(() => {});
+      this.clockScriptId = null;
+    }
+    await this.s('Runtime.addBinding', { name: '__eppicAuditClock' }).catch(() => {});
+    const added = await this.s('Page.addScriptToEvaluateOnNewDocument', {
+      source: `(() => {
+        const FIXED_MS = ${Math.trunc(instantMs)};
+        const RealDate = Date;
+        class AuditDate extends RealDate {
+          constructor(...args) {
+            super(...(args.length ? args : [FIXED_MS]));
+          }
+          static now() { return FIXED_MS; }
+        }
+        Object.defineProperty(window, 'Date', { value: AuditDate, configurable: true, writable: true });
+      })()`,
+    });
+    this.clockScriptId = typeof added?.identifier === 'string' ? added.identifier : null;
+    // Stamp the already-open document too, so a reload is not needed
+    // just to pin: evaluating the same override now.
+    await this.evaluate(`(() => {
+      const FIXED_MS = ${Math.trunc(instantMs)};
+      const RealDate = Date;
+      class AuditDate extends RealDate {
+        constructor(...args) { super(...(args.length ? args : [FIXED_MS])); }
+        static now() { return FIXED_MS; }
+      }
+      Object.defineProperty(window, 'Date', { value: AuditDate, configurable: true, writable: true });
+      return true;
+    })()`).catch(() => false);
+  }
+
+  /** Move the pinned browser clock by evaluating a fresh fixed instant. */
+  async moveClockTo(instantMs: number): Promise<void> {
+    await this.pinClockToMondayTen(instantMs);
+  }
+
+  /**
+   * Hand the page back to the real clock after a pinned step: remove the
+   * new-document script so later documents get the platform Date again,
+   * and reload the current one under it.
+   */
+  async unpinClock(): Promise<void> {
+    if (this.clockScriptId) {
+      await this.s('Page.removeScriptToEvaluateOnNewDocument', { identifier: this.clockScriptId }).catch(() => {});
+      this.clockScriptId = null;
+    }
+    await this.s('Runtime.removeBinding', { name: '__eppicAuditClock' }).catch(() => {});
+  }
+
+  /**
+   * Put a real file into a file input, the way a file picker would, and
+   * submit that input's form: `DOM.setFileInputFiles` needs the node's
+   * backend id, and setting the files fires no submit on its own.
+   * `filePath` must be a path the browser process can read.
+   */
+  async uploadFile(inputSelector: string, filePath: string): Promise<void> {
+    const { root } = await this.s('DOM.getDocument');
+    const { nodeIds } = await this.s('DOM.querySelectorAll', { nodeId: root.nodeId, selector: inputSelector });
+    if (!nodeIds?.length) throw new Error(`no file input ${inputSelector}`);
+    for (const nodeId of nodeIds) {
+      await this.s('DOM.setFileInputFiles', { files: [filePath], nodeId });
+    }
+    await this.evaluate(`(() => {
+      const el = document.querySelector(${JSON.stringify(inputSelector)});
+      el?.form?.requestSubmit ? el.form.requestSubmit() : el.scrollIntoView({ block: 'center' });
     })()`);
   }
 
@@ -639,7 +872,7 @@ async function ownerSays(site: Site, text: string): Promise<void> {
 
 function reviewForCheck(site: Site, checkId: string) {
   return site.store.db.prepare('SELECT * FROM value_reviews WHERE check_id = ?').get(checkId) as
-    | { id: string; reference: string; status: string; phone: string | null }
+    | { id: string; reference: string; status: string; phone: string | null; created_at: string }
     | undefined;
 }
 
@@ -661,6 +894,17 @@ interface JourneyContext {
   declinedReference: string | null;
   mailerLink: string | null;
   applicationUrl: string;
+  /**
+   * The verified application page (`/application/<id>`) reached in step
+   * 7. Step 6 sets `applicationUrl` to the sign-up page the accept
+   * lands on; steps 12-13 must open the verified page, not that one.
+   */
+  verifiedApplicationUrl: string;
+  /** The waiting-page check (steps 10-11) and its owner reference. */
+  waitingCheckId: string | null;
+  waitingReference: string | null;
+  /** The made-up upload files, written under outDir, removed at the end. */
+  uploadFilesDir: string;
 }
 
 async function captureStep(
@@ -801,6 +1045,10 @@ async function runViewport(viewport: Viewport, outDir: string, browser: Browser)
     declinedReference: null,
     mailerLink: null,
     applicationUrl: '',
+    verifiedApplicationUrl: '',
+    waitingCheckId: null,
+    waitingReference: null,
+    uploadFilesDir: mkdtempSync(join(tmpdir(), `eppic-journey-${viewport.name}-uploads-`)),
   };
   const results: StepResult[] = [];
   const shot = (n: number, slug: string) => `${String(n).padStart(2, '0')}-${viewport.name}-${slug}.png`;
@@ -873,26 +1121,34 @@ async function runViewport(viewport: Viewport, outDir: string, browser: Browser)
       }),
     );
 
-    // 4. Leave a phone number on the page.
+    // 4. Leave a phone number on the page. The site clock is fixed at
+    //    weekday 10:00 (see buildSite), so the shop is open and the
+    //    playbook's ask-phone wait applies: move both clocks to just
+    //    past it, then the page's own form — the customer's real path.
     results.push(
       await runStep(ctx, 4, 'Leave a phone number on the waiting page', shot(4, 'phone-given'), async () => {
         if (!ctx.checkId) return ['skipped: step 3 produced no check id'];
         const reviewUrl = `${site.origin}/value/${ctx.checkId}`;
-        if (!page.currentUrl.includes(`/value/${ctx.checkId}`)) await page.navigate(reviewUrl);
         const problems: string[] = [];
+        await page.unpinClock().catch(() => {});
+        const askAfter = getRules().playbook.website.reviewWait.askPhoneAfterMinutes;
+        const reviewForWait = reviewForCheck(site, ctx.checkId);
+        const createdMs = reviewForWait ? Date.parse(reviewForWait.created_at) : NaN;
+        if (Number.isFinite(createdMs)) {
+          const at = createdMs + askAfter * 60_000;
+          site.setClock(at);
+          await page.pinClockToMondayTen(at);
+        }
+        await page.navigate(reviewUrl);
+        await sleep(200);
         const hasPhoneForm = await page
           .evaluate<boolean>(`Boolean(document.querySelector('input[name="phone"]'))`)
           .catch(() => false);
         if (!hasPhoneForm) {
-          // Before the playbook's ask-phone wait (3 minutes, or outside
-          // opening hours) the phone form is offered at once; if the shop
-          // is open and the wait has not elapsed the page says so and the
-          // form appears later. Record the number directly through the
-          // same endpoint the form posts to, so the journey can continue:
-          // the owner's reply is what the customer is waiting for either way.
-          // The step still fails on the missing form, because that is a
-          // real finding for the Chief of Staff.
-          problems.push('waiting page offers no phone-number form yet (playbook ask-phone wait not elapsed, shop open)');
+          // Even past the ask-phone wait the page offered no form: record
+          // the number directly through the same endpoint the form posts
+          // to, so the journey can continue, and fail the step on it.
+          problems.push(`waiting page offers no phone-number form even past the playbook's ${askAfter}-minute ask-phone wait`);
           const review = ctx.checkId ? reviewForCheck(site, ctx.checkId) : undefined;
           if (review) {
             await fetch(`${site.origin}/value/${ctx.checkId}/phone`, {
@@ -909,6 +1165,7 @@ async function runViewport(viewport: Viewport, outDir: string, browser: Browser)
           await page.click('form[action*="/phone"] button[type="submit"]');
           await sleep(300);
         }
+        await page.unpinClock().catch(() => {});
         const review = ctx.checkId ? reviewForCheck(site, ctx.checkId) : undefined;
         if (!review) problems.push('no value review found for this check');
         else {
@@ -1008,6 +1265,10 @@ async function runViewport(viewport: Viewport, outDir: string, browser: Browser)
         await page.navigate(accessUrl);
         await page.click('form button.btn-primary');
         await sleep(400);
+        // Verified: the browser is now on the application page itself
+        // (`/application/<id>`). Capture it for steps 12-13 — step 6's
+        // `applicationUrl` is the sign-up page, which has no uploads.
+        ctx.verifiedApplicationUrl = page.currentUrl;
         const verifiedText = await page.bodyText();
         if (!/About your item|Your progress|application/i.test(verifiedText))
           problems.push(`verified application page did not open: ${page.currentUrl}`);
@@ -1065,6 +1326,263 @@ async function runViewport(viewport: Viewport, outDir: string, browser: Browser)
       }),
     );
 
+    // 10. Waiting page during opening hours, both clocks fixed at a
+    //     weekday 10:00 in Windhoek: the phone ask after the playbook's
+    //     first wait, the explanation after the second. The server clock
+    //     is the one `buildSite` installed in the Store (buildServer
+    //     passes no `now` to the value checker, so the review row's
+    //     created_at is the stamp the stage is measured from, and the
+    //     stage's `now` is the process Date this script also fixes);
+    //     the browser clock is pinned with a Date override. Advancing
+    //     both by the minutes under test and reloading *moves* the
+    //     clock — nothing sleeps for minutes. If the row was not stamped
+    //     at the fixed instant the step says so, rather than pretending
+    //     the stage was reached by waiting.
+    results.push(
+      await runStep(ctx, 10, 'Waiting page in opening hours: phone ask after 3 minutes, explanation after 5', shot(10, 'waiting-5min'), async () => {
+        const problems: string[] = [];
+        const rules = getRules();
+        const askAfter = rules.playbook.website.reviewWait.askPhoneAfterMinutes;
+        const explainAfter = rules.playbook.website.reviewWait.explainAfterMinutes;
+        const submittedAt = AUDIT_WINDHOEK_10AM_UTC;
+        await page.unpinClock().catch(() => {});
+        site.setClock(submittedAt);
+        await page.pinClockToMondayTen(submittedAt);
+        // A second uncleared phone, distinct from step 3's and step 8's, so
+        // its review is pending and unapproved-memory-free.
+        await page.navigate(`${site.origin}/value?category=phones`);
+        await fillPhonesForm(page, WAITING_CHECK);
+        await page.click('form button[type="submit"]');
+        await sleep(500);
+        const checkId = checkIdFromUrl(page.currentUrl);
+        if (!checkId) {
+          await page.unpinClock().catch(() => {});
+          site.setClock(realNowMs());
+          return [`waiting-page check produced no id: ${page.currentUrl}`];
+        }
+        ctx.waitingCheckId = checkId;
+        // The fire-and-forget owner notification may take a moment.
+        let review = reviewForCheck(site, checkId);
+        for (let i = 0; i < 10 && !review; i++) {
+          await sleep(200);
+          review = reviewForCheck(site, checkId);
+        }
+        if (!review) {
+          await page.unpinClock().catch(() => {});
+          site.setClock(realNowMs());
+          return ['no value review opened for the waiting-page check'];
+        }
+        ctx.waitingReference = review.reference;
+        const reviewUrl = `${site.origin}/value/${checkId}`;
+        // Move both clocks to `submittedAt + minutesAgo` and reload: the
+        // stage is decided from (now - created_at), so this is exactly
+        // the customer having waited that long. The created_at check
+        // keeps the step honest if the row was stamped some other way:
+        // the anchored clock advances with real time, so the stamp is
+        // within a second of 10:00 rather than exactly on it.
+        const createdMs = Date.parse(review.created_at);
+        if (Math.abs(createdMs - submittedAt) > 1_000)
+          problems.push(`review was stamped ${review.created_at}, not within a second of the fixed 10:00 instant (${new RealDate(submittedAt).toISOString()}) — the fixed server clock did not stamp it`);
+        // Anchor on the stamp itself, not the nominal 10:00: the
+        // anchored clock advances with real time between the anchor
+        // and the request, so the stamp is a few milliseconds past it
+        // and created + N minutes is exactly N minutes waited.
+        const waitMinutes = (minutesAgo: number) => {
+          const at = (Number.isFinite(createdMs) ? createdMs : submittedAt) + minutesAgo * 60_000;
+          site.setClock(at);
+          return page.moveClockTo(at);
+        };
+        // Just submitted, shop open: the checking stage, and too early for the
+        // phone form (the first wait has not elapsed).
+        await page.reload();
+        await sleep(200);
+        let text = await page.bodyText();
+        const closedEarly = /will review this when we're open/i.test(text);
+        if (!closedEarly) {
+          if (!/team is checking your figure/i.test(text))
+            problems.push('fresh waiting page does not say our team is checking the figure');
+          if (/name="phone"/.test(text) || /Send my result on WhatsApp/.test(text))
+            problems.push('phone form is offered before the playbook ask-phone wait has elapsed');
+        }
+        // Past the first wait: the phone form appears, still 'checking'.
+        await waitMinutes(askAfter);
+        await page.navigate(reviewUrl);
+        await sleep(200);
+        text = await page.bodyText();
+        if (/will review this when we're open/i.test(text)) {
+          problems.push('shop reads as closed at a weekday 10:00 in Windhoek, so the 3/5-minute stages cannot be reached');
+        } else {
+          if (!/Send my result on WhatsApp|WhatsApp number/i.test(text))
+            problems.push(`after ${askAfter} minutes the page offers no WhatsApp phone form`);
+          // Past the second wait: the explanation.
+          await waitMinutes(explainAfter + 1);
+          await page.navigate(reviewUrl);
+          await sleep(200);
+          text = await page.bodyText();
+          if (!/estimate will follow once reviewed/i.test(text))
+            problems.push(`after ${explainAfter + 1} minutes the page does not explain that the estimate follows once reviewed`);
+          if (/N\$\d/.test(text)) problems.push('a N$ figure is shown while still waiting');
+        }
+        await page.unpinClock().catch(() => {});
+        site.setClock(realNowMs());
+        return problems;
+      }),
+    );
+
+    // 11. The owner approves while the customer waits on that same page:
+    //     the page (reloaded, still the pinned clock) shows the three figures,
+    //     and the phone given earlier is what the sign-up reuses. Both
+    //     clocks stay where step 10 left them (past the second wait), so
+    //     the customer is still waiting when Lukas answers.
+    results.push(
+      await runStep(ctx, 11, 'Owner approves while customer waits; figures appear on the same page', shot(11, 'waiting-approved'), async () => {
+        const problems: string[] = [];
+        if (!ctx.waitingCheckId || !ctx.waitingReference) return ['skipped: step 10 produced no waiting check'];
+        const reviewUrl = `${site.origin}/value/${ctx.waitingCheckId}`;
+        const explainAfter = getRules().playbook.website.reviewWait.explainAfterMinutes;
+        const stillWaitingAt = AUDIT_WINDHOEK_10AM_UTC + (explainAfter + 1) * 60_000;
+        site.setClock(stillWaitingAt);
+        await page.pinClockToMondayTen(stillWaitingAt);
+        await page.navigate(reviewUrl);
+        await sleep(200);
+        // Leave the number through the page's own form if it is showing
+        // (it is, past the second wait); otherwise through the same
+        // endpoint, so the approval below has a number to send to.
+        const hasPhoneForm = await page.evaluate<boolean>(`Boolean(document.querySelector('input[name="phone"]'))`).catch(() => false);
+        if (hasPhoneForm) {
+          await page.fill('input[name="phone"]', CUSTOMER_PHONE);
+          await page.click('form[action*="/phone"] button[type="submit"]');
+          await sleep(300);
+        } else {
+          await fetch(`${site.origin}/value/${ctx.waitingCheckId}/phone`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/x-www-form-urlencoded', origin: site.origin },
+            body: new URLSearchParams({ phone: CUSTOMER_PHONE }),
+            redirect: 'manual',
+          }).catch(() => {});
+        }
+        const ownerBefore = site.transport.to(OWNER_PHONE).join('\n').length;
+        await ownerSays(site, `APPROVE ${ctx.waitingReference}`);
+        void ownerBefore;
+        const reviews = new ValueReviews(site.store, getRules(), { publicBaseUrl: site.origin });
+        const decided = reviews.byReference(ctx.waitingReference);
+        if (decided?.status !== 'verified')
+          problems.push(`waiting review status after APPROVE is ${decided?.status ?? '(missing)'}`);
+        const ownerMessages = site.transport.to(OWNER_PHONE).join('\n');
+        if (!ownerMessages.includes(`Verified ${ctx.waitingReference}`))
+          problems.push('owner did not get a confirmation of the verified waiting figure');
+        await page.reload();
+        await sleep(300);
+        const text = await page.bodyText();
+        for (const label of ['Estimated current market value', 'Estimated pawn loan', 'Estimated purchase offer']) {
+          if (!text.toLowerCase().includes(label.toLowerCase())) problems.push(`page after approval is missing "${label}"`);
+        }
+        if (!/N\$\d/.test(text)) problems.push('page after approval shows no N$ figure');
+        await page.unpinClock().catch(() => {});
+        site.setClock(realNowMs());
+        return problems;
+      }),
+    );
+
+    // 12. Every document and photo kind the application asks for, uploaded
+    //     through the page's own file input with small made-up images.
+    results.push(
+      await runStep(ctx, 12, 'Upload every document and photo kind the application asks for', shot(12, 'uploaded'), async () => {
+        const problems: string[] = [];
+        if (!ctx.verifiedApplicationUrl) return ['skipped: step 7 produced no verified application page'];
+        await page.navigate(ctx.verifiedApplicationUrl);
+        await sleep(200);
+        const kinds = await page.evaluate<string[]>(`(() => {
+          const sel = document.querySelector('#kind');
+          return sel ? [...sel.options].map((o) => o.value) : [];
+        })()`).catch(() => [] as string[]);
+        if (!kinds.length) return ['application page offers no upload kinds (no #kind select)'];
+        const applicationId = /\/application\/([a-f0-9-]{36})/.exec(ctx.verifiedApplicationUrl)?.[1] ?? null;
+        if (!applicationId) return [`cannot read the application id from ${ctx.verifiedApplicationUrl}`];
+        const filePath = join(ctx.uploadFilesDir, 'audit-photo.png');
+        writeFileSync(filePath, TINY_PNG);
+        for (const kind of kinds) {
+          await page.navigate(ctx.verifiedApplicationUrl);
+          await sleep(150);
+          await page.select('#kind', kind).catch((error) => problems.push(`kind ${kind}: cannot choose it (${error instanceof Error ? error.message : String(error)})`));
+          const before = (site.store.db.prepare('SELECT COUNT(*) n FROM web_application_uploads WHERE application_id = ? AND kind = ?').get(applicationId, kind) as { n: number }).n;
+          await page.uploadFile('#file', filePath);
+          await sleep(400);
+          const after = (site.store.db.prepare('SELECT COUNT(*) n FROM web_application_uploads WHERE application_id = ? AND kind = ?').get(applicationId, kind) as { n: number }).n;
+          if (after <= before) {
+            const text = await page.bodyText();
+            problems.push(`uploading kind "${kind}" stored nothing (${/Unsupported|not accepted|Choose a valid|Invalid/i.test(text) ? 'page says the file was rejected' : 'no rejection wording seen'})`);
+          }
+        }
+        await page.navigate(ctx.verifiedApplicationUrl);
+        const text = await page.bodyText();
+        if (!/received/i.test(text)) problems.push('application page does not list any upload as received');
+        if (/still needed/i.test(text) && kinds.every((k) => /received/i.test(text))) {
+          // Outstanding answers may remain; only the uploaded documents must
+          // no longer be listed as needed. Checked kind by kind in the DB:
+          const missing = (site.store.db.prepare('SELECT kind FROM web_application_uploads WHERE application_id = ?').all(applicationId) as { kind: string }[])
+            .map((r) => r.kind);
+          for (const kind of kinds) if (!missing.includes(kind)) problems.push(`kind "${kind}" still has no stored upload at the end`);
+        }
+        return problems;
+      }),
+    );
+
+    // 13. "Send for review": the customer sees the sent state, and the owner
+    //     (staff applications list + detail) sees the submitted application
+    //     with its uploads. A submitted application notifies nobody on
+    //     WhatsApp — that absence is reported, not hidden.
+    results.push(
+      await runStep(ctx, 13, 'Send for review; customer and owner views after', shot(13, 'sent-for-review'), async () => {
+        const problems: string[] = [];
+        if (!ctx.verifiedApplicationUrl) return ['skipped: step 7 produced no verified application page'];
+        const applicationId = /\/application\/([a-f0-9-]{36})/.exec(ctx.verifiedApplicationUrl)?.[1] ?? null;
+        if (!applicationId) return [`cannot read the application id from ${ctx.verifiedApplicationUrl}`];
+        await page.navigate(ctx.verifiedApplicationUrl);
+        await sleep(200);
+        // Save first (the site says to), then press Send for review itself.
+        await page.select('#visit', 'shop').catch(() => {});
+        await page.click('button[name="intent"][value="save"]');
+        await sleep(300);
+        await page.click('button[name="intent"][value="submit"]');
+        await sleep(400);
+        const row = site.store.db.prepare('SELECT status FROM web_applications WHERE id = ?').get(applicationId) as { status: string } | undefined;
+        if (row?.status !== 'submitted')
+          problems.push(`application status after Send for review is ${row?.status ?? '(missing)'}`);
+        let text = await page.bodyText();
+        if (!/Sent for review/i.test(text)) problems.push('customer page does not say the application was sent for review');
+        // The owner side: the staff applications list and detail, driven
+        // through the browser with a real staff link, showing the submitted
+        // application, its uploads, and a review stage that approves nothing.
+        if (!site.ownerUserId) {
+          problems.push('no owner user to mint a staff link from');
+        } else {
+          const { token } = site.store.issueStaffToken(site.ownerUserId, 'journey walkthrough');
+          await page.navigate(`${site.origin}/staff/${token}/applications`);
+          await sleep(200);
+          text = await page.bodyText();
+          if (!text.includes(CUSTOMER_NAME)) problems.push('staff applications list does not show the customer');
+          if (!/submitted/i.test(text)) problems.push('staff applications list does not show the application as submitted');
+          await page.navigate(`${site.origin}/staff/${token}/applications/${applicationId}`);
+          await sleep(200);
+          text = await page.bodyText();
+          if (!/submitted/i.test(text)) problems.push('staff detail page does not show the application as submitted');
+          if (!/received \d+ bytes|bytes\)/.test(text) && !/Evidence/.test(text))
+            problems.push('staff detail page does not list the uploaded evidence');
+          if (/approved/i.test(text) && !/not.*approved|approves nothing|does not approve/i.test(text))
+            problems.push('staff detail page suggests the application was approved');
+        }
+        // What the owner is *told*: a submitted application notifies nobody
+        // on WhatsApp today. Record it plainly in the step's problems so it
+        // is a visible finding, not a silent pass.
+        const ownerMessages = site.transport.to(OWNER_PHONE).join('\n');
+        const notified = /submitted|sent for review|application/i.test(ownerMessages.split('Verified').pop() ?? '');
+        if (!notified)
+          problems.push('owner gets no WhatsApp message when an application is sent for review (staff pages only)');
+        return problems;
+      }),
+    );
+
     // 9. Legal / contact / office pages, if they exist.
     results.push(
       await runStep(ctx, 9, 'Legal, contact and office pages if they exist', shot(9, 'legal-office'), async () => {
@@ -1102,6 +1620,7 @@ async function runViewport(viewport: Viewport, outDir: string, browser: Browser)
     } catch {
       // target already gone
     }
+    rmSync(ctx.uploadFilesDir, { recursive: true, force: true });
     await site.close();
   }
   return results;
