@@ -32,6 +32,7 @@ import { chooseCategoryPage, collectionPage, landingPage, outcomePage, questions
 import { Sales } from './book/sale.ts';
 import { formatAmount } from './money.ts';
 import { sameOrigin } from './web/origin.ts';
+import { searchEnginesRequest } from './web/search-engines.ts';
 import { dataDeletionPage, privacyPage, termsPage } from './web/legal.ts';
 import { log, logError, logStartupConfiguration, redactPhone, describeSecret } from './log.ts';
 import { describeWebhookFields } from './webhook-fields.ts';
@@ -228,6 +229,8 @@ async function handleRequest(
   if (request.method === 'GET' && url.pathname === '/health') {
     return respond(response, 200, 'ok');
   }
+
+  if (searchEnginesRequest(request, response, url, config.publicBaseUrl)) return;
 
   if (url.pathname === '/webhooks/twilio' && request.method === 'POST' && twilioTransport && config.twilio) {
     if (request.headers['content-type']?.split(';')[0]?.trim() !== 'application/x-www-form-urlencoded') {
