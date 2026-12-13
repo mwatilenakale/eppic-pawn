@@ -222,7 +222,7 @@ function benchmarkCard(store: Store, rules: Rules, token: string, hidden: string
   const pct = (value: number | null) => value === null ? '—' : `${value}%`;
 
   const table = latest ? `<p class="muted">Last run ${esc(latest.at.slice(0, 16).replace('T', ' '))} UTC.${acceptedAsSuggested ? ` ${acceptedAsSuggested} approval${acceptedAsSuggested === 1 ? '' : 's'} left out because the suggested figure was taken unchanged (it would test the engine against itself).` : ''}</p>
-<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px;text-align:left"><thead><tr><th>Category</th><th>Real prices</th><th>Median error</th><th>Over by 20%+</th><th>Coverage</th><th>Result</th></tr></thead><tbody>
+<div class="table-box" tabindex="0" aria-label="Accuracy test results"><table class="bench-table"><thead><tr><th>Category</th><th>Real prices</th><th>Median error</th><th>Over by 20%+</th><th>Coverage</th><th>Result</th></tr></thead><tbody>
 ${latest.categories.map((row) => `<tr><td>${esc(row.label)}</td><td>${row.eligible} of ${row.sampleNeeded}${row.tooOld ? ` (+${row.tooOld} too old)` : ''}</td>
 <td>${pct(row.medianErrorPct)} <span class="muted">≤ ${row.thresholds.maxMedianErrorPct}%</span></td>
 <td>${pct(row.overvaluationRatePct)} <span class="muted">≤ ${row.thresholds.maxOvervaluationRatePct}%</span></td>
@@ -257,7 +257,7 @@ ${table}
 <button class="btn btn-secondary">Save the list</button></form>
 
 ${entered.length ? `<h3 style="margin-top:var(--space-6)">Entered recently</h3><ul class="plain">${entered.map((row) => `<li><form method="post" action="/staff/${esc(token)}/prices/benchmark" style="margin:0">${hidden}<input type="hidden" name="action" value="withdraw"><input type="hidden" name="case" value="${esc(row.id)}">
-${esc(row.description)} (${esc(row.category_slug)}) — ${esc(formatAmount(row.real_cents))}, ${esc(row.happened_on)} <button class="btn btn-ghost" style="width:auto;min-height:0;padding:2px 8px">Withdraw</button></form></li>`).join('')}</ul>` : ''}
+${esc(row.description)} (${esc(row.category_slug)}) — ${esc(formatAmount(row.real_cents))}, ${esc(row.happened_on)} <button class="btn btn-ghost withdraw-btn" style="width:auto">Withdraw</button></form></li>`).join('')}</ul>` : ''}
 </div>`;
 }
 
@@ -327,6 +327,31 @@ ${last.searched.length ? `<ul class="plain">${last.searched.map((row) => `<li>${
   return `<div class="card"><h2>Overnight price refresh</h2>${lastText}${dueText}</div>`;
 }
 
+/**
+ * Phone comfort for this staff page only (theme.ts is shared with the
+ * public site). The page never scrolls sideways: the benchmark table
+ * scrolls inside its own box, keeping every column and figure intact, and
+ * long words in lists wrap. Links and the small Withdraw button get a
+ * 44px tap height. Dates and amounts use tabular figures so they line up.
+ */
+const STAFF_PRICES_CSS = `
+html, body { overflow-x: clip; }
+.back-link { display: inline-flex; align-items: center; min-height: 44px; padding: 6px 2px; }
+.table-box { overflow-x: auto; -webkit-overflow-scrolling: touch; max-width: 100%; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); }
+.bench-table { width: 100%; min-width: 560px; border-collapse: collapse; font-size: 14px; text-align: left; font-variant-numeric: tabular-nums; }
+.table-box .bench-table th, .table-box .bench-table td { padding: 8px 10px; vertical-align: top; overflow-wrap: anywhere; }
+.table-box .bench-table th { white-space: nowrap; }
+.withdraw-btn { width: auto; min-height: 44px; padding: 10px 14px; margin-left: 6px; }
+.price-list li { overflow-wrap: anywhere; }
+.price-amount { font-variant-numeric: tabular-nums; }
+.price-date { font-variant-numeric: tabular-nums; }
+a.source-link { display: inline-flex; align-items: center; min-height: 44px; padding: 4px 2px; }
+@media (max-width: 420px) {
+  .container { padding: var(--space-3); }
+  .card { padding: var(--space-4); }
+}
+`;
+
 function render(store: Store, rules: Rules, user: User, token: string, done: string, refresh: NightlyRefresh | null = null): string {
   const owner = can(user, 'approvals.decide');
   const hidden = `<input type="hidden" name="csrf" value="${esc(token)}">`;
@@ -337,7 +362,8 @@ function render(store: Store, rules: Rules, user: User, token: string, done: str
   const sources = Object.entries(SOURCES).map(([value, source]) => `<option value="${value}">${esc(source.label)}</option>`).join('');
 
   return page('Prices', `
-<p><a href="/staff/${esc(token)}">← Today</a></p>
+<style>${STAFF_PRICES_CSS}</style>
+<p><a class="back-link" href="/staff/${esc(token)}">← Today</a></p>
 <h1>Prices</h1>
 <p>Real prices — what things are listed for, and what we sold for — make the suggested loans better. Nothing here is shown to a customer or approves anything.</p>
 ${done === 'add' ? '<p class="card"><strong>Saved.</strong> That price will be used for the next valuation of the same item.</p>' : ''}
@@ -381,7 +407,7 @@ ${owner ? `<div class="card"><h2>Record a sale</h2>${onSale.length === 0 ? '<p>N
 <button class="btn btn-secondary">Mark sold</button></form>`).join('')}</div>` : ''}
 
 <h2>Latest prices on record</h2>
-${latest.length === 0 ? '<p>None yet.</p>' : `<ul class="plain">${latest.map((row) => `<li>${esc(row.seen_on)} · <strong>${row.currency === 'ZAR' ? 'R' : 'N$'}${(row.price_cents / 100).toLocaleString('en-US', { maximumFractionDigits: 0 })}</strong> ${esc(row.kind === 'our-sale' ? 'we sold' : row.kind)} · ${esc(row.title)} · ${row.url ? `<a href="${esc(row.url)}" rel="noopener noreferrer nofollow">${esc(row.source_name)}</a>` : esc(row.source_name)}</li>`).join('')}</ul>`}
+${latest.length === 0 ? '<p>None yet.</p>' : `<ul class="plain price-list">${latest.map((row) => `<li><span class="price-date">${esc(row.seen_on)}</span> · <strong class="price-amount">${row.currency === 'ZAR' ? 'R' : 'N$'}${(row.price_cents / 100).toLocaleString('en-US', { maximumFractionDigits: 0 })}</strong> ${esc(row.kind === 'our-sale' ? 'we sold' : row.kind)} · ${esc(row.title)} · ${row.url ? `<a class="source-link" href="${esc(row.url)}" rel="noopener noreferrer nofollow">${esc(row.source_name)}</a>` : esc(row.source_name)}</li>`).join('')}</ul>`}
 `, rules.playbook.whatsapp);
 }
 

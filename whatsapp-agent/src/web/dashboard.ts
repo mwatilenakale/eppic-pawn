@@ -29,6 +29,8 @@ export function dashboardPage(dashboard: Dashboard, staffName: string, canSeeTot
   return shell(
     'Today — Eppic Pawn Shop',
     `
+${unhandledInbound(dashboard)}
+
 <div class="dash-head">
   <h1>Today</h1>
   <span class="muted">${escapeHtml(dashboard.today.date)} · ${escapeHtml(staffName.split(' ')[0] ?? staffName)}</span>
@@ -102,7 +104,7 @@ ${section(
 
 <div class="section">
   <h2>In the shop</h2>
-  ${inspectionsUrl ? `<p><a href="${escapeHtml(inspectionsUrl)}">Open inspection queue</a></p>` : ''}
+  ${inspectionsUrl ? `<p><a class="queue-link" href="${escapeHtml(inspectionsUrl)}">Open inspection queue</a></p>` : ''}
   <div class="rows">
     <div class="row">
       <div class="row-top"><span class="row-who">Inspections to do</span><span class="row-when">${dashboard.inspections.waiting}</span></div>
@@ -113,9 +115,7 @@ ${section(
 
 ${canSeeTotals ? book(dashboard) : ''}
 
-${unhandledInbound(dashboard)}
-
-<div class="section"><h2>Collection messages</h2>
+<div class="section collection-notices"><h2>Collection messages</h2>
 <p>${dashboard.collectionNotices.reminders} reminders waiting to go · ${dashboard.collectionNotices.final} final notices waiting to go today</p>
 <p>${dashboard.collectionNotices.missedFinal} final-notice dates missed; manual review only, no late messages.</p>
 <p>${dashboard.collectionNotices.needsReview} sends need review (failed or delivery unknown).</p>
@@ -267,10 +267,10 @@ function book(dashboard: Dashboard): string {
         (line) => `<div class="row ${modifier}">
       <div class="row-top">
         <span class="row-who">${escapeHtml(line.customer?.name ?? 'Unknown')}</span>
-        <span class="row-when">${escapeHtml(formatAmount(line.owedCents))}</span>
+        <span class="row-when amount">${escapeHtml(formatAmount(line.owedCents))}</span>
       </div>
       <div class="row-meta"><span class="ref">${escapeHtml(referenceFor(line.loan.id))}</span>
-        · due ${escapeHtml(line.loan.due_date)}${
+        · due <span class="date">${escapeHtml(line.loan.due_date)}</span>${
         line.daysPastGrace > 0 ? ` · ${line.daysPastGrace} days past grace` : ''
       }</div>
     </div>`,
@@ -303,6 +303,35 @@ function waited(hours: number): string {
   return days === 1 ? '1 day' : `${days} days`;
 }
 
+/**
+ * Phone comfort for the staff pages, kept here rather than in theme.ts so
+ * this page's CSS cannot drift the public site. Nothing wider than the
+ * screen: long names, references, phone numbers and amounts wrap in place
+ * instead of pushing the page sideways. Tap targets that are links get a
+ * 44px hit area; the small muted meta text was 12px, the printed minimum
+ * here is 13px and amounts and dates stay tabular so they line up.
+ */
+const STAFF_PHONE_CSS = `
+html, body { overflow-x: clip; max-width: 100%; }
+.row { min-width: 0; }
+.row-top, .row-who, .row-what, .row-meta { min-width: 0; overflow-wrap: anywhere; }
+.ref, .row-meta { overflow-wrap: anywhere; }
+.row-meta { font-size: 13px; }
+.row-when { font-size: 13px; flex-shrink: 0; }
+.row-when.amount { font-size: 15px; font-weight: 700; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.date { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tile-value { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.chip-missing { color: var(--danger); font-weight: 600; }
+.chip-have { color: var(--success); font-weight: 600; }
+a.queue-link { display: inline-flex; align-items: center; min-height: 44px; padding: 6px 2px; }
+.collection-notices p { margin-top: var(--space-2); }
+@media (max-width: 420px) {
+  .container { padding: var(--space-3); }
+  .row { padding: var(--space-3); }
+  .tile { padding: var(--space-3); }
+}
+`;
+
 function shell(title: string, body: string): string {
   return `<!doctype html>
 <html lang="en">
@@ -312,7 +341,7 @@ function shell(title: string, body: string): string {
 <title>${escapeHtml(title)}</title>
 <meta name="robots" content="noindex, nofollow">
 <meta name="color-scheme" content="dark">
-<style>${THEME}${DASHBOARD_CSS}</style>
+<style>${THEME}${DASHBOARD_CSS}${STAFF_PHONE_CSS}</style>
 </head>
 <body><div class="container">
 ${body}
