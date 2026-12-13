@@ -1273,6 +1273,25 @@ export const MIGRATIONS: string[] = [
   `
   ALTER TABLE value_reviews ADD COLUMN owner_notified_at TEXT;
   `,
+
+  // 35 — a random secret per value check, set as a HttpOnly cookie on first
+  // submission and stored only as its SHA-256 hash. It lets that browser
+  // replace the WhatsApp number on the saved link; anyone with the link may
+  // give the first number. Old checks have no secret and stay as they were.
+  `
+  ALTER TABLE value_checks ADD COLUMN secret_hash TEXT;
+  `,
+
+  // 36 — which parts of the request in 34 reached Lukas, so a part that failed is
+  // sent again — and only that part — when he next writes:
+  //   buttons: the one-tap buttons went out
+  //   photos:  every photo count sent so far, e.g. "2" of 3 — resuming, not
+  //            restarting, so a photo already delivered is not sent twice
+  // NULL on rows before this: the request is complete as far as they go (see
+  // ValueReviews.ownerDelivery), so old rows keep working exactly as before.
+  `
+  ALTER TABLE value_reviews ADD COLUMN owner_delivery TEXT;
+  `,
 ];
 
 

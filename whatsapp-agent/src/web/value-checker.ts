@@ -32,7 +32,7 @@
  * 3 new searches a day (valuator/standards.ts, PUBLIC_LIMITS).
  */
 
-import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Rules } from '../playbook/index.ts';
 import type { Store } from '../store/index.ts';
@@ -52,12 +52,45 @@ import { VALUE_CHECK_ANSWERS } from './applications.ts';
 import { heroStage, PHONE_SCAN } from './illustrations.ts';
 import { ValueReviews, asSentence, type ReviewRow } from './value-review.ts';
 import { openNow } from '../visits/calendar.ts';
-import { normalizePhone } from '../whatsapp/webhook.ts';
+import { normalizePhone, samePhone } from '../whatsapp/webhook.ts';
 import { evidenceFormat } from '../whatsapp/media.ts';
 import { noindexHeaders } from './search-engines.ts';
 
+/** What is stored for a check's cookie secret: only its SHA-256, as in applications.ts. */
+function secretDigest(secret: string): string {
+  return createHash('sha256').update(secret).digest('hex');
+}
+function checkCookieName(id: string): string {
+  return `__Host-eppic-${id}`;
+}
+function checkCookie(req: IncomingMessage, id: string): string {
+  const name = checkCookieName(id);
+  return (req.headers.cookie ?? '').split(';').map(s => s.trim()).find(s => s.startsWith(`${name}=`))?.slice(name.length + 1) ?? '';
+}
+/**
+ * The cookie a check's redirect sets: Secure, HttpOnly, SameSite=Lax,
+ * limited to this check by its name. The applications.ts pattern, with
+ * Lax instead of Strict so a saved link opened from elsewhere still works.
+ */
+function checkCookieHeader(id: string, secret: string): string {
+  return `${checkCookieName(id)}=${secret}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=604800`;
+}
+function sameSecret(stored: string | null, presented: string): boolean {
+  if (!stored || !/^[a-f0-9]{64}$/.test(presented)) return false;
+  const expected = Buffer.from(secretDigest(presented));
+  const actual = Buffer.from(stored);
+  return expected.length === actual.length && timingSafeEqual(expected, actual);
+}
+
 /** Above this many checks an hour from everyone together, the site answers from the database only. */
 const SITE_CHECKS_PER_HOUR = 1_000;
+
+/**
+ * The hourly per-visitor check limit, shared with the older `/apply` endpoint
+ * (server.ts), so one visitor cannot get around it by switching forms. Read
+ * from the same PUBLIC_LIMITS the Value Checker enforces — never restated.
+ */
+export const visitorChecksPerHour = PUBLIC_LIMITS.checksPerHour;
 /** How long the page keeps refreshing while a price search runs, before going on without it. */
 const WAIT_SECONDS = 150;
 /** Item photos given with a check: how many, and how large. */
@@ -74,6 +107,7 @@ interface CheckRow {
   research: string;
   outcome: string;
   form: string;
+  secret_hash: string | null;
 }
 
 export interface ValueCheckerOptions {
@@ -118,11 +152,25 @@ export async function valueCheckerRequest(req: IncomingMessage, res: ServerRespo
     const check = load(options.store, (accept ?? go)![1]!);
     if (!check) { notFound(); return true; }
     const step = accept ? (url.searchParams.get('option') === 'sell' ? 'sell' : 'pawn') : go![2] as 'pawn' | 'sell' | 'team';
-    options.store.db.prepare('UPDATE value_checks SET next_step = ? WHERE id = ?').run(step, check.id);
-    if (step === 'team') { redirect(res, nextStepLink(rules, check, 'team'), true); return true; }
     const figures = await shownFigures(options, check);
+    // Under the playbook minimum the result page hides the accept form; the
+    // same guard here keeps a saved link from opening the sign-up. No row is
+    // written and the customer lands back on that page, which explains it.
+    // This covers accept and go/pawn, go/sell and go/team alike.
+    if (figures && figures.loanCents < rules.playbook.loanSizing.minimumLoanCents) {
+      redirect(res, `/value/${check.id}#result`, true);
+      return true;
+    }
+    // The team hand-off worked from a saved link even before any figure,
+    // and still does. It is not an acceptance and writes no precheck.
+    if (step === 'team') {
+      options.store.db.prepare('UPDATE value_checks SET next_step = ? WHERE id = ?').run(step, check.id);
+      redirect(res, nextStepLink(rules, check, 'team'), true);
+      return true;
+    }
     // Nothing to accept until there is a figure: back to the page, which says why.
     if (!figures) { redirect(res, `/value/${check.id}#result`, true); return true; }
+    options.store.db.prepare('UPDATE value_checks SET next_step = ? WHERE id = ?').run(step, check.id);
     if (options.startApplication) {
       const precheckId = recordAcceptance(options, check, figures);
       options.startApplication(res, precheckId, step, reviews(options).forCheck(check.id)?.phone ?? undefined);
@@ -337,7 +385,14 @@ async function submit(req: IncomingMessage, res: ServerResponse, options: ValueC
   const token = (form.get('token') ?? '').slice(0, 64);
   if (token) {
     const earlier = store.db.prepare('SELECT id FROM value_checks WHERE form_token = ?').get(token) as { id: string } | undefined;
-    if (earlier) { redirect(res, `/value/${earlier.id}#result`, true); return; }
+    if (earlier) {
+      // On a double tap the browser drops the first answer, and its cookie with
+      // it, so this one carries a new secret. Only the form itself has the token.
+      const secret = randomBytes(32).toString('hex');
+      store.db.prepare('UPDATE value_checks SET secret_hash = ? WHERE id = ?').run(secretDigest(secret), earlier.id);
+      res.setHeader('set-cookie', checkCookieHeader(earlier.id, secret));
+      redirect(res, `/value/${earlier.id}#result`, true); return;
+    }
   }
 
   const read = readForm(category.slug, form);
@@ -383,12 +438,14 @@ async function submit(req: IncomingMessage, res: ServerResponse, options: ValueC
       return;
     }
   }
+  const secret = randomBytes(32).toString('hex');
+  res.setHeader('set-cookie', checkCookieHeader(id, secret));
   store.transaction(() => {
     store.db.prepare(
-      `INSERT INTO value_checks (id, at, category_slug, description, attributes, product_key, client_hash, research, outcome, cache, form, form_token)
-       VALUES (?,?,?,?,?,?,?,?,'pending',?,?,?)`,
+      `INSERT INTO value_checks (id, at, category_slug, description, attributes, product_key, client_hash, research, outcome, cache, form, form_token, secret_hash)
+       VALUES (?,?,?,?,?,?,?,?,'pending',?,?,?,?)`,
     ).run(id, now.toISOString(), category.slug, read.description, JSON.stringify(read.attributes), productKey, client, research,
-      research === 'not-needed' ? 'hit' : 'miss', JSON.stringify(values), token || null);
+      research === 'not-needed' ? 'hit' : 'miss', JSON.stringify(values), token || null, secretDigest(secret));
     for (const photo of photos) {
       if (!store.media) break;
       const blob = store.media.put(photo.content, photo.format.extension);
@@ -684,7 +741,20 @@ async function givePhone(req: IncomingMessage, res: ServerResponse, options: Val
     send(res, 400, await resultPage(options, check, `That doesn't look like a phone number. Local format is fine — 081 123 4567.`, typed), true);
     return;
   }
-  reviews(options).setPhone(review.id, normalizePhone(typed));
+  const number = normalizePhone(typed);
+  // The first number may be given by anyone holding the link: a customer
+  // who saved it opens it on another phone. Replacing a different number
+  // needs this browser's check cookie; without it nothing changes and the
+  // customer returns to the result page. A check made before the cookie
+  // existed has no secret, and its number is kept once set. The WhatsApp
+  // router's own repair of a badly typed number is separate and untouched.
+  if (review.phone !== null && !samePhone(number, review.phone)) {
+    if (!sameSecret(check.secret_hash, checkCookie(req, check.id))) {
+      redirect(res, `/value/${check.id}#result`, true);
+      return;
+    }
+  }
+  reviews(options).setPhone(review.id, number);
   redirect(res, `/value/${check.id}#result`, true);
 }
 
@@ -806,7 +876,7 @@ function load(store: Store, id: string): CheckRow | null {
  * Behind Render's proxy the last X-Forwarded-For entry is the one the proxy
  * added, so a visitor cannot choose it.
  */
-function clientHash(req: IncomingMessage, secret: string, now: Date): string {
+export function clientHash(req: IncomingMessage, secret: string, now: Date): string {
   const forwarded = String(req.headers['x-forwarded-for'] ?? '').split(',').map((part) => part.trim()).filter(Boolean);
   const address = forwarded.at(-1) ?? req.socket.remoteAddress ?? 'unknown';
   return createHmac('sha256', secret).update(`${now.toISOString().slice(0, 10)}|${address}`).digest('hex').slice(0, 32);

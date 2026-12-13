@@ -21,7 +21,7 @@ import { PhotoRetention } from './store/retention.ts';
 import { CollectionsScheduler } from './book/collections-scheduler.ts';
 import { MarketResearcher } from './valuator/research.ts';
 import { pricesRequest } from './web/prices.ts';
-import { valueCheckerRequest } from './web/value-checker.ts';
+import { clientHash, valueCheckerRequest, visitorChecksPerHour } from './web/value-checker.ts';
 import type { ValuationService } from './valuator/service.ts';
 import { createBrain, type ConversationBrain } from './brain/index.ts';
 import { Budget } from './ai/budget.ts';
@@ -76,6 +76,41 @@ const STARTED_AT = new Date();
 const BODY_LIMIT = 5_000_000;
 const BODY_INACTIVITY_MS = 10_000;
 const SHUTDOWN_GRACE_MS = 25_000; // Render allows 30 s by default; a price search takes about 30.
+
+/**
+ * `/apply` checks this hour, by visitor hash (`clientHash`, web/value-checker.ts).
+ * `prechecks` stores no visitor key — nothing that identifies a visitor — so a
+ * check run through `/apply` cannot be counted from the database the way
+ * `/value`'s are. These timestamps are that count, in memory: one always-on
+ * process, one hour's worth. A restart clears them; the visitor's `/value`
+ * checks in the database still count either way, so the shared limit below is
+ * never weaker than `/value`'s own.
+ */
+const applyChecks = new Map<string, number[]>();
+
+/**
+ * May this visitor run one more check through `/apply`? The count is theirs
+ * across both forms — their `/value` checks in the database in the last hour,
+ * plus their `/apply` checks here — against the Value Checker's own hourly
+ * limit. Admitted checks are recorded before any valuation runs, so a burst
+ * cannot slip two valuations past one limit by arriving together.
+ */
+function admitApplyCheck(request: IncomingMessage, store: Store, secret: string): boolean {
+  const now = new Date();
+  const client = clientHash(request, secret, now);
+  const hourAgoMs = now.getTime() - 3_600_000;
+  for (const [visitor, times] of applyChecks) if (times.at(-1)! <= hourAgoMs) applyChecks.delete(visitor);
+  const recent = (applyChecks.get(client) ?? []).filter((at) => at > hourAgoMs);
+  const recorded = (store.db.prepare('SELECT COUNT(*) AS n FROM value_checks WHERE client_hash = ? AND at >= ?')
+    .get(client, new Date(hourAgoMs).toISOString()) as { n: number }).n;
+  if (recorded + recent.length >= visitorChecksPerHour) {
+    if (recent.length) applyChecks.set(client, recent);
+    return false;
+  }
+  recent.push(now.getTime());
+  applyChecks.set(client, recent);
+  return true;
+}
 
 /** A request body is how the trouble reached us: too large, too slow, or gone. */
 class BodyError extends Error {
@@ -492,6 +527,18 @@ async function handleRequest(
 
   if (request.method === 'POST' && url.pathname === '/apply') {
     if (request.headers['content-type']?.split(';')[0] !== 'application/x-www-form-urlencoded') return respondTroublePage(response, rules, 415);
+    // No page starts here any more (GET /apply redirects to /value), but an
+    // open tab can still post. It runs a valuation — possibly a paid one — so
+    // it takes the Value Checker's own protection: same-origin only, and the
+    // same hourly limit per visitor.
+    if (!sameOrigin(request, config.publicBaseUrl)) {
+      return respondHtml(response, 403, page('Not allowed — Eppic Pawn Shop', `
+        <header><h1>Please use the form on our website</h1></header>
+        <div class="card">
+          <p class="lead">This address cannot be opened that way. Check your item's value on the Value Checker instead.</p>
+          <a class="btn btn-primary" href="/value">Value Checker</a>
+        </div>`, rules.playbook.whatsapp));
+    }
     // No credentials or personal data on the anonymous estimate endpoint.
     let applyRaw: Buffer;
     try { applyRaw = await readBody(request); }
@@ -504,6 +551,20 @@ async function handleRequest(
     const variant = form.get('variant');
     if (!category || !description || description.length > 160 || (variant && !rules.variantsFor(category.slug).some(v => v.variant === variant))) {
       return respondHtml(response, 400, chooseCategoryPage(rules, 'Please choose a category and add an item description of up to 160 characters.'));
+    }
+
+    // Over the visitor's hourly limit — the same one /value enforces — no
+    // valuation runs and no precheck is written. The customer is sent to the
+    // Value Checker, which is where checks start now. The secret is the same
+    // one /value's visitor hash is keyed with, so both forms count one visitor.
+    if (!admitApplyCheck(request, store, config.whatsapp.appSecret || config.publicBaseUrl)) {
+      return respondHtml(response, 429, page('Slow down — Eppic Pawn Shop', `
+        <header><h1>That's a lot of checks</h1></header>
+        <div class="card">
+          <p class="lead">Please try again a little later — or check your item's value on the Value Checker.</p>
+          <a class="btn btn-primary" href="/value">Value Checker</a>
+          <p class="muted" style="margin-top:var(--space-4)">Or message us on WhatsApp at ${rules.playbook.whatsapp}.</p>
+        </div>`, rules.playbook.whatsapp));
     }
 
     const missing = missingPhoneDetails(description);
