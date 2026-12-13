@@ -337,3 +337,15 @@ test('what the value check was told is filled in, not asked again, and the custo
   assert.equal((await post(app.path, { csrf: app.csrf, intent: 'save', visit: 'shop', 'item-description': 'iPhone 15 128GB, new battery' }, app.cookie)).status, 303);
   assert.match(await read(), />iPhone 15 128GB, new battery<\/textarea>/);
 });
+
+test('while the price is pending the page never says an offer was accepted', async () => {
+  const app = await application();
+  const id = app.path.split('/').pop()!;
+  const read = async () => (await (await fetch(base + app.path, { headers: { cookie: app.cookie } })).text());
+  store.db.prepare('UPDATE web_applications SET amount_cents=300000 WHERE id=?').run(id);
+  assert.match(await read(), /Offer accepted and email verified/);
+  store.db.prepare('UPDATE web_applications SET amount_cents=0 WHERE id=?').run(id);
+  const pending = await read();
+  assert.match(pending, /Your price is still pending/);
+  assert.doesNotMatch(pending, /offer accepted|accepted our/i);
+});

@@ -264,6 +264,7 @@ function alreadyTold(store: Store, app: Application): string {
   const known = valueCheckAnswers(store, app);
   return [
     store.precheck(app.precheck_id)!.description,
+    known?.mileageKm !== undefined ? `${known.mileageKm.toLocaleString('en-US')} km` : '',
     known?.batteryPct !== undefined ? `battery health ${known.batteryPct}%` : '',
     known?.missingBox !== undefined ? (known.missingBox ? 'no box' : 'with box') : '',
     known?.missingCharger !== undefined ? (known.missingCharger ? 'no charger' : 'with charger') : '',
@@ -297,7 +298,7 @@ function customerPage(store: Store, rules: Rules, app: Application, secret: stri
       : 'Your price is still pending. Our team will confirm it with you before anything goes further, so please wait for that before bringing the item in.'}</p></div>
     ${error ? `<p class="verification-banner" role="alert">${esc(error)}</p>` : ''}
     ${proof.instruction ? `<div class="card"><h2>Proof of ownership needed</h2><p>${esc(proof.instruction)}</p><p>You can still send your application without it, but it stays needed. Only ${esc(rules.playbook.ownerLabel)} can make an exception.</p></div>` : ''}
-    <div class="card"><h2>Your progress</h2><ol class="plain"><li>Offer accepted and email verified</li><li>${outstanding.length ? `${outstanding.length} ${outstanding.length === 1 ? 'thing' : 'things'} still needed from you` : 'Everything asked for here is in. We still check it.'}</li><li>${app.status === 'submitted' ? 'Sent for review. Anything still missing is still needed' : 'Next: send it for review'}</li><li>${app.review_stage === 'reviewing' ? 'Staff are reviewing your application' : app.review_stage === 'visit-requested' ? 'Staff have asked you to visit. Confirm the arrangements with the shop' : 'Our team reviews it'}</li><li>We inspect the item and compare your ID, in person</li><li>Our team gives final approval, then you sign and are paid</li></ol>
+    <div class="card"><h2>Your progress</h2><ol class="plain"><li>${app.amount_cents > 0 ? 'Offer accepted' : 'Details received'} and email verified</li><li>${outstanding.length ? `${outstanding.length} ${outstanding.length === 1 ? 'thing' : 'things'} still needed from you` : 'Everything asked for here is in. We still check it.'}</li><li>${app.status === 'submitted' ? 'Sent for review. Anything still missing is still needed' : 'Next: send it for review'}</li><li>${app.review_stage === 'reviewing' ? 'Staff are reviewing your application' : app.review_stage === 'visit-requested' ? 'Staff have asked you to visit. Confirm the arrangements with the shop' : 'Our team reviews it'}</li><li>We inspect the item and compare your ID, in person</li><li>If our team gives final approval, you sign the agreement and are paid</li></ol>
     ${outstanding.length ? `<details><summary>See what is still needed</summary><ul class="plain">${outstanding.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></details>` : ''}
     <p class="muted">Your reference: <code>${esc(app.id)}</code>. Keep it. You stay signed in on this browser for seven days; after that, <a href="/application/login">ask for a new email link</a>.</p></div>
     <form class="card" action="${action}" method="post">${hidden}<h2>About your item</h2><p>Answer what you know. If you say “no” or “not sure”, we check it with you.</p><p>${esc(rules.playbook.website.resetSafety)}</p>
