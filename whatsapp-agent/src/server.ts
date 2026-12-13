@@ -28,7 +28,7 @@ import { Budget } from './ai/budget.ts';
 import { ContractError } from './store/index.ts';
 import { BUSINESS, ContractService, contractErrorPage, signedPage, signingPage } from './contract/index.ts';
 import { CustomerDirectory } from './customers/directory.ts';
-import { chooseCategoryPage, collectionPage, landingPage, outcomePage, questionsPage, shopPage, signUpPage, visitPage, whatsappHandoffPage } from './web/pages.ts';
+import { chooseCategoryPage, collectionPage, landingPage, outcomePage, page, questionsPage, shopPage, signUpPage, visitPage, whatsappHandoffPage } from './web/pages.ts';
 import { Sales } from './book/sale.ts';
 import { formatAmount } from './money.ts';
 import { sameOrigin } from './web/origin.ts';
@@ -50,6 +50,85 @@ import { inspectionRequest } from './inspection/http.ts';
 import { TwilioTransport, verifiedTwilioForm, dispatchTwilio } from './whatsapp/twilio.ts';
 
 const STARTED_AT = new Date();
+
+/**
+ * Trouble limits (server-trouble.test.ts). Every number here is a *technical*
+ * limit, not a business rule: nothing in the playbook says how large a
+ * request body may be or how long a deploy may wait. They live here, next to
+ * the 5 MB body cap they govern, so they can be changed without editing the
+ * handlers that enforce them.
+ *
+ * - `BODY_LIMIT` — the largest request body readBody accepts (unchanged).
+ * - `BODY_INACTIVITY_MS` — how long a body may go quiet before the request is
+ *   answered 408 and the socket closed. Without it a body that never finishes
+ *   holds its handler, its slot in `inFlight` and — on a deploy — the whole
+ *   shutdown open (probed: a single unfinished POST kept `shutdown()` waiting
+ *   indefinitely, so Render would have killed the process mid-request).
+ * - `SHUTDOWN_GRACE_MS` — how long shutdown waits for work already in flight
+ *   (a valuation finishing, a signature being written) before it stops
+ *   waiting, closes what remains, and still closes the database. Render's own
+ *   termination grace is the ceiling this must fit inside; the host's grace
+ *   period must exceed the longest agent task (see the SIGTERM note below).
+ *
+ * There is deliberately no limit on a whole request: photos over slow mobile
+ * data can take minutes, and cutting them off would lose the customer's work.
+ */
+const BODY_LIMIT = 5_000_000;
+const BODY_INACTIVITY_MS = 10_000;
+const SHUTDOWN_GRACE_MS = 25_000; // Render allows 30 s by default; a price search takes about 30.
+
+/** A request body is how the trouble reached us: too large, too slow, or gone. */
+class BodyError extends Error {
+  readonly kind: 'too-large' | 'too-slow' | 'aborted';
+  constructor(kind: 'too-large' | 'too-slow' | 'aborted', message: string) {
+    super(message);
+    this.kind = kind;
+  }
+}
+
+/**
+ * The plain, friendly page a customer gets when something goes wrong, in the
+ * site's own look (pages.ts `page()` — theme, nav, footer) with a way back.
+ *
+ * The words are deliberately free of figures, times and promises: they say
+ * nothing about when the shop is open, what anything costs, or that anyone
+ * has approved anything. What a customer reads here is listed in the test
+ * that pins this page, for Lukas to check.
+ */
+function troublePage(rules: Rules, heading: string, detail: string): string {
+  return page(`${heading} — Eppic Pawn Shop`, `
+    <header><h1>${heading}</h1></header>
+    <div class="card">
+      <p class="lead">${detail}</p>
+      <a class="btn btn-primary" href="/">Back to the start</a>
+      <p class="muted" style="margin-top:var(--space-4)">Or message us on WhatsApp at ${rules.playbook.whatsapp}.</p>
+    </div>`, rules.playbook.whatsapp);
+}
+
+/** Says only what is certain: after a fault on our side we do not know what was saved. */
+function troubleForStatus(rules: Rules, status: number): string {
+  switch (status) {
+    case 404: return troublePage(rules, 'That page is not here', 'The link may be old, or the address may have a typing mistake.');
+    case 405: return troublePage(rules, 'That page is not here', 'This address cannot be opened that way.');
+    case 408: return troublePage(rules, 'That took too long', 'What you sent did not reach us completely. Please go back and send it again.');
+    case 413: return troublePage(rules, 'That was too large', 'What you sent is bigger than we can take, so it did not reach us. Please go back and send something smaller.');
+    case 415: return troublePage(rules, 'That could not be read', 'Please go back and use the form on our website.');
+    default: return troublePage(rules, 'Something went wrong', 'Sorry, something went wrong on our side. Please go back and try again, or message us.');
+  }
+}
+
+/**
+ * What the customer sees for a body that failed. A webhook caller (Meta,
+ * Twilio) has no browser to show a page to, so those paths answer in plain
+ * text as before; `handleRequest` decides which by route.
+ */
+function troubleForBodyError(rules: Rules, kind: BodyError['kind']): string {
+  switch (kind) {
+    case 'too-large': return troubleForStatus(rules, 413);
+    case 'too-slow': return troubleForStatus(rules, 408);
+    case 'aborted': return troubleForStatus(rules, 500);
+  }
+}
 
 export interface BuiltServer {
   server: Server;
@@ -143,7 +222,12 @@ export function buildServer(
     } catch (error) {
       // A failed estimate is not a failed application: the customer still gets
       // their screening result and the handoff, just without a figure.
-      console.error('[server] valuation failed', error);
+      // The reason only, never the upstream's message text: a raw error dump
+      // (and even logError, which quotes `error.message`) can carry whatever
+      // the upstream echoed back — a name, a phone, an ID number typed into
+      // the item field. The constructor name and the input's size are the
+      // diagnostic without the personal detail.
+      logError('server.valuation_failed', new Error(error instanceof Error ? error.constructor.name : 'non-Error throw'), { descriptionLength: description.length });
       return null;
     }
   };
@@ -164,24 +248,78 @@ export function buildServer(
   // Visit reminders (process spec 01, the reminder plan) — same rule: never on a test's store.
   const stopVisitReminders = ownsStore ? router.visitReminders.start() : () => {};
   const inFlight = new Set<Promise<void>>();
+  const openSockets = new Set<import('node:net').Socket>();
   const mailer = overrides.verificationMailer ?? verificationMailer(config);
   const server = createServer((request, response) => {
     const work = handleRequest(request, response, config, router, contracts, store, priceIt, twilioTransport, mailer, valuationService, refresh).catch((error) => {
-      console.error('[server]', error);
-      if (!response.headersSent) respond(response, 500, 'Internal error');
+      // The log holds the reason, never a stack or a body (log.ts). A body
+      // failure is a *client* stop — too large, too slow, gone — answered in
+      // kind below; anything else is this server's fault and says so.
+      if (error instanceof BodyError) {
+        const status = error.kind === 'too-large' ? 413 : error.kind === 'too-slow' ? 408 : 500;
+        log('server.body_failed', { status, reason: error.kind });
+        if (!response.headersSent && !response.destroyed) {
+          // Webhook callers have no browser: they keep the short plain answer
+          // they have always had (and Meta retries a non-200, so a 413/408
+          // there is a signal, not a page). A browser gets the house page.
+          if (isMachineRoute(request.url ?? '/')) respond(response, status, status === 413 ? 'Payload too large' : status === 408 ? 'Request timeout' : 'Internal error');
+          else respondHtml(response, status, troubleForBodyError(getRules(), error.kind));
+        }
+        return;
+      }
+      logError('server.request_failed', error, { method: request.method ?? '(none)', path: pathOf(request.url ?? '/') });
+      if (!response.headersSent && !response.destroyed) respondHtml(response, 500, troubleForStatus(getRules(), 500));
     });
     inFlight.add(work);
     void work.finally(() => inFlight.delete(work));
   });
+  // Tracked so shutdown can close what is left after the grace period —
+  // `server.close()` alone waits forever on a socket whose body never arrives.
+  server.on('connection', (socket) => {
+    openSockets.add(socket);
+    socket.on('close', () => openSockets.delete(socket));
+  });
 
-  const shutdown = async (): Promise<void> => {
-    stopRefresh();
-    stopRetention();
-    stopCollections();
-    stopVisitReminders();
-    await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
-    await Promise.allSettled([...inFlight]);
-    if (ownsStore) store.close();
+  let shuttingDown: Promise<void> | null = null;
+  const shutdown = (): Promise<void> => {
+    // Idempotent: a second SIGTERM (or a test calling twice) gets the same drain.
+    shuttingDown ??= (async () => {
+      stopRefresh();
+      stopRetention();
+      stopCollections();
+      stopVisitReminders();
+      // Stop accepting; in-flight responses finish on their own sockets.
+      const closed = new Promise<void>((resolve) => server.close(() => resolve()));
+      // Work in progress must finish or be safely repeatable: schedulers are
+      // stopped above and every mutating handler records before it replies,
+      // so finishing what is already running is the safe side. But the wait
+      // is bounded — after the grace period we close what is left (a body
+      // that never arrived cannot be finished by anyone) rather than hold
+      // the deploy, and the database still closes cleanly below.
+      const drained = Promise.allSettled([...inFlight]).then(() => 'drained' as const);
+      const waited = new Promise<'grace-expired'>((resolve) => {
+        const timer = setTimeout(() => resolve('grace-expired'), SHUTDOWN_GRACE_MS);
+        timer.unref();
+      });
+      const outcome = await Promise.race([drained, waited]);
+      if (outcome === 'grace-expired') {
+        log('server.shutdown_grace_expired', { graceMs: SHUTDOWN_GRACE_MS, inFlight: inFlight.size, openSockets: openSockets.size });
+        for (const socket of openSockets) socket.destroy();
+        await Promise.race([closed, new Promise((resolve) => setTimeout(resolve, 1_000))]);
+        // The handlers those sockets belonged to now settle as aborted; give
+        // them a moment to observe it, then stop waiting either way.
+        await Promise.race([Promise.allSettled([...inFlight]), new Promise((resolve) => setTimeout(resolve, 1_000))]);
+      } else {
+        // The answers are written, but a slow phone may still be receiving one:
+        // close the idle connections now and the rest shortly after.
+        server.closeIdleConnections();
+        await Promise.race([closed, new Promise((resolve) => setTimeout(resolve, 2_000))]);
+        for (const socket of openSockets) socket.destroy();
+        await Promise.race([closed, new Promise((resolve) => setTimeout(resolve, 1_000))]);
+      }
+      if (ownsStore) store.close();
+    })();
+    return shuttingDown;
   };
   return { server, store, router, contracts, config, shutdown };
 }
@@ -238,7 +376,10 @@ async function handleRequest(
     }
     // Use configured public origin, NEVER Host/X-Forwarded-* supplied by callers.
     const signature = request.headers['x-twilio-signature'];
-    const form = verifiedTwilioForm((await readBody(request)).toString('utf8'),
+    let rawTwilio: Buffer;
+    try { rawTwilio = await readBody(request); }
+    catch (error) { if (respondBodyError(request, response, error)) return; throw error; }
+    const form = verifiedTwilioForm(rawTwilio.toString('utf8'),
       typeof signature === 'string' ? signature : undefined,
       `${config.publicBaseUrl}${url.pathname}${url.search}`, config.twilio.authToken);
     if (!form) return respond(response, 401, 'Invalid signature');
@@ -350,9 +491,12 @@ async function handleRequest(
   }
 
   if (request.method === 'POST' && url.pathname === '/apply') {
-    if (request.headers['content-type']?.split(';')[0] !== 'application/x-www-form-urlencoded') return respond(response, 415, 'Expected form');
+    if (request.headers['content-type']?.split(';')[0] !== 'application/x-www-form-urlencoded') return respondTroublePage(response, rules, 415);
     // No credentials or personal data on the anonymous estimate endpoint.
-    const form = new URLSearchParams((await readBody(request)).toString('utf8'));
+    let applyRaw: Buffer;
+    try { applyRaw = await readBody(request); }
+    catch (error) { if (respondBodyError(request, response, error)) return; throw error; }
+    const form = new URLSearchParams(applyRaw.toString('utf8'));
     const answers = Object.fromEntries([...form.entries()].filter(([key]) => !['category', 'variant', 'description', 'details_asked'].includes(key)));
 
     const category = rules.category(form.get('category') ?? '');
@@ -432,11 +576,14 @@ async function handleRequest(
   // second carries the details and records the lead. Nothing is asked of
   // anybody who only wanted to know what their phone is worth.
   if (request.method === 'POST' && url.pathname === '/continue') {
-    if (request.headers['content-type']?.split(';')[0] !== 'application/x-www-form-urlencoded') return respond(response, 415, 'Expected form');
+    if (request.headers['content-type']?.split(';')[0] !== 'application/x-www-form-urlencoded') return respondTroublePage(response, rules, 415);
     // no-referrer can make a same-site browser form send Origin: null.
     // The details post always requires the unpredictable intake CSRF cookie.
     if (!sameOrigin(request, config.publicBaseUrl)) return respond(response, 403, 'Invalid origin');
-    const form = new URLSearchParams((await readBody(request)).toString('utf8'));
+    let continueRaw: Buffer;
+    try { continueRaw = await readBody(request); }
+    catch (error) { if (respondBodyError(request, response, error)) return; throw error; }
+    const form = new URLSearchParams(continueRaw.toString('utf8'));
     const precheckId = form.get('precheck') ?? '';
     if (!['pawn','sell'].includes(form.get('option') ?? '')) return respond(response, 400, 'Invalid option');
     const option = form.get('option') === 'sell' ? 'sell' : 'pawn';
@@ -497,7 +644,9 @@ async function handleRequest(
   }
 
   if (request.method === 'POST' && url.pathname === '/webhook') {
-    const rawBody = await readBody(request);
+    let rawBody: Buffer;
+    try { rawBody = await readBody(request); }
+    catch (error) { if (respondBodyError(request, response, error)) return; throw error; }
     const signature = request.headers['x-hub-signature-256'] as string | undefined;
 
     // Logged before anything can reject it, so the log answers "did it
@@ -604,7 +753,10 @@ async function handleRequest(
       }
     }
 
-    const form = new URLSearchParams((await readBody(request)).toString('utf8'));
+    let signRaw: Buffer;
+    try { signRaw = await readBody(request); }
+    catch (error) { if (respondBodyError(request, response, error)) return; throw error; }
+    const form = new URLSearchParams(signRaw.toString('utf8'));
     try {
       const signed = contracts.sign(token, {
         name: form.get('name') ?? '',
@@ -613,7 +765,7 @@ async function handleRequest(
       });
       // Tell Lukas and the customer, but never fail the signature because a
       // WhatsApp message did not go out — the contract is already signed.
-      router.announceSignature(signed).catch((error) => console.error('[server]', error));
+      router.announceSignature(signed).catch((error) => logError('server.signature_announce_failed', error));
       return respondHtml(response, 200, signedPage(signed.contract, rules.playbook.whatsapp));
     } catch (error) {
       if (!(error instanceof ContractError)) throw error;
@@ -622,7 +774,67 @@ async function handleRequest(
     }
   }
 
-  respond(response, 404, 'Not found');
+  respondTrouble(request, response, rules, url.pathname);
+}
+
+/** The path only — never the query: a query can carry a token or a phone number. */
+function pathOf(rawUrl: string): string {
+  try { return new URL(rawUrl, 'http://localhost').pathname; } catch { return '(unparseable)'; }
+}
+
+/** Routes answered to a machine (Meta/Twilio): short plain text, never a page. */
+function isMachineRoute(rawUrl: string): boolean {
+  const path = pathOf(rawUrl);
+  return path === '/webhook' || path === '/webhooks/twilio' || path === '/health';
+}
+
+/**
+ * What a known path with the wrong method, and an unknown path alike, get:
+ * the right status, the site's own page for a browser, plain text for a
+ * webhook caller. A 405 names what *is* allowed, which is the one useful
+ * thing a wrong-method caller can be told. The path is logged without its
+ * query (a query can carry a token); query *keys* are counted, never values.
+ */
+function respondTrouble(request: IncomingMessage, response: ServerResponse, rules: Rules, pathname: string): void {
+  const allowed = methodsFor(pathname);
+  const status = allowed ? 405 : 404;
+  log('server.trouble', {
+    status,
+    method: request.method ?? '(none)',
+    path: pathname,
+    ...(allowed ? { allow: allowed.join(',') } : {}),
+  });
+  if (pathname === '/staff' || pathname.startsWith('/staff/')) {
+    // Indistinguishable from an unknown path, on purpose (see the dashboard
+    // route above): a guessed token must not learn that it guessed a shape
+    // the site recognises. Plain text, no page, exactly as before.
+    return respond(response, 404, 'Not found');
+  }
+  if (allowed) response.setHeader('allow', allowed.join(', '));
+  if (isMachineRoute(pathname)) return respond(response, status, status === 405 ? 'Method not allowed' : 'Not found');
+  respondHtml(response, status, troubleForStatus(rules, status));
+}
+
+/**
+ * The methods each known path in *this* file answers. Sub-handlers
+ * (applications, prices, value checker, inspections) own their method
+ * answers already — most reply 405 or fall through to here — so this list
+ * covers only the routes dispatched below. `null` means "not a route here".
+ */
+function methodsFor(pathname: string): string[] | null {
+  switch (pathname) {
+    case '/': case '/visit': case '/shop': case '/collection':
+    case '/privacy': case '/terms': case '/data-deletion': case '/apply':
+    case '/health': case '/webhook':
+      return pathname === '/apply' || pathname === '/webhook' ? ['GET', 'POST'] : ['GET'];
+    case '/staff': return ['GET'];
+    case '/continue': return ['POST'];
+    case '/webhooks/twilio': return ['POST'];
+    default:
+      if (/^\/staff\/[A-Za-z0-9_-]{20,64}\/?$/.test(pathname)) return ['GET'];
+      if (/^\/c\/[A-Za-z0-9_-]+$/.test(pathname)) return ['GET', 'POST'];
+      return null;
+  }
 }
 
 function messageFor(error: unknown): string {
@@ -697,23 +909,87 @@ function readBody(request: IncomingMessage): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let size = 0;
+    let settled = false;
+    // A body may go quiet mid-send (a stalled phone, a half-open socket). The
+    // timer is reset on every chunk: what is punished is silence, not size or
+    // total time. Cleared on settle so it cannot fire into a finished request.
+    let timer: NodeJS.Timeout | undefined;
+    const arm = (): void => {
+      if (timer) clearTimeout(timer);
+      // NOT unref'd: during a deploy this timer may be the only thing that
+      // can settle the read, and an unref'd timer lets the process (or a
+      // test's event loop) treat the wait as over. It is cleared on settle,
+      // so it can never outlive the request it guards.
+      timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        reject(new BodyError('too-slow', `request body stalled after ${size} bytes`));
+        // `request.destroy()` with no error destroys the underlying socket
+        // too, before the 408 the caller is about to be written can flush.
+        // Pause instead (as the too-large path does): the handler answers,
+        // the response ends the socket, and nothing more is read.
+        request.pause();
+      }, BODY_INACTIVITY_MS);
+    };
+    const settle = (action: () => void): void => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      action();
+    };
+    arm();
     request.on('data', (chunk: Buffer) => {
+      if (settled) return;
       size += chunk.length;
-      if (size > 5_000_000) {
-        reject(new Error('Webhook payload too large'));
-        request.destroy();
+      if (size > BODY_LIMIT) {
+        settle(() => reject(new BodyError('too-large', `request body over ${BODY_LIMIT} bytes`)));
+        // Destroying the request also destroys the response socket before any
+        // answer can be written — the caller used to see a dropped connection
+        // ("fetch failed"), never a 413. Pause and drain instead: stop
+        // reading, answer, then let the socket close on the response.
+        request.pause();
         return;
       }
       chunks.push(chunk);
+      arm();
     });
-    request.on('end', () => resolve(Buffer.concat(chunks)));
-    request.on('error', reject);
+    request.on('end', () => settle(() => resolve(Buffer.concat(chunks))));
+    request.on('error', (error) => settle(() => reject(error instanceof BodyError ? error : new BodyError('aborted', 'request body aborted'))));
+    request.on('aborted', () => settle(() => reject(new BodyError('aborted', 'request body aborted'))));
   });
+}
+
+/**
+ * A body read that failed, answered for the caller it came from: a browser
+ * gets the house page; a webhook (Meta/Twilio) keeps its plain short answer.
+ * Used where readBody is awaited inside a handler whose own catch would
+ * otherwise turn the failure into a 500 — or, worse, leave the socket open.
+ */
+function respondBodyError(request: IncomingMessage, response: ServerResponse, error: unknown): boolean {
+  if (!(error instanceof BodyError)) return false;
+  const status = error.kind === 'too-large' ? 413 : error.kind === 'too-slow' ? 408 : 500;
+  log('server.body_failed', { status, reason: error.kind });
+  if (response.destroyed || response.headersSent) return true;
+  // `connection: close` on the answer: what is left of this body must not be
+  // parsed as the next request on a keep-alive socket, so the socket closes
+  // once the answer has flushed — the runtime does that itself.
+  response.setHeader('connection', 'close');
+  if (isMachineRoute(request.url ?? '/')) {
+    respond(response, status, status === 413 ? 'Payload too large' : status === 408 ? 'Request timeout' : 'Internal error');
+  } else {
+    respondHtml(response, status, troubleForBodyError(getRules(), error.kind));
+  }
+  return true;
 }
 
 function respond(response: ServerResponse, status: number, body: string): void {
   response.writeHead(status, { 'content-type': 'text/plain; charset=utf-8' });
   response.end(body);
+}
+
+/** The house page for a form that arrived in the wrong shape. */
+function respondTroublePage(response: ServerResponse, rules: Rules, status: number): void {
+  respondHtml(response, status, troubleForStatus(rules, status));
 }
 
 /** `npm start` */
