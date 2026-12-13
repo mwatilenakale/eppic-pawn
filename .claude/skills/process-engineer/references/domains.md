@@ -10,7 +10,8 @@ real project often needs two (an app *and* the campaign that fills it).
 2. Conversational agents (WhatsApp, chat, voice)
 3. Business plans and operations
 4. Marketing campaigns
-5. When domains meet
+5. Service delivery, operations, research and other projects
+6. When domains meet
 
 ---
 
@@ -87,9 +88,26 @@ a price, ask only what changes the price. Checks that matter only if the
 customer accepts belong after they accept — and count them: moving eleven
 questions to later is still eleven questions.
 
-**Channel rules.** Platforms limit when you may message (WhatsApp's 24-hour
-customer-service window; paid templates outside it), what you may send, and
-how many people a test number can reach. These are constraints in Stage 0.
+**Repair.** When the agent doesn't understand: first a short re-ask, then a
+re-ask with options or an example, then offer a person. Cap it at two misses
+in a row on a paid channel. Keep a matrix of *reply type × state* (answer,
+question back, photo, voice note, price question, haggling, off-topic, stop,
+silence) so every cell has a planned response.
+
+**Handover.** When a person takes over, the bot pauses for that conversation
+and says so; when the person hands back, it resumes from the right state.
+The customer always knows whether they're talking to a person.
+
+**Stop and quiet.** Honour stop or opt-out words immediately. No nudges in
+quiet hours. Nudge count, intervals and quiet hours are values in the rules
+file, not in the flow.
+
+**Channel rules and cost.** Platforms limit when you may message, what you may
+send, how many people a test number can reach, and what each message costs.
+These change — WhatsApp's pricing changed in 2025 and again in late 2026 —
+so read the platform's current policy and pricing page, record the date, and
+work out the cost per completed conversation. These are constraints in
+Stage 0.
 
 **Media.** Photos and voice notes are answers too. Decide what is read from
 them, what is kept, for how long, and what is deleted — and put a real cost
@@ -125,7 +143,15 @@ assumptions each number rests on. Label each as fact, estimate or assumption.
 cash-flow gap in a bad month, the loss if the riskiest assumption is wrong.
 
 **Plan:** milestones that each prove an assumption, with the decision that
-follows each result. A funder-facing plan has its own required format; this
+follows each result. The evidence (randomised trials of startups) says the
+active ingredient is stating hypotheses and thresholds *before* testing —
+a canvas filled in without that is ritual.
+
+| Assumption | Test | Pass threshold (set beforehand) | If pass | If fail | Result | Decision |
+|---|---|---|---|---|---|---|
+
+Include a **capacity line**: how many transactions the bottleneck (often the
+owner's decisions, or the cash available) can handle per week. A funder-facing plan has its own required format; this
 skill produces the process and evidence that plan stands on.
 
 ---
@@ -147,9 +173,11 @@ enquiries into a process that cannot handle them wastes the spend. Check:
 where does each ad, post or flyer land? Who answers, how fast, outside
 business hours? Can the bottleneck absorb the volume you are buying?
 
-**Measure:** one north-star conversion (usually the business outcome, not
-clicks), cost per state (cost per enquiry, per visit, per deal), and the time
-from first touch to outcome. Decide before launch what result means stop,
+**Measure:** one headline conversion (usually the business outcome, not
+clicks) beside a quality counterweight, cost per state (cost per enquiry, per
+visit, per deal, including message costs), and the time from first touch to
+outcome. Check capacity: leads bought per week against what the bottleneck —
+staff, approvals, cash — can actually handle. Decide before launch what result means stop,
 change, or scale.
 
 **Stress-test:** what if it works ten times better than planned (capacity)?
@@ -158,7 +186,26 @@ claims does the copy make that the business cannot keep?
 
 ---
 
-## 5. When domains meet
+## 5. Service delivery, operations, research and other projects
+
+The same stages apply to anything with connected activities, people,
+decisions and resources.
+
+- **Service delivery and operations:** states are the stages of the job
+  (request → triage → work → check → hand back → follow up). Derive
+  procedures, roles, equipment, schedules and controls from the map instead
+  of pages and databases. Write one-screen procedures that link to the rules
+  file; delete procedures nobody uses.
+- **Research projects:** states are question → method → data → analysis →
+  finding → decision. The protected gates are ethics, consent and data
+  handling. "Verified" means reproducible from the recorded data.
+- **Product development and project planning:** map the outcome first, then
+  the slices that each deliver part of it end to end; plan the next slice in
+  detail and later ones only in outline.
+- **Organisational systems:** actors are roles, not people; check every role
+  has the information and authority its states need — and no more.
+
+## 6. When domains meet
 
 Most real projects cross all three: a business process, the software that
 runs it, and the campaign that feeds it. Map one journey across all of them,

@@ -8,7 +8,7 @@ every one before handing a process, an assessment or a plan to anyone.
 1. Patterns in how processes are designed
 2. Patterns in how they are built
 3. Patterns in how the work is done
-4. Quality gate (checklist)
+4. Review questions beyond the checklist
 
 ---
 
@@ -96,50 +96,35 @@ is built until they approve.
 when a reviewer was supposed to approve them. *Fix:* follow the project's
 review path every time; work on a branch and let the approver merge.
 
+**A gate held only by words.** The rule "the owner approves every figure" was
+written in a prompt and a document, but nothing in the code stopped another
+path from showing a figure. *Fix:* every protected gate names where it is
+enforced, with a test proving no bypass (`gates-and-regulation.md`).
+
+**One number, two meanings.** A "75%" limit was measured against current
+market value in one paragraph and against the original valuation in the next.
+*Fix:* every rule entry states its unit and base; a decision table exposes the
+conflict.
+
+**Waiting forever on a person.** The system waited for an approver's reply
+with no timeout and no reminder, so customers heard nothing. *Fix:* approver
+silence has a timeout, a reminder and an owner — never an automatic approval.
+
 ---
 
-## 4. Quality gate
+## 4. Review questions beyond the checklist
 
-Answer each with yes, or fix it first.
+The nine-item checklist in `SKILL.md` is the must-run gate. For Standard and
+Full depth, also ask:
 
-**Frame**
-- [ ] Goal stated in business terms and in the customer's terms
-- [ ] One north-star conversion named
-- [ ] Protected gates listed, with sources
-- [ ] Decision owner named
-
-**Evidence**
-- [ ] As-is checked against the running system, with date and version
-- [ ] Every claim labelled fact / estimate / assumption, facts sourced
-- [ ] Costs worked out, not guessed
-
-**Map**
-- [ ] Journey covers trigger to every ending, all actors, all channels
-- [ ] Every state: one clear next step, an exit for silence, an owner
-- [ ] Every money or acceptance decision names who decides and what happens
-      if they don't answer
-- [ ] Exactly one route to each outcome
-- [ ] Every actor has somewhere to act
-- [ ] Every rule points to the single source of truth; missing ones are
-      listed as owner decisions
-
-**Stress**
-- [ ] Branches for unexpected replies, silence, haggling, abuse
-- [ ] Pre-mortem done; severe failure modes addressed first
-
-**Audit**
-- [ ] Bottleneck identified with evidence
-- [ ] Step counts before and after reported (not just reordered)
-- [ ] No protected gate removed, skipped or flagged off
-
-**Plan**
-- [ ] Tasks in dependency order, each tied to a process state
-- [ ] Acceptance tests written from the branches
-- [ ] Walking skeleton defined
-- [ ] Owner decisions separate, in plain words, with a recommendation
-- [ ] Measurement per state defined
-
-**Hand-over**
-- [ ] One-page owner summary in plain language
-- [ ] Every customer-facing word readable by a first-time customer
-- [ ] Work is on a branch for the approver, not pushed around them
+- Does every actor have somewhere to act, and every state an owner?
+- Is there exactly one route to each outcome?
+- Can every state be reached, and can every state reach an ending?
+- What happens to duplicates, late or out-of-order events, and half-finished
+  operations?
+- Is every decision outcome handled, including the unexpected one?
+- Does every significant component trace back to a process step?
+- Is every approved requirement tied to a test or check?
+- Are agreed outcomes stored as data, not only as messages?
+- Did a change ripple anywhere you haven't updated?
+- Would the plan still make sense if the owner read only the summary?
