@@ -44,16 +44,26 @@ export function conditionGiven(categorySlug: string, item: Partial<ItemAttribute
 }
 
 /**
- * A measurement the verified item had and this one does not mention. It is
- * kept as it was: assuming the best instead would raise the figure on nothing
- * more than silence.
+ * What the verified item had and this one does not mention: its measurement,
+ * its box and charger, and — where this one gives no grade at all — its grade.
+ * Kept as it was: assuming the best instead would raise (or lower) the figure
+ * on nothing more than silence (playbook section 3: storage, battery health,
+ * damage and box availability are preserved when matching a previous item).
+ * A value this item does state always wins.
  */
 function keepUnstated(before: Partial<ItemAttributes>, given: Partial<ItemAttributes>): Partial<ItemAttributes> {
+  // Only an explicit "not stated" inherits the grade: the condition reader
+  // always sets the flag, and a caller that hands over a grade without the
+  // flag meant that grade.
+  const gradeUnstated = given.gradeStated === false && before.grade !== undefined;
   return {
     ...given,
     batteryPct: given.batteryPct ?? before.batteryPct,
     mileageKm: given.mileageKm ?? before.mileageKm,
     year: given.year ?? before.year,
+    missingBox: given.missingBox ?? before.missingBox,
+    missingCharger: given.missingCharger ?? before.missingCharger,
+    ...(gradeUnstated ? { grade: before.grade, gradeStated: before.gradeStated ?? true } : {}),
   };
 }
 
