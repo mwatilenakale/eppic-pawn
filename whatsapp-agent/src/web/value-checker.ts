@@ -45,9 +45,10 @@ import { GRADE_LABELS, type Grade, type ItemAttributes } from '../valuator/condi
 import { PUBLIC_LIMITS } from '../valuator/standards.ts';
 import { valuationFrom } from '../valuator/quotes.ts';
 import { PriceMemory } from '../valuator/memory.ts';
-import { figuresFromVerified } from '../valuator/verified.ts';
+import { conditionRecorded, figuresFromVerified } from '../valuator/verified.ts';
 import type { Figures } from '../valuator/adjust.ts';
 import { evaluatePrecheck } from './precheck.ts';
+import { VALUE_CHECK_ANSWERS } from './applications.ts';
 import { heroStage, PHONE_SCAN } from './illustrations.ts';
 import { ValueReviews, type ReviewRow } from './value-review.ts';
 import { openNow } from '../visits/calendar.ts';
@@ -173,16 +174,26 @@ function choosePage(rules: Rules): string {
  * Disables the button and says the check is running, so a second tap is not
  * a second check. The server enforces the same with the form's token; this
  * is the visible half. Allowed by its hash in the page's policy, nothing else.
+ *
+ * It also reloads a page that is waiting for a figure, but never over what
+ * somebody is typing, choosing or sending.
  */
-const SUBMIT_SCRIPT = "document.querySelectorAll('form[data-once]').forEach(function(f){f.addEventListener('submit',function(){var b=f.querySelector('button[type=submit]');if(b){b.disabled=true;b.textContent=b.getAttribute('data-busy')||'Checking…';}var s=f.querySelector('[data-status]');if(s){s.hidden=false;}});});";
+const SUBMIT_SCRIPT = "var busy=false;document.querySelectorAll('form[data-once]').forEach(function(f){f.addEventListener('submit',function(){busy=true;var b=f.querySelector('button[type=submit]');if(b){b.disabled=true;b.textContent=b.getAttribute('data-busy')||'Checking…';}var s=f.querySelector('[data-status]');if(s){s.hidden=false;}});});"
+  + "var r=document.querySelector('[data-refresh]');if(r){document.addEventListener('input',function(){busy=true;var p=r.querySelector('[data-paused]');if(p){p.hidden=false;}});setInterval(function(){var a=document.activeElement;if(!busy&&!(a&&/^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName))){location.reload();}},Number(r.getAttribute('data-refresh'))*1000);}";
 const SUBMIT_SCRIPT_HASH = `'sha256-${createHash('sha256').update(SUBMIT_SCRIPT).digest('base64')}'`;
+
+/** "as new — no marks" → "As new: no marks". The letter is ours; a customer picks words. */
+const plainGrade = (grade: Grade) => {
+  const label = GRADE_LABELS[grade].replace(' — ', ': ');
+  return label.charAt(0).toUpperCase() + label.slice(1);
+};
 
 /** The form, with the customer's answers in it when they are checking again or something failed. */
 function form(rules: Rules, categorySlug: string, values: Record<string, string> = {}, problem = ''): string {
   const category = rules.category(categorySlug)!;
   const one = singular(category.label);
   const grades = (Object.keys(GRADE_LABELS) as Grade[]).map((grade) =>
-    `<label class="choice"><input type="radio" name="grade" value="${grade}" required${values['grade'] === grade ? ' checked' : ''}> <strong>${grade}</strong> — ${esc(GRADE_LABELS[grade])}</label>`).join('');
+    `<label class="choice"><input type="radio" name="grade" value="${grade}" required${values['grade'] === grade ? ' checked' : ''}> <span>${esc(plainGrade(grade))}</span></label>`).join('');
   const fields = (FIELDS[category.slug] ?? FIELDS['other']!)(values);
   return `<form class="card" method="post" action="/value" enctype="multipart/form-data" data-once>
 <h2>${values['model'] || values['make'] ? 'Your answers' : `Value ${/^[aeiou]/i.test(one) ? 'an' : 'a'} ${esc(one)}`}</h2>
@@ -483,7 +494,10 @@ async function sourceFor(options: ValueCheckerOptions, check: CheckRow, openRevi
   if (asked) return { kind: 'review', review: asked };
 
   const remembered = new PriceMemory(store, rules, { clock: () => now })
-    .recall({ categorySlug: check.category_slug, variant: null, description: check.description }, { conditioned: true });
+    .recall({ categorySlug: check.category_slug, variant: null, description: check.description }, {
+      // Only a figure that says what condition it was for; any other goes to him.
+      conditioned: true, usable: (price) => conditionRecorded(price, check.category_slug),
+    });
   const verified = remembered ? figuresFromVerified(remembered, check.category_slug, attributes, rules, now) : null;
   if (verified) return { kind: 'verified', figures: verified };
 
@@ -551,7 +565,7 @@ async function resultPage(options: ValueCheckerOptions, check: CheckRow): Promis
   } else if (source.kind === 'verified') {
     main = source.figures.loanCents < minimum ? tooSmall(rules) : figuresCard(source.figures, 'Worked out from a recent valuation verified by our team, for the condition and accessories you gave.') + acceptCard(check, rules);
   } else if (source.kind === 'range') {
-    main = rangeCard(source.answer) + acceptCard(check, rules);
+    main = valuationFrom(source.answer.appraisal!, rules).suggestedLoanCents < minimum ? tooSmall(rules) : rangeCard(source.answer) + acceptCard(check, rules);
   } else {
     const review = source.review;
     const figures = reviews(options).figures(review);
@@ -568,13 +582,16 @@ async function resultPage(options: ValueCheckerOptions, check: CheckRow): Promis
   const values = JSON.parse(check.form || '{}') as Record<string, string>;
   const body = `<p><a href="/value">← Something else</a></p>
 ${form(rules, check.category_slug, values)}
-<section id="result" aria-live="polite">
+<section id="result" aria-live="polite"${refresh ? ` data-refresh="${refresh}"` : ''}>
 <span class="label">Your result</span>
 <h2>${esc(label)}</h2>
 ${main}
+${refresh ? '<p class="muted" data-paused hidden>We\'ve stopped updating this page so you don\'t lose what you typed. Refresh it to see your result.</p>' : ''}
 </section>
 <script>${SUBMIT_SCRIPT}</script>`;
-  const head = refresh ? `<meta http-equiv="refresh" content="${refresh}">` : '';
+  // The script reloads the page, and stops once somebody is typing. Without
+  // scripts, the browser's own refresh does it.
+  const head = refresh ? `<noscript><meta http-equiv="refresh" content="${refresh}"></noscript>` : '';
   return page(`${label} — value`, `${head}${body}`, rules.playbook.whatsapp, 2, ESTIMATE_STAGE);
 }
 
@@ -749,7 +766,9 @@ function recordAcceptance(options: ValueCheckerOptions, check: CheckRow, figures
     quote, marketValueCents: figures.marketValueCents, withheld: false,
   });
   const id = store.recordPrecheck({
-    categorySlug: check.category_slug, variant: null, description, answers: outcome.answers, status: outcome.status,
+    // What the figure rests on goes with it, for whoever inspects the item.
+    categorySlug: check.category_slug, variant: null, description, status: outcome.status,
+    answers: [...outcome.answers, { questionId: VALUE_CHECK_ANSWERS, attributes: JSON.parse(check.attributes) as Partial<ItemAttributes> }],
     loanCents: figures.loanCents, buyNowCents: figures.buyNowCents,
   });
   store.db.prepare('UPDATE prechecks SET quote_market_cents=? WHERE id=?').run(figures.marketValueCents, id);

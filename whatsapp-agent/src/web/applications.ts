@@ -7,7 +7,7 @@ import { sameOrigin } from './origin.ts';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Store } from '../store/index.ts';
 import type { Rules } from '../playbook/index.ts';
-import { buildQuestionPlan, liveQuestions } from '../intake/questions.ts';
+import { buildQuestionPlan, CHARGER, liveQuestions } from '../intake/questions.ts';
 import { proofOfPurchaseFor } from '../requirements.ts';
 import { evidenceFormat } from '../whatsapp/media.ts';
 import { can } from '../staff/access.ts';
@@ -15,6 +15,10 @@ import { escapeHtml as esc } from '../html.ts';
 import { page } from './pages.ts';
 import { formatAmount } from '../money.ts';
 import type { VerificationMailer } from './email.ts';
+import { describeAttributes, type ItemAttributes } from '../valuator/condition.ts';
+
+/** Marks the value check's own answers among a precheck's (web/value-checker.ts writes them). */
+export const VALUE_CHECK_ANSWERS = 'value-check';
 
 interface Application {
   id: string; precheck_id: string; session_hash: string; expires_at: number;
@@ -108,12 +112,21 @@ function visitChoice(store: Store, rules: Rules, app: Application): string {
     return `<label class="input-label" for="visit">How would you like to do the final checks?</label><select class="input" name="visit" id="visit">${office}</select><p>A vehicle is checked at our office — we don't collect vehicles.</p>`;
   }
   return `<label class="input-label" for="visit">How would you like to do the final checks?</label><select class="input" name="visit" id="visit">${office}<option value="home"${app.visit === 'home' ? ' selected' : ''}>Request assessment and collection at my location within Windhoek (fee ${fee})</option></select>
-    <div class="input-group"><label class="input-label" for="collection_address">For collection: your address in Windhoek</label><textarea class="input" id="collection_address" name="collection_address" maxlength="300">${esc(app.collection_address ?? '')}</textarea></div>
-    <p><label><input type="checkbox" name="collection_fee" value="accept"${app.collection_fee_cents !== null ? ' checked' : ''}> For collection: I accept the collection fee of ${fee}</label></p>`;
+    <div class="input-group if-home"><label class="input-label" for="collection_address">Your address in Windhoek</label><textarea class="input" id="collection_address" name="collection_address" maxlength="300">${esc(app.collection_address ?? '')}</textarea></div>
+    <p class="if-home"><label class="choice"><input type="checkbox" name="collection_fee" value="accept"${app.collection_fee_cents !== null ? ' checked' : ''}> I accept the collection fee of ${fee}</label></p>`;
 }
 function applicationPlan(store: Store, rules: Rules, app: Application) {
   const precheck = store.precheck(app.precheck_id)!;
-  return buildQuestionPlan(rules, precheck.category_slug, precheck.variant);
+  const plan = buildQuestionPlan(rules, precheck.category_slug, precheck.variant);
+  // Not asked twice: only where the value check it came from has the answer.
+  const answered = valueCheckAnswers(store, app)?.missingCharger !== undefined;
+  return { ...plan, questions: plan.questions.filter((question) => question.id !== CHARGER || !answered) };
+}
+/** The condition and accessories given on the value check, which the estimate rests on. */
+function valueCheckAnswers(store: Store, app: Application): Partial<ItemAttributes> | null {
+  const answers = JSON.parse(store.precheck(app.precheck_id)!.answers || '[]') as unknown;
+  if (!Array.isArray(answers)) return null;
+  return (answers as { questionId?: string; attributes?: Partial<ItemAttributes> }[]).find((answer) => answer.questionId === VALUE_CHECK_ANSWERS)?.attributes ?? null;
 }
 /**
  * The questions a customer is actually shown.
@@ -193,7 +206,10 @@ function missing(store: Store, rules: Rules, app: Application, uploads: Upload[]
   if (!kinds.includes('item')) result.push('Item photo');
   const market = store.db.prepare('SELECT quote_market_cents FROM prechecks WHERE id=?').get(app.precheck_id) as {quote_market_cents: number | null};
   const proof = proofOfPurchaseFor(rules, market.quote_market_cents);
-  if (!kinds.includes('ownership') && (proof.required || !kinds.includes('police-declaration'))) {
+  // Under the threshold, a signed on-screen declaration settles ownership
+  // (playbook section 5). At or above it, nothing the customer declares does.
+  const declared = market.quote_market_cents !== null && market.quote_market_cents < proof.thresholdCents && Boolean(declarationOf(store, app));
+  if (!kinds.includes('ownership') && !declared && (proof.required || !kinds.includes('police-declaration'))) {
     result.push(proof.instruction || 'Proof of ownership, or the permitted police declaration fallback');
   }
   const plan = applicationPlan(store, rules, app);
@@ -211,6 +227,48 @@ function missing(store: Store, rules: Rules, app: Application, uploads: Upload[]
   }
   return [...new Set(result)];
 }
+interface Declaration { statement: string; typed_name: string; phone: string; market_value_cents: number; signed_at: string }
+function declarationOf(store: Store, app: Application): Declaration | undefined {
+  return store.db.prepare('SELECT * FROM ownership_declarations WHERE application_id=?').get(app.id) as unknown as Declaration | undefined;
+}
+/**
+ * The market value an on-screen declaration may be signed at, or null when it
+ * may not be (playbook section 5, "The on-screen ownership declaration"):
+ * only under the proof-of-purchase threshold, never at or above it, never
+ * where nobody has priced the item, and not where proof of ownership is in.
+ */
+function declarableValue(store: Store, rules: Rules, app: Application, uploads: Upload[]): number | null {
+  const { quote_market_cents: market } = store.db.prepare('SELECT quote_market_cents FROM prechecks WHERE id=?').get(app.precheck_id) as {quote_market_cents: number | null};
+  return market !== null && market < rules.playbook.proofOfPurchaseAboveCents && !uploads.some(f => f.kind === 'ownership') ? market : null;
+}
+const signedWhen = (iso: string) => new Date(iso).toLocaleString('en-GB', { timeZone: 'Africa/Windhoek', dateStyle: 'long', timeStyle: 'short' });
+/**
+ * The declaration form, or the record of it once signed. It settles the
+ * ownership requirement at this value (`missing`), and is signed again on
+ * paper at the visit. It is never recorded as a police declaration.
+ */
+function declarationCard(store: Store, rules: Rules, app: Application, uploads: Upload[], action: string, hidden: string): string {
+  const signed = declarationOf(store, app);
+  if (signed) {
+    return `<div class="card"><h2>Ownership declaration signed</h2><p>${esc(signed.statement)}</p><p>Signed by ${esc(signed.typed_name)} on ${esc(signedWhen(signed.signed_at))}, phone ${esc(signed.phone)}. You'll sign it again on paper at your visit.</p></div>`;
+  }
+  if (declarableValue(store, rules, app, uploads) === null) return '';
+  return `<form class="card" action="${action}" method="post">${hidden}<h2>Ownership declaration</h2><p>${esc(rules.playbook.onScreenDeclaration)}</p>
+    <label><input type="checkbox" name="declare" value="yes" required> I have read this and it is true</label>
+    <label class="input-label" for="declaration_name">Type your full name to sign</label><input class="input" id="declaration_name" name="declaration_name" autocomplete="name" maxlength="120" required>
+    <p>We record your name, the date and time, and your phone number (${esc(app.phone)}). If you have a receipt or other proof of ownership, upload that instead. If not, signing this is enough for an item of this value, and you'll sign it again on paper at your visit.</p>
+    <button class="btn btn-secondary" name="intent" value="declare">Sign declaration</button></form>`;
+}
+/** What the value check was told, so that nobody types it twice. They can still change it. */
+function alreadyTold(store: Store, app: Application): string {
+  const known = valueCheckAnswers(store, app);
+  return [
+    store.precheck(app.precheck_id)!.description,
+    known?.batteryPct !== undefined ? `battery health ${known.batteryPct}%` : '',
+    known?.missingBox !== undefined ? (known.missingBox ? 'no box' : 'with box') : '',
+    known?.missingCharger !== undefined ? (known.missingCharger ? 'no charger' : 'with charger') : '',
+  ].filter(Boolean).join(', ');
+}
 function customerPage(store: Store, rules: Rules, app: Application, secret: string, error = ''): string {
   const uploads = files(store, app.id), plan = applicationPlan(store, rules, app), outstanding = missing(store, rules, app, uploads);
   const market=store.db.prepare('SELECT quote_market_cents FROM prechecks WHERE id=?').get(app.precheck_id) as {quote_market_cents:number|null};
@@ -225,7 +283,7 @@ function customerPage(store: Store, rules: Rules, app: Application, secret: stri
     const label = `<label class="input-label" for="${esc(q.id)}">${esc(q.ask)}${q.optional ? ' (optional)' : ''}</label>`;
     return `<div class="input-group">${label}${q.kind === 'confirm' ?
       `<select class="input" id="${esc(q.id)}" name="${esc(q.id)}"><option value="">Choose</option>${['yes','no','not sure'].map(v => `<option${stored === v ? ' selected' : ''}>${v}</option>`).join('')}</select>` :
-      `<textarea class="input" id="${esc(q.id)}" name="${esc(q.id)}" maxlength="2000">${esc(stored ?? (q.id === 'item-description' ? store.precheck(app.precheck_id)!.description : ''))}</textarea>`}</div>`;
+      `<textarea class="input" id="${esc(q.id)}" name="${esc(q.id)}" maxlength="2000">${esc(stored ?? (q.id === 'item-description' ? alreadyTold(store, app) : ''))}</textarea>`}</div>`;
   }).join('');
   const kinds = new Map([['id',rules.playbook.requirements.find(r=>/^id\b|copy of id/i.test(r)) ?? 'ID document'], ['item','Item photos'], ['ownership','Proof of ownership'], ['police-declaration','Police declaration (where permitted)']]);
   for (const q of plan.questions) if (q.photoKind && !kinds.has(q.photoKind)) kinds.set(q.photoKind, q.ask);
@@ -235,17 +293,19 @@ function customerPage(store: Store, rules: Rules, app: Application, secret: stri
     kinds.set('police-declaration','Police declaration — does not replace the receipt requirement at this value');
   }
   return page('Your application — Eppic Pawn Shop', `<header><h1>Thanks, ${esc(app.name.split(/\s+/)[0]!)}</h1><p class="lead">Your ${app.option === 'pawn' ? 'pawn' : 'sale'} application. This is still an estimate; nothing here approves a loan.</p></header>
-    <div class="card card-highlight" role="status"><p>${esc(isVehicle(store, app) ? rules.playbook.website.acceptedOfferVehicle : rules.playbook.website.acceptedOffer)}</p></div>
+    <div class="card card-highlight" role="status"><p>${app.amount_cents > 0 ? esc(isVehicle(store, app) ? rules.playbook.website.acceptedOfferVehicle : rules.playbook.website.acceptedOffer)
+      : 'Your price is still pending. Our team will confirm it with you before anything goes further, so please wait for that before bringing the item in.'}</p></div>
     ${error ? `<p class="verification-banner" role="alert">${esc(error)}</p>` : ''}
-    ${proof.instruction ? `<div class="card"><h2>Ownership evidence required</h2><p>${esc(proof.instruction)}</p><p>You can still submit for review with this outstanding. Only ${esc(rules.playbook.ownerLabel)} can record an individual exception at the existing release gate.</p></div>` : ''}
-    <div class="card"><h2>Your progress</h2><ol class="plain"><li>Estimate, contact details and email verification received</li><li>${outstanding.length ? `${outstanding.length} outstanding checks or uploads` : 'Remote checklist received — evidence still needs verification'}</li><li>${app.status === 'submitted' ? 'Submitted for staff review; outstanding requirements remain outstanding' : 'Next: submit for staff review'}</li><li>${app.review_stage === 'reviewing' ? 'Staff are reviewing your application' : app.review_stage === 'visit-requested' ? 'Staff have requested a visit; confirm the arrangements with the shop' : 'Staff review pending'}</li><li>Physical inspection and ID comparison — not confirmed by this application</li><li>Final approval by our team, agreement and payment — pending</li></ol>
-    ${outstanding.length ? `<details><summary>View ${outstanding.length} outstanding checks and uploads</summary><ul class="plain">${outstanding.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></details>` : ''}
-    <p>Application reference: <code>${esc(app.id)}</code>. Keep this reference. Browser access expires after seven days; <a href="/application/login">request a fresh email link</a> if needed. Your email is verified for access; your phone and identity still need staff verification.</p></div>
-    <form class="card" action="${action}" method="post">${hidden}<h2>Detailed item checks</h2><p>Answer what you know. “No” or “not sure” flags something for staff to check; it never establishes approval.</p><p>${esc(rules.playbook.website.resetSafety)}</p>
-    ${questions}${visitChoice(store, rules, app)}<p>${esc(rules.playbook.website.homeAssistance)}</p><button class="btn btn-primary" name="intent" value="save">Save answers</button></form>
-    <div class="card"><h2>Upload documents and item pictures</h2><p>Required: ${esc(rules.playbook.requirements.find(r=>/^id\b|copy of id/i.test(r)) ?? 'ID document')}. Staff compare this with the original ID and the customer during inspection. Uploads are encrypted and restricted to your application and authorised staff. Uploading a document does not verify it.</p><ul class="plain">${uploads.map(f=>`<li>${esc(kinds.get(f.kind) ?? f.kind)} — received</li>`).join('')}</ul>
+    ${proof.instruction ? `<div class="card"><h2>Proof of ownership needed</h2><p>${esc(proof.instruction)}</p><p>You can still send your application without it, but it stays needed. Only ${esc(rules.playbook.ownerLabel)} can make an exception.</p></div>` : ''}
+    <div class="card"><h2>Your progress</h2><ol class="plain"><li>Offer accepted and email verified</li><li>${outstanding.length ? `${outstanding.length} ${outstanding.length === 1 ? 'thing' : 'things'} still needed from you` : 'Everything asked for here is in. We still check it.'}</li><li>${app.status === 'submitted' ? 'Sent for review. Anything still missing is still needed' : 'Next: send it for review'}</li><li>${app.review_stage === 'reviewing' ? 'Staff are reviewing your application' : app.review_stage === 'visit-requested' ? 'Staff have asked you to visit. Confirm the arrangements with the shop' : 'Our team reviews it'}</li><li>We inspect the item and compare your ID, in person</li><li>Our team gives final approval, then you sign and are paid</li></ol>
+    ${outstanding.length ? `<details><summary>See what is still needed</summary><ul class="plain">${outstanding.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></details>` : ''}
+    <p class="muted">Your reference: <code>${esc(app.id)}</code>. Keep it. You stay signed in on this browser for seven days; after that, <a href="/application/login">ask for a new email link</a>.</p></div>
+    <form class="card" action="${action}" method="post">${hidden}<h2>About your item</h2><p>Answer what you know. If you say “no” or “not sure”, we check it with you.</p><p>${esc(rules.playbook.website.resetSafety)}</p>
+    ${questions}${visitChoice(store, rules, app)}<p class="muted if-home">${esc(rules.playbook.website.homeAssistance)}</p><button class="btn btn-primary" name="intent" value="save">Save answers</button></form>
+    <div class="card"><h2>Documents and photos</h2><p>Required: ${esc(rules.playbook.requirements.find(r=>/^id\b|copy of id/i.test(r)) ?? 'ID document')}. We compare it with your original ID at the inspection. Uploads are encrypted, and only authorised staff can open them.</p><ul class="plain">${uploads.map(f=>`<li>${esc(kinds.get(f.kind) ?? f.kind)} — received</li>`).join('')}</ul>
     ${store.media ? `<form action="${action}/upload" method="post" enctype="multipart/form-data">${hidden}<label for="kind">Document or photo type</label><select class="input" id="kind" name="kind">${[...kinds].map(([k,v])=>`<option value="${esc(k)}">${esc(v)}</option>`).join('')}</select><label for="file">Choose JPEG, PNG, WebP or PDF (maximum 5 MB)</label><input class="input" id="file" name="file" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" required><button class="btn btn-secondary">Upload securely</button></form>` : '<p>Secure upload storage is unavailable. Please contact staff; do not send documents through an unsecured form.</p>'}</div>
-    <form class="card" action="${action}" method="post">${hidden}<p>Submit saved answers and uploads for review, even if something is outstanding. Missing evidence remains required; this does not waive a document or create a loan, agreement or payment.</p><button class="btn btn-primary" name="intent" value="submit">Submit for staff review</button></form><form method="post" action="${action}/logout">${hidden}<button class="btn btn-secondary">Sign out of this application</button></form>`, rules.playbook.whatsapp, app.review_stage === 'visit-requested' ? 4 : 3);
+    ${declarationCard(store, rules, app, uploads, action, hidden)}
+    <form class="card" action="${action}" method="post">${hidden}<h2>Send it for review</h2><p>Save your answers first. You can send it even if something is missing, but we still need it before we can go ahead. Sending it does not create a loan or an agreement.</p><button class="btn btn-primary" name="intent" value="submit">Send for review</button></form><form method="post" action="${action}/logout">${hidden}<button class="btn btn-secondary">Sign out of this application</button></form>`, rules.playbook.whatsapp, app.review_stage === 'visit-requested' ? 4 : 3);
 }
 
 export async function applicationRequest(req: IncomingMessage, res: ServerResponse, url: URL, store: Store, rules: Rules, publicBaseUrl: string, mailer?: VerificationMailer): Promise<boolean> {
@@ -317,7 +377,10 @@ export async function applicationRequest(req: IncomingMessage, res: ServerRespon
       res.writeHead(200,{'content-type':'application/octet-stream','content-disposition':'attachment; filename="evidence.bin"','cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer','content-security-policy':"default-src 'none'; sandbox"});res.end(content);return true;
     }
     const plan = applicationPlan(store,rules,app);
-    send(res,200,page('Review website application',`<h1>Review ${esc(app.name)}</h1><p>${esc(app.phone)} · ${esc(app.email)} (${app.email_verified_at ? 'email verified; identity and phone unverified' : 'email not verified'})</p><p>${esc(app.option)} · ${app.visit === 'home' ? `collection at ${esc(app.collection_address ?? '(no address)')}${app.collection_fee_cents !== null ? ` · fee ${esc(formatAmount(app.collection_fee_cents))} accepted by the customer` : ''}` : 'office'} · ${esc(app.status)}</p><h2>Submitted answers</h2><dl>${plan.questions.filter(q=>q.kind!=='photo').map(q=>`<dt>${esc(q.ask)}</dt><dd>${esc((JSON.parse(app.answers) as Record<string,string>)[q.id] ?? 'Not answered')}</dd>`).join('')}</dl><h2>Evidence</h2><ul>${uploads.map(f=>f.discarded_at?`<li>${esc(f.kind)} (${f.bytes} bytes) — received ${esc(f.created_at.slice(0,10))}; file deleted ${esc(f.discarded_at.slice(0,10))} when the enquiry ended</li>`:`<li><a href="${url.pathname}/file/${f.id}">${esc(f.kind)} (${f.bytes} bytes)</a></li>`).join('')}</ul><h2>Physical inspection</h2><p>Compare the ID with the customer — and, for a vehicle, with the certified copy. Uploaded evidence and self-reported answers are not verification. Do not approve or disburse from this screen.</p><ul>${plan.inPersonChecks.map(c=>`<li>${esc(c.text)}</li>`).join('')}</ul><p>${esc(rules.playbook.website.resetSafety)} Follow the existing inspection and owner approval workflow.</p><h2>Review progress</h2><p>This does not approve an offer, acceptance, inspection or agreement.</p><form method="post"><input type="hidden" name="csrf" value="${staff[1]}"><label for="stage">Staff review stage</label><select class="input" name="stage" id="stage">${[['pending','Pending review'],['reviewing','Review started'],['visit-requested','Request customer visit']].map(([v,l])=>`<option value="${v}"${app.review_stage===v?' selected':''}>${l}</option>`).join('')}</select><button class="btn btn-secondary">Save review stage</button></form><h2>Outstanding</h2><ul>${missing(store,rules,app,uploads).map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`,rules.playbook.whatsapp),true);return true;
+    const declared = declarationOf(store,app);
+    const given = valueCheckAnswers(store,app);
+    const declaration = declared ? `<h2>Ownership declaration (signed on screen)</h2><p>${esc(declared.statement)}</p><p>Signed by ${esc(declared.typed_name)} on ${esc(signedWhen(declared.signed_at))}, phone ${esc(declared.phone)}; estimated market value ${esc(formatAmount(declared.market_value_cents))}. <strong>Have the customer sign it again on paper at the visit.</strong> It settles the ownership requirement at this value (playbook section 5), but it is the customer's own word and not a police declaration.</p>` : '';
+    send(res,200,page('Review website application',`<h1>Review ${esc(app.name)}</h1><p>${esc(app.phone)} · ${esc(app.email)} (${app.email_verified_at ? 'email verified; identity and phone unverified' : 'email not verified'})</p><p>${esc(app.option)} · ${app.visit === 'home' ? `collection at ${esc(app.collection_address ?? '(no address)')}${app.collection_fee_cents !== null ? ` · fee ${esc(formatAmount(app.collection_fee_cents))} accepted by the customer` : ''}` : 'office'} · ${esc(app.status)}</p>${given ? `<h2>Given on the value check</h2><p>${esc(describeAttributes(given))}. The estimate depends on this, so check each one against the item.</p>` : ''}<h2>Submitted answers</h2><dl>${plan.questions.filter(q=>q.kind!=='photo').map(q=>`<dt>${esc(q.ask)}</dt><dd>${esc((JSON.parse(app.answers) as Record<string,string>)[q.id] ?? 'Not answered')}</dd>`).join('')}</dl><h2>Evidence</h2><ul>${uploads.map(f=>f.discarded_at?`<li>${esc(f.kind)} (${f.bytes} bytes) — received ${esc(f.created_at.slice(0,10))}; file deleted ${esc(f.discarded_at.slice(0,10))} when the enquiry ended</li>`:`<li><a href="${url.pathname}/file/${f.id}">${esc(f.kind)} (${f.bytes} bytes)</a></li>`).join('')}</ul>${declaration}<h2>Physical inspection</h2><p>Compare the ID with the customer — and, for a vehicle, with the certified copy. Uploaded evidence and self-reported answers are not verification. Do not approve or disburse from this screen.</p><ul>${plan.inPersonChecks.map(c=>`<li>${esc(c.text)}</li>`).join('')}</ul><p>${esc(rules.playbook.website.resetSafety)} Follow the existing inspection and owner approval workflow.</p><h2>Review progress</h2><p>This does not approve an offer, acceptance, inspection or agreement.</p><form method="post"><input type="hidden" name="csrf" value="${staff[1]}"><label for="stage">Staff review stage</label><select class="input" name="stage" id="stage">${[['pending','Pending review'],['reviewing','Review started'],['visit-requested','Request customer visit']].map(([v,l])=>`<option value="${v}"${app.review_stage===v?' selected':''}>${l}</option>`).join('')}</select><button class="btn btn-secondary">Save review stage</button></form><h2>Outstanding</h2><ul>${missing(store,rules,app,uploads).map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`,rules.playbook.whatsapp),true);return true;
   }
   const match = /^\/application\/([a-f0-9-]{36})(\/upload|\/logout)?$/.exec(url.pathname);
   if (!match) return false;
@@ -363,6 +426,19 @@ export async function applicationRequest(req: IncomingMessage, res: ServerRespon
       if(form.get('intent')==='submit') {
         store.db.prepare("UPDATE web_applications SET status='submitted',updated_at=? WHERE id=?").run(new Date().toISOString(),app.id);
         store.audit({actor:'website',action:'web.application.submitted',entity:'web_application',entityId:app.id,details:{}});
+      } else if(form.get('intent')==='declare') {
+        // A second tap, or a reload of the form, keeps the first signature.
+        if(!declarationOf(store,app)) {
+          const market=declarableValue(store,rules,app,files(store,app.id));
+          if(market===null) {send(res,409,'An on-screen declaration cannot be used for this item. Please provide proof of ownership.');return true;}
+          const name=(form.get('declaration_name') ?? '').trim().replace(/\s+/g,' ');
+          if(form.get('declare')!=='yes' || name.length>120 || !/\p{L}+\s+\p{L}+/u.test(name)) {
+            send(res,400,customerPage(store,rules,app,secret,'To sign the declaration, tick the box and type your full name and surname.'),true);return true;
+          }
+          const id=randomUUID(), at=new Date().toISOString();
+          store.db.prepare('INSERT INTO ownership_declarations(id,application_id,statement,typed_name,phone,market_value_cents,signed_at) VALUES(?,?,?,?,?,?,?)').run(id,app.id,rules.playbook.onScreenDeclaration,name,app.phone,market,at);
+          store.audit({actor:'website',action:'web.application.declaration.signed',entity:'web_application',entityId:app.id,details:{declarationId:id}});
+        }
       } else if(form.get('intent')==='save') {
         const answers:Record<string,string>={};
         for(const q of askedQuestions(applicationPlan(store,rules,app), files(store,app.id).map(f=>f.kind))) {

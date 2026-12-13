@@ -29,7 +29,7 @@ import { referenceFor } from '../reference.ts';
 import { parseOwnerReply } from '../approval/index.ts';
 import { applyAdjustment, type Figures, type FigureEdits } from '../valuator/adjust.ts';
 import { PriceMemory } from '../valuator/memory.ts';
-import { GRADE_LABELS, type ItemAttributes } from '../valuator/condition.ts';
+import { describeAttributes, type ItemAttributes } from '../valuator/condition.ts';
 
 export interface ReviewRow {
   id: string;
@@ -48,6 +48,8 @@ export interface ReviewRow {
   decided_at: string | null;
   phone: string | null;
   sent_at: string | null;
+  /** When the request reached Lukas; null if it has not. */
+  owner_notified_at: string | null;
   created_at: string;
 }
 
@@ -115,6 +117,15 @@ export class ValueReviews {
     this.#store.audit({ actor: 'website', action: 'value_review.phone_given', entity: 'value_review', entityId: id, details: {} });
   }
 
+  /** Every check waiting on Lukas, oldest first. */
+  pending(): ReviewRow[] {
+    return this.#store.db.prepare("SELECT * FROM value_reviews WHERE status = 'pending' ORDER BY created_at").all() as unknown as ReviewRow[];
+  }
+
+  markOwnerNotified(id: string): void {
+    this.#store.db.prepare('UPDATE value_reviews SET owner_notified_at = ? WHERE id = ?').run(this.#now().toISOString(), id);
+  }
+
   markSent(id: string): void {
     this.#store.db.prepare('UPDATE value_reviews SET sent_at = ? WHERE id = ? AND sent_at IS NULL').run(this.#now().toISOString(), id);
   }
@@ -175,6 +186,12 @@ export class ValueReviews {
         (review.note ? ` ${review.note}` : '') + ' You are welcome to check something else on our website.';
     }
     const figures = this.figures(review)!;
+    const { minimumLoanCents } = this.#rules.playbook.loanSizing;
+    // The page says the same: no figures, and nothing to accept.
+    if (figures.loanCents < minimumLoanCents) {
+      return `Our team has looked at your ${this.label(check)} (value check ${review.reference}). This one is too small for us, sorry: we don't take on loans under ${formatAmount(minimumLoanCents)}. ` +
+        'If you have something worth more, you are welcome to check it on our website.';
+    }
     return [
       `Your preliminary estimate for your ${this.label(check)} (value check ${review.reference}):`,
       '',
@@ -194,11 +211,14 @@ export class ValueReviews {
    */
   decide(text: string, owner: User): ReviewDecision | null {
     const reply = parseOwnerReply(text);
-    if (reply.action === 'help' || !reply.reference) return null;
+    if (reply.action === 'help') return null;
+    if (!reply.reference) return this.#whichOne(text);
     const review = this.byReference(reply.reference);
     if (!review) return null;
     if (!can(owner, 'approvals.decide')) return { ownerMessage: 'Only Lukas can verify or decline a website figure.' };
     if (review.status !== 'pending') {
+      // An application waiting under the same code is the one he means.
+      if (this.#store.pendingApprovals().some((approval) => referenceFor(approval.id) === review.reference)) return null;
       return { ownerMessage: `${review.reference} was already ${review.status} — nothing changed.` };
     }
     const at = this.#now().toISOString();
@@ -211,6 +231,9 @@ export class ValueReviews {
     }
 
     const edits: FigureEdits = reply.action === 'adjust' ? reply.edits : reply.amountCents !== null ? { loan: reply.amountCents } : {};
+    if (reply.action === 'adjust' && Object.keys(edits).length === 0) {
+      return { ownerMessage: `I couldn't read a figure in that, so nothing was changed. Write amounts in full, e.g. *ADJUST ${review.reference} market 8000* or *ADJUST ${review.reference} 3500* for the pawn loan.` };
+    }
     if (Object.values(edits).some((amount) => !Number.isSafeInteger(amount) || amount <= 0)) {
       return { ownerMessage: 'Every figure must be a positive amount. Nothing was changed.' };
     }
@@ -239,8 +262,28 @@ export class ValueReviews {
         `Pawn loan: *${formatAmount(figures.loanCents)}* · Purchase offer: *${formatAmount(figures.buyNowCents)}*\n` +
         (below ? `That is under the ${formatAmount(this.#rules.playbook.loanSizing.minimumLoanCents)} minimum, so the customer is told it is too small for us.\n` : '') +
         'It is on the customer\'s page now, and goes to them on WhatsApp if they have written to us. ' +
-        `Reused for this item for ${this.#rules.playbook.adjustmentMemoryDays} days. This verifies an estimate; it approves no loan.`,
+        `Reused for this item for ${this.#rules.playbook.adjustmentMemoryDays} days on the website, and as the start of your WhatsApp suggestions for ${this.#rules.playbook.whatsappVerifiedDays}. This verifies an estimate; it approves no loan.`,
       review: this.get(review.id)!,
+    };
+  }
+
+  /**
+   * A decision with no reference while a website check is waiting. It could be
+   * about the check, and an application must never be approved by a reply to
+   * something else, so he is asked. A bare "OK" is left to the router, which
+   * takes it only as the answer to an approval request.
+   */
+  #whichOne(text: string): ReviewDecision | null {
+    if (/^\s*(yes|ok|okay|no)\s*[.!]*\s*$/i.test(text)) return null;
+    const waiting = this.pending();
+    if (waiting.length === 0) return null;
+    const applications = this.#store.pendingApprovals().map((approval) => {
+      const item = this.#store.item(approval.item_id);
+      return `• ${referenceFor(approval.id)} — pawn application: ${item?.description || item?.category_slug || 'no description'}`;
+    });
+    return {
+      ownerMessage: 'Which one? Nothing was changed. Send it again with the reference:\n' +
+        [...waiting.map((review) => `• ${review.reference} — website value check: ${this.label(this.check(review))}`), ...applications].join('\n'),
     };
   }
 
@@ -266,16 +309,6 @@ export class ValueReviews {
     const start: Figures = { marketValueCents: null, assessedValueCents: null, loanCents: 0, buyNowCents: 0 };
     return applyAdjustment(start, { ...edits, market }, this.#rules);
   }
-}
-
-export function describeAttributes(attributes: Partial<ItemAttributes>): string {
-  const parts: string[] = [];
-  if (attributes.grade) parts.push(`condition ${attributes.grade} (${GRADE_LABELS[attributes.grade]})`);
-  if (attributes.batteryPct !== undefined) parts.push(`battery ${attributes.batteryPct}%`);
-  if (attributes.mileageKm !== undefined) parts.push(`${attributes.mileageKm.toLocaleString('en-US')} km`);
-  if (attributes.missingBox !== undefined) parts.push(attributes.missingBox ? 'no box' : 'box: yes');
-  if (attributes.missingCharger !== undefined) parts.push(attributes.missingCharger ? 'no charger' : 'charger: yes');
-  return parts.join(' · ');
 }
 
 /** Whether WhatsApp's free 24-hour window is open to this number now. */

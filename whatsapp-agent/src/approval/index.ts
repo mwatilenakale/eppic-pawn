@@ -15,7 +15,9 @@ import type { Rules } from '../playbook/index.ts';
 import type { Approval, Store, User } from '../store/index.ts';
 import type { IntakeSubmission } from '../intake/agent.ts';
 import { loanTerms, schedule, suggestValuation, type MarketEstimate, type Valuation } from '../valuation.ts';
-import { PriceMemory } from '../valuator/memory.ts';
+import { PriceMemory, type RememberedPrice } from '../valuator/memory.ts';
+import { conditionRecorded } from '../valuator/verified.ts';
+import { measuredDetails, readAttributes } from '../valuator/condition.ts';
 import { can } from '../staff/access.ts';
 import { applyAdjustment, describeFigures, parseFigureEdits, type FigureEdits, type Figures } from '../valuator/adjust.ts';
 import { businessDate } from '../business-date.ts';
@@ -211,6 +213,8 @@ export class ApprovalWorkflow {
       return { ownerMessage: `The loan must be at least ${formatAmount(minimum)} under the playbook. Nothing was approved.` };
     }
     const terms = loanTerms({ principalCents: amountCents }, this.#rules);
+    const sellCents = this.#sellFigure(approval, amountCents);
+    const figures = this.#figuresFor(approval);
 
     if (approval.valuation_id && reply.amountCents !== null && reply.amountCents !== approval.suggested_loan_cents) {
       this.#store.recordValuationOverride(
@@ -229,6 +233,7 @@ export class ApprovalWorkflow {
       note: reply.note ?? undefined,
     });
     this.#store.updateItem(approval.item_id, { status: 'approved' });
+    this.#remember(approval, { ...figures, loanCents: amountCents, buyNowCents: sellCents }, owner, 'approved on WhatsApp');
 
     // No waiver here any more.
     //
@@ -280,7 +285,7 @@ export class ApprovalWorkflow {
         whatToBring(this.#store, this.#rules, approval.item_id).map((line) => `• ${line}`).join('\n') +
         ARRANGE_A_TIME,
       offerMessage: offerText({
-        item: item.description || 'item', loanCents: amountCents, terms, sellCents: this.#sellFigure(approval, amountCents),
+        item: item.description || 'item', loanCents: amountCents, terms, sellCents,
       }),
     };
   }
@@ -326,24 +331,16 @@ export class ApprovalWorkflow {
       this.#store.recordValuationOverride(approval.valuation_id, adjusted.loanCents, 'adjusted by Lukas', owner.id);
     }
 
-    new PriceMemory(this.#store, this.#rules).remember({
-      key: { categorySlug: item.category_slug, variant: item.variant, description: item.description },
-      marketValueCents: adjusted.marketValueCents,
-      assessedValueCents: adjusted.assessedValueCents,
-      loanCents: adjusted.loanCents,
-      buyNowCents: adjusted.buyNowCents,
-      suggestedLoanCents: approval.suggested_loan_cents,
-      itemId: item.id,
-      valuationId: approval.valuation_id,
-      adjustedBy: owner.id,
-    });
+    // The website reuses only a figure whose condition is on record, and names
+    // no variant; he is not told otherwise.
+    const onWebsite = conditionRecorded(this.#remember(approval, adjusted, owner), item.category_slug) && item.variant === null;
 
-    const days = this.#rules.playbook.adjustmentMemoryDays;
+    const { whatsappVerifiedDays, adjustmentMemoryDays } = this.#rules.playbook;
     return {
       ownerMessage:
         `Adjusted ${reference} — ${item.description || item.category_slug}\n\n` +
         `${describeFigures(adjusted, formatAmount)}\n\n` +
-        `Remembered for ${days} days, so the next one like it starts here.\n` +
+        `Remembered for ${whatsappVerifiedDays} days on WhatsApp${onWebsite ? ` and ${adjustmentMemoryDays} on the website` : ''}, so the next one like it starts here.\n` +
         `Still waiting on you: *APPROVE ${reference}* or adjust again.`,
     };
   }
@@ -369,19 +366,49 @@ export class ApprovalWorkflow {
       buyNowCents: loanCents + Math.round((loanCents * buyNowMarkupPct) / 100),
     };
 
-    const remembered = new PriceMemory(this.#store, this.#rules).recall({
-      categorySlug: item.category_slug,
-      variant: item.variant,
-      description: item.description,
-    });
-    if (!remembered) return fromValuation;
+    // What he already changed on this application comes first, whichever
+    // figure it was: a corrected purchase offer stands even where the loan
+    // did not move.
+    const adjusted = new PriceMemory(this.#store, this.#rules).forItem(item.id);
+    if (adjusted) {
+      return {
+        marketValueCents: adjusted.marketValueCents ?? fromValuation.marketValueCents,
+        assessedValueCents: adjusted.assessedValueCents ?? fromValuation.assessedValueCents,
+        loanCents: approval.suggested_loan_cents ?? adjusted.loanCents,
+        buyNowCents: adjusted.buyNowCents ?? fromValuation.buyNowCents,
+      };
+    }
 
-    return {
-      marketValueCents: remembered.marketValueCents ?? fromValuation.marketValueCents,
-      assessedValueCents: remembered.assessedValueCents ?? fromValuation.assessedValueCents,
-      loanCents: approval.suggested_loan_cents ?? remembered.loanCents,
-      buyNowCents: remembered.buyNowCents ?? fromValuation.buyNowCents,
-    };
+    // Suggested from a figure he verified: that figure's own purchase offer
+    // stands, not the standard markup.
+    const verifiedBuy = valuation ? (JSON.parse(valuation.estimates) as MarketEstimate[])[0]?.buyNowCents : undefined;
+    return verifiedBuy === undefined ? fromValuation : { ...fromValuation, buyNowCents: verifiedBuy };
+  }
+
+  /**
+   * His figure for this item, kept for the next one like it (playbook section
+   * 3, "Owner-verified valuations") — with the condition and accessories it
+   * was for, so the next customer's is worked out for their own.
+   */
+  #remember(approval: Approval, figures: Figures, owner: User, note?: string): RememberedPrice {
+    const item = this.#store.item(approval.item_id)!;
+    const row = this.#store.db.prepare("SELECT results FROM inspections WHERE item_id = ? AND stage = 'remote' ORDER BY created_at DESC, rowid DESC")
+      .get(item.id) as { results: string } | undefined;
+    const answers = row ? JSON.parse(row.results) as unknown : [];
+    const details = Array.isArray(answers) ? measuredDetails(answers as Parameters<typeof measuredDetails>[0]) : '';
+    return new PriceMemory(this.#store, this.#rules).remember({
+      key: { categorySlug: item.category_slug, variant: item.variant, description: item.description },
+      marketValueCents: figures.marketValueCents,
+      assessedValueCents: figures.assessedValueCents,
+      loanCents: figures.loanCents,
+      buyNowCents: figures.buyNowCents,
+      suggestedLoanCents: approval.suggested_loan_cents,
+      itemId: item.id,
+      valuationId: approval.valuation_id,
+      adjustedBy: owner.id,
+      ...(note ? { note } : {}),
+      attributes: JSON.stringify(readAttributes(`${item.description}; ${details}`)),
+    });
   }
 
   #decline(approval: Approval, reply: OwnerReply, owner: User): DecisionResult {
@@ -523,7 +550,9 @@ export function composeApprovalMessage(
     // The dates quoted to a customer must match the ones the contract will
     // carry, so this uses the same business day the contract would.
     const dates = schedule(businessDate(), terms, rules);
-    lines.push('*Suggested loan (your formula, not an offer):*');
+    lines.push(valuation.verifiedOn
+      ? `*Suggested loan (from your figure verified ${valuation.verifiedOn}, not an offer):*`
+      : '*Suggested loan (your formula, not an offer):*');
     for (const step of valuation.workings) lines.push(`  ${step}`);
     lines.push(`  → ${terms.ratePct}% over ${terms.termDays} days = ${formatAmount(terms.totalDueCents)} due ${dates.dueDate}`);
     if (valuation.belowMinimum) {

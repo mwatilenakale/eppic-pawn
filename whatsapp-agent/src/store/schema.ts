@@ -1241,6 +1241,38 @@ export const MIGRATIONS: string[] = [
   -- same description, as before.
   ALTER TABLE price_adjustments ADD COLUMN attributes TEXT;
   `,
+
+  // 33 — the on-screen ownership declaration (playbook section 5; Lukas, 12
+  // December 2026), for website items under the proof-of-purchase threshold.
+  // One per application: the statement exactly as it was shown, the name they
+  // typed, when, their phone number, and the market value that allowed it.
+  // Never edited or deleted: it is evidence of what somebody declared.
+  `
+  CREATE TABLE ownership_declarations (
+    id                 TEXT PRIMARY KEY,
+    application_id     TEXT NOT NULL UNIQUE REFERENCES web_applications(id),
+    statement          TEXT NOT NULL,
+    typed_name         TEXT NOT NULL,
+    phone              TEXT NOT NULL,
+    market_value_cents INTEGER NOT NULL,
+    signed_at          TEXT NOT NULL
+  );
+  CREATE TRIGGER ownership_declarations_immutable_update BEFORE UPDATE ON ownership_declarations
+  BEGIN
+    SELECT RAISE(ABORT, 'a signed declaration cannot be edited');
+  END;
+  CREATE TRIGGER ownership_declarations_immutable_delete BEFORE DELETE ON ownership_declarations
+  BEGIN
+    SELECT RAISE(ABORT, 'a signed declaration cannot be deleted');
+  END;
+  `,
+
+  // 34 — when the request to verify a website figure actually reached Lukas's
+  // WhatsApp. NULL means the send failed, so it goes again when he next
+  // writes, rather than the customer waiting on a message he never got.
+  `
+  ALTER TABLE value_reviews ADD COLUMN owner_notified_at TEXT;
+  `,
 ];
 
 

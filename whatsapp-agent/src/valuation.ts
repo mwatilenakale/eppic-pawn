@@ -20,6 +20,8 @@ export interface MarketEstimate {
   /** Where the number came from, e.g. `Facebook Marketplace, used, N$4,200`. */
   source: string;
   amountCents: number;
+  /** Only on a figure Lukas verified: the purchase offer he verified with it. */
+  buyNowCents?: number;
 }
 
 export interface Valuation {
@@ -46,6 +48,8 @@ export interface Valuation {
   workings: string[];
   /** Formula text as read from the playbook, e.g. `lowest market estimate x 0.75 / 2`. */
   formula: string;
+  /** The date Lukas verified the figure this starts from, when it starts from one. */
+  verifiedOn?: string;
 }
 
 export class ValuationError extends Error {}

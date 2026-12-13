@@ -46,6 +46,7 @@ import { MOST_REPLY_BUTTONS, REPLY_BUTTON_BODY_LIMIT, REPLY_BUTTON_TITLE_LIMIT, 
 import { Collections } from './book/collections.ts';
 import { QuoteService } from './valuator/quotes.ts';
 import type { EstimateInput } from './valuator/prompt.ts';
+import { measuredDetails } from './valuator/condition.ts';
 import { evidenceFormat, validateDownloadedEvidence, validateVoiceNote, VOICE_FALLBACK, VOICE_UNCLEAR, MEDIA_FALLBACK } from './whatsapp/media.ts';
 import type { ConversationBrain, TurnRecord } from './brain/index.ts';
 import { DOCUMENT_PHOTO_KINDS, isEvidencePhoto } from './brain/prompt.ts';
@@ -104,6 +105,8 @@ export class AgentRouter {
   readonly #valuator: Valuator | null;
   readonly #quotes: QuoteService;
   readonly #customerQueues = new Map<string, Promise<void>>();
+  /** Website checks being sent to Lukas right now, so none goes twice. */
+  readonly #notifying = new Set<string>();
   readonly #contracts: ContractService | null;
   readonly #directory: CustomerDirectory | null;
   readonly #book: Book;
@@ -205,10 +208,39 @@ export class AgentRouter {
    */
   async valueReviewOpened(reviewId: string): Promise<void> {
     const review = this.#reviews.get(reviewId);
-    if (!review) return;
+    if (!review || this.#notifying.has(reviewId)) return;
+    this.#notifying.add(reviewId);
+    try { await this.#sendReviewToOwner(review); }
+    finally { this.#notifying.delete(reviewId); }
+  }
+
+  /**
+   * Website checks whose message never reached Lukas, sent again now that he
+   * has written and the window is open. Not while he is part-way through
+   * answering a button's question: his next message is the answer to that.
+   */
+  async #resendUndeliveredReviews(): Promise<void> {
+    const last = this.#store.lastStaffMessageOut(this.#owner.id)?.kind;
+    if (last === 'ask-amount' || last === 'ask-reason') return;
+    for (const review of this.#reviews.pending()) {
+      if (!review.owner_notified_at) await this.valueReviewOpened(review.id);
+    }
+  }
+
+  async #sendReviewToOwner(review: ReviewRow): Promise<void> {
     const photos = this.#store.db.prepare('SELECT media_path FROM value_check_photos WHERE check_id = ? AND discarded_at IS NULL ORDER BY created_at')
       .all(review.check_id) as { media_path: string }[];
-    await this.#safeSend(this.#ownerPhone, this.#reviews.ownerMessage(review, photos.length), { kind: 'other' });
+    try {
+      await this.#transport.sendText({ to: this.#ownerPhone, body: this.#reviews.ownerMessage(review, photos.length), kind: 'other' });
+    } catch (error) {
+      // Left unmarked, so it goes again when he next writes.
+      logError('value_review.owner_not_reached', error);
+      return;
+    }
+    // Outside his 24-hour window only the words go, as a template: the photos
+    // and buttons cannot. Left unmarked, so all of it goes once he writes.
+    if (!windowOpen(this.#store, this.#ownerPhone, this.#clock())) return;
+    this.#reviews.markOwnerNotified(review.id);
     if (this.#transport.sendButtons) {
       const { body, buttons } = approvalButtons(review.reference, review.proposed_loan_cents);
       try { await this.#transport.sendButtons({ to: this.#ownerPhone, body, buttons, kind: 'other' }); }
@@ -251,15 +283,36 @@ export class AgentRouter {
    * WhatsApp button types ("Value check K7QM"), or anything at all from a
    * number with a reviewed figure not yet sent. Their message opened the
    * free window, so the figure goes now; if it is still being reviewed, they
-   * are told it will come here. True when this message was answered here.
+   * are told it will come here. True when this message was answered here:
+   * an answer or a photo for the application they are busy with still goes on
+   * to it, after the figure.
    */
   async #valueCheckMessage(event: InboundEvent): Promise<boolean> {
     const phone = normalizePhone(event.from);
     const named = /value check\s+([A-Z0-9]{4})\b/i.exec(event.text ?? '');
     const review = named ? this.#reviews.byReference(named[1]!) : null;
-    if (review && !review.phone) this.#reviews.setPhone(review.id, phone);
+    if (review && review.phone !== phone) {
+      // The same number badly typed on the page (a missing leading 0) is put
+      // right. A different one is somebody else, or a mistyped code: the
+      // figure stays with the person who asked for it.
+      const sameEnding = review.phone?.replace(/\D/g, '').slice(-8) === phone.replace(/\D/g, '').slice(-8);
+      if (review.phone && !sameEnding) {
+        await this.#safeSend(event.from, `Value check ${review.reference} was asked for from a different number, so I can't send it here. Please check the code, or open your result on our website, where it stays.`);
+        return true;
+      }
+      this.#reviews.setPhone(review.id, phone);
+    }
     const waiting = review ? [this.#reviews.get(review.id)!] : this.#reviews.unsentFor(phone);
     if (waiting.length === 0) return false;
+    if (!review) {
+      const known = this.#store.customerByPhone(event.from);
+      const busy = Boolean(known && this.#store.activeConversation(known.id));
+      const justSayingHello = event.type === 'text' && /^\s*(hi|hello|hey|good\s+(morning|afternoon|evening)|thanks?|thank you|ok|okay|yes)[\s!.,]*$/i.test(event.text ?? '');
+      if (busy || !justSayingHello) {
+        for (const entry of waiting) await this.#sendReviewToCustomer(entry);
+        return false;
+      }
+    }
     const customer = this.#store.upsertCustomer(event.from);
     const conversation = this.#store.activeConversation(customer.id) ?? this.#store.openConversation(customer.id, initialState(customer.name));
     this.#store.recordInbound({ conversationId: conversation.id, providerMessageId: event.messageId, body: event.text ?? '', at: metaTimestampToIso(event.timestamp) });
@@ -291,6 +344,7 @@ export class AgentRouter {
       if (samePhone(event.from, this.#ownerPhone)) {
         this.#rememberFromStaff(this.#owner, event);
         await this.#handleOwner(event);
+        await this.#resendUndeliveredReviews();
         return;
       }
 
@@ -1422,20 +1476,3 @@ function fromAi(need: { reason: string; why: string }): Handover {
 const MOST_APPROVAL_PHOTOS = 6;
 
 const HELD_ACK ="Thanks — I've passed that on to the team member helping you. They'll reply here.";
-
-
-/**
- * The measurements in the customer's answers — battery health and mileage —
- * as plain words the condition reader understands. Only those: a question
- * like "is the screen cracked?" answered "no" must not read as damage.
- */
-function measuredDetails(answers: { question: string; response: string }[]): string {
-  const out: string[] = [];
-  for (const answer of answers) {
-    const number = /(\d[\d ,.]*)/.exec(answer.response)?.[1]?.replace(/[ ,]/g, '');
-    if (!number) continue;
-    if (/battery/i.test(answer.question) && Number(number) <= 100) out.push(`battery ${Number(number)}%`);
-    if (/mileage|odometer|kilomet|\bkm\b/i.test(answer.question)) out.push(`${number}${/k\b/i.test(answer.response) ? 'k' : ''} km`);
-  }
-  return out.join('; ');
-}

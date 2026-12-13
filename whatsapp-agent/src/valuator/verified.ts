@@ -15,14 +15,52 @@
 
 import { percentOf, round } from '../money.ts';
 import type { Rules } from '../playbook/index.ts';
-import { adjustmentsFor, type ItemAttributes } from './condition.ts';
+import { adjustmentsFor, chargerCost, lessCharger, type ItemAttributes } from './condition.ts';
 import type { Figures } from './adjust.ts';
 import type { RememberedPrice } from './memory.ts';
+
+/**
+ * Whether a verified figure says what condition it was for, well enough to be
+ * worked out for somebody else's item without Lukas looking. Where it does
+ * not, a damaged item would be shown the price of a good one, so the website
+ * asks him instead.
+ */
+export function conditionRecorded(remembered: RememberedPrice, categorySlug: string): boolean {
+  if (remembered.attributes === null) return false;
+  const recorded = JSON.parse(remembered.attributes) as Partial<ItemAttributes>;
+  return remembered.marketValueCents !== null && recorded.gradeStated === true && (categorySlug !== 'cars' || recorded.mileageKm !== undefined);
+}
+
+/**
+ * Whether the new item says enough about itself for a verified figure to be
+ * shown to the public: its condition, and whatever else moves the figure for
+ * that kind of item. Silence is not a good condition.
+ */
+export function conditionGiven(categorySlug: string, item: Partial<ItemAttributes>): boolean {
+  if (!item.gradeStated) return false;
+  if (categorySlug === 'laptops') return item.missingCharger !== undefined;
+  if (categorySlug === 'phones') return item.missingBox !== undefined;
+  return categorySlug !== 'cars' || item.mileageKm !== undefined;
+}
+
+/**
+ * A measurement the verified item had and this one does not mention. It is
+ * kept as it was: assuming the best instead would raise the figure on nothing
+ * more than silence.
+ */
+function keepUnstated(before: Partial<ItemAttributes>, given: Partial<ItemAttributes>): Partial<ItemAttributes> {
+  return {
+    ...given,
+    batteryPct: given.batteryPct ?? before.batteryPct,
+    mileageKm: given.mileageKm ?? before.mileageKm,
+    year: given.year ?? before.year,
+  };
+}
 
 export function figuresFromVerified(
   remembered: RememberedPrice,
   categorySlug: string,
-  attributes: Partial<ItemAttributes>,
+  given: Partial<ItemAttributes>,
   rules: Rules,
   now: Date,
 ): Figures | null {
@@ -36,21 +74,35 @@ export function figuresFromVerified(
   if (remembered.attributes === null) return exact;
 
   const before = JSON.parse(remembered.attributes) as Partial<ItemAttributes>;
+  const attributes = keepUnstated(before, given);
   if (sameCondition(before, attributes)) return exact;
 
   const factor = (item: Partial<ItemAttributes>) => adjustmentsFor(categorySlug, { grade: 'B', gradeStated: true, ...item }, now, rules.playbook.accessories)
     .reduce((product, adjustment) => product * adjustment.factor, 1);
-  // Every figure moves by the same playbook adjustment, so a loan or offer he
-  // set by hand keeps its place against the market value instead of being
-  // recalculated away.
+  // Condition is a percentage, so every figure moves by it and a loan or offer
+  // he set by hand keeps its place against the market value. A missing laptop
+  // charger is an amount: it is put back before the condition adjustments are
+  // undone and taken off after the new ones, and the loan and offer move by
+  // what that amount is worth through the playbook formula. Never by its share
+  // of the market value, which on a cheap laptop would multiply the loan.
+  const charger = (item: Partial<ItemAttributes>) => chargerCost(categorySlug, remembered.description, item, rules.playbook.accessories).cents;
+  const market = exact.marketValueCents!;
+  // Stopped at the N$1 floor, what the laptop was really worth is not known.
+  const least = lessCharger(0, 1);
+  if (charger(before) > 0 && market <= least) return null;
+  const { discountFactor, divisor, buyNowMarkupPct } = rules.playbook.loanSizing;
   const ratio = factor(attributes) / factor(before);
-  const scale = (cents: number | null) => (cents === null ? null : round(cents * ratio));
-  return {
-    marketValueCents: scale(exact.marketValueCents),
-    assessedValueCents: scale(exact.assessedValueCents),
-    loanCents: round(exact.loanCents * ratio),
-    buyNowCents: round(exact.buyNowCents * ratio),
+  const amount = charger(before) * ratio - charger(attributes);
+  const loanAmount = amount * discountFactor / divisor;
+  const move = (cents: number, by: number) => Math.max(least, round(cents * ratio + by));
+  const figures: Figures = {
+    marketValueCents: move(market, amount),
+    assessedValueCents: exact.assessedValueCents === null ? null : move(exact.assessedValueCents, amount * discountFactor),
+    loanCents: move(exact.loanCents, loanAmount),
+    buyNowCents: move(exact.buyNowCents, loanAmount * (1 + buyNowMarkupPct / 100)),
   };
+  // We never lend or pay more than the thing is worth: he looks at it again.
+  return Math.max(figures.loanCents, figures.buyNowCents) > figures.marketValueCents! ? null : figures;
 }
 
 /** The fields that change a figure, compared as the customer gave them. */

@@ -87,6 +87,17 @@ export const THEME = `
 
 * { margin: 0; padding: 0; box-sizing: border-box; }
 
+/*
+ * Space between what follows what, so a heading, its text and its button
+ * never touch. ":where" gives these no weight: any class or element rule
+ * below still decides for itself.
+ */
+:where(.card, .card form, .card section, .card details, header, .container > section) > :where(* + *) { margin-top: var(--space-3); }
+:where(.card, .card form) > :where(* + label, * + fieldset, * + .btn) { margin-top: var(--space-5); }
+:where(.card, .card form) > :where(label) { display: block; }
+:where(label + .input) { margin-top: var(--space-2); }
+:where(.container) > :where(h2 + .card, p + .card, p + .btn, .lead + *) { margin-top: var(--space-4); }
+
 body {
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   background: var(--bg-primary);
@@ -158,10 +169,11 @@ footer a:hover { color: var(--accent-gold); }
 .step-label.active { color: var(--accent-gold); }
 .step-connector { width: 24px; height: 2px; background: var(--border-subtle); border-radius: 1px; }
 .step-connector.completed { background: var(--success); }
-@media (min-width: 768px) { .step-bar { gap: var(--space-4); } .step-connector { width: 60px; } }
+/* One row: the lines between the steps give way before a step does. */
+@media (min-width: 768px) { .step-bar { gap: var(--space-3); flex-wrap: nowrap; } .step-label { white-space: nowrap; } .step-connector { flex: 0 1 60px; min-width: 8px; } }
 /* Five steps on one row on a 375px phone: each label wraps inside its own
    column ("Our team / checks") instead of the bar breaking onto two rows. */
-@media (max-width: 520px) {
+@media (max-width: 767px) {
   .step-bar { gap: var(--space-1); flex-wrap: nowrap; }
   .step { flex-direction: column; gap: var(--space-1); width: 48px; flex-shrink: 0; }
   .step-label { font-size: 9px; line-height: 1.25; text-align: center; }
@@ -227,7 +239,14 @@ footer a:hover { color: var(--accent-gold); }
   gap: var(--space-2) var(--space-4); padding: var(--space-3) 0; border-bottom: 1px solid var(--border-subtle);
 }
 /* One answer per line: a radio and its words stay together on a phone. */
-label.choice { display: flex; align-items: baseline; gap: var(--space-2); padding: var(--space-1) 0; }
+label.choice { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) 0; min-height: 44px; cursor: pointer; }
+label.choice input { width: 20px; height: 20px; flex-shrink: 0; }
+input[type=radio], input[type=checkbox] { accent-color: var(--accent-gold); }
+input[type=file]::file-selector-button {
+  font: inherit; font-size: 14px; font-weight: 600; color: var(--text-primary); background: var(--bg-hover);
+  border: 0; border-radius: var(--radius-sm); padding: 6px var(--space-3); margin-right: var(--space-3); cursor: pointer;
+}
+select.input { text-overflow: ellipsis; }
 .price-row:last-child { border-bottom: none; }
 .price-row .label { flex-shrink: 0; }
 .price-row strong { font-variant-numeric: tabular-nums; font-weight: 700; }
@@ -276,7 +295,7 @@ label.choice { display: flex; align-items: baseline; gap: var(--space-2); paddin
 .choices label:has(input:checked) { border-color: var(--accent-gold); background: var(--accent-gold-dim); color: var(--accent-gold); }
 .choices label:has(input:focus-visible) { outline: 2px solid var(--accent-gold); outline-offset: 3px; }
 .btn:disabled { opacity: 0.65; cursor: wait; }
-fieldset { border: 0; padding: 0; margin: 0 0 var(--space-5); }
+fieldset { border: 0; }
 legend { font-weight: 600; padding: 0; margin-bottom: var(--space-3); font-size: 15px; }
 
 /* --- verification banner ------------------------------------------------ */
@@ -326,8 +345,17 @@ legend { font-weight: 600; padding: 0; margin-bottom: var(--space-3); font-size:
 /* --- lists -------------------------------------------------------------- */
 
 ul.plain { list-style: none; }
-ul.plain li { padding: var(--space-2) 0; display: flex; gap: var(--space-3); align-items: flex-start; color: var(--text-secondary); }
-ul.plain li::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--accent-gold); flex-shrink: 0; margin-top: 9px; }
+/* The dot is placed, not laid out in a row: in a row, bold words and the
+   words after them became two separate columns on a phone. */
+ul.plain li { position: relative; padding: var(--space-1) 0 var(--space-1) 18px; color: var(--text-secondary); }
+ul.plain li::before { content: ''; position: absolute; left: 0; top: 13px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent-gold); }
+ul.plain li strong { color: var(--text-primary); }
+ol.plain { padding-left: 20px; color: var(--text-secondary); }
+ol.plain li { padding: var(--space-1) 0 var(--space-1) var(--space-1); }
+ol.plain li::marker { color: var(--accent-gold); font-weight: 700; }
+/* Collection details are asked only of somebody who chose collection. */
+form:has(#visit) .if-home { display: none; }
+form:has(#visit option[value=home]:checked) .if-home { display: block; }
 ul.plain li.ok::before { background: var(--success); }
 ul.plain li.warn::before { background: var(--danger); }
 
@@ -420,6 +448,8 @@ ul.plain li.warn::before { background: var(--danger); }
   display: inline-flex; align-items: center;
   transition: all 0.2s ease; -webkit-tap-highlight-color: transparent;
 }
+/* Four links on one line of a 360px phone. */
+@media (max-width: 420px) { .site-nav { gap: 4px; } .site-nav a { padding: 8px 9px; min-height: 40px; } }
 .site-nav a:hover { color: var(--accent-gold); border-color: var(--accent-gold); background: var(--accent-gold-dim); }
 
 /* --- shop --------------------------------------------------------------- */

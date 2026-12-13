@@ -234,22 +234,31 @@ async function localSite(): Promise<{ origin: string; paths: string[]; close: ()
   const { port } = built.server.address() as { port: number };
   const origin = `http://127.0.0.1:${port}`;
 
-  const rules = loadRules();
-  const category = rules.categories.find((c) => c.slug === 'phones') ?? rules.categories[0]!;
-  const check = await fetch(`${origin}/value`, {
-    method: 'POST', redirect: 'manual',
-    headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ category: category.slug, model: 'iPhone 13 Pro', storage: '256GB', grade: 'B' }),
-  });
-  const result = check.headers.get('location');
-  if (check.status !== 303 || !result) throw new Error(`could not make a value check for the result page (${check.status})`);
+  const close = () => { built.server.close(); store.close(); rmSync(media, { recursive: true, force: true }); };
+  try {
+    const category = loadRules().category('phones');
+    if (!category) throw new Error('The page-budget sample requires the phones category.');
+    const check = await fetch(`${origin}/value`, {
+      method: 'POST', redirect: 'manual',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        category: category.slug, model: 'iPhone 13 Pro', storage: '256GB', grade: 'B',
+        box: 'yes', charger: 'yes',
+      }),
+    });
+    const result = check.headers.get('location');
+    if (check.status !== 303 || !result) throw new Error(`could not make a value check for the result page (${check.status})`);
 
-  return {
-    origin,
-    // The crossover page (/application/<id>/visit) arrives with T5; add it here then.
-    paths: ['/', '/value', `/value?category=${category.slug}`, result],
-    close: () => { built.server.close(); store.close(); rmSync(media, { recursive: true, force: true }); },
-  };
+    return {
+      origin,
+      // The crossover page (/application/<id>/visit) arrives with T5; add it here then.
+      paths: ['/', '/value', `/value?category=${category.slug}`, result],
+      close,
+    };
+  } catch (error) {
+    close();
+    throw error;
+  }
 }
 
 async function main(): Promise<number> {

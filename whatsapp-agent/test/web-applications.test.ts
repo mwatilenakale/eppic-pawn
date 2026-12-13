@@ -90,7 +90,7 @@ test('gaps remain outstanding after submission; remote intake creates no loan or
   const app=await application();
   assert.equal((await post(app.path,{intent:'submit',csrf:app.csrf},app.cookie)).status,303);
   const pending=await fetch(base+app.path,{headers:{cookie:app.cookie}});
-  assert.match(await pending.text(),/outstanding requirements remain outstanding/);
+  assert.match(await pending.text(),/Anything still missing is still needed/);
   const plan=buildQuestionPlan(loadRules(),'phones','iphone');
   const answers:Record<string,string>={csrf:app.csrf,intent:'save',visit:'home',collection_fee:'accept',collection_address:'5 Nelson Mandela Ave, Klein Windhoek'};
   for(const q of plan.questions) {
@@ -137,6 +137,51 @@ test('high-value ownership rules cannot be satisfied by declaration alone',async
   assert.match(await page.text(),/original receipt/);
 });
 
+const declarationRow=(app:Awaited<ReturnType<typeof application>>)=>store.db.prepare('SELECT * FROM ownership_declarations WHERE application_id=?').get(app.path.split('/').pop()!) as Record<string,unknown>|undefined;
+const view=async(app:Awaited<ReturnType<typeof application>>)=>(await fetch(base+app.path,{headers:{cookie:app.cookie}})).text();
+test('the on-screen declaration records the name, the time and the phone, and settles ownership under the threshold',async()=>{
+  const app=await application(), sign={intent:'declare',csrf:app.csrf,declare:'yes',declaration_name:'Test  Customer'};
+  assert.match(app.html,/I declare that I am the lawful owner of this item/);
+  for(const bad of [{...sign,declare:''},{...sign,declaration_name:'Test'},{...sign,declaration_name:''}]) {
+    const refused=await post(app.path,bad,app.cookie);assert.equal(refused.status,400);assert.match(await refused.text(),/tick the box and type your full name/);
+  }
+  assert.equal((await post(app.path,{...sign,csrf:'0'.repeat(64)},app.cookie)).status,403);
+  assert.equal(declarationRow(app),undefined);
+  assert.equal((await post(app.path,sign,app.cookie)).status,303);
+  const row=declarationRow(app)!;
+  assert.equal(row['typed_name'],'Test Customer');assert.equal(row['phone'],'081 123 4567','the number on the application');
+  assert.ok(Math.abs(Date.now()-Date.parse(String(row['signed_at'])))<60000);
+  assert.equal(row['statement'],loadRules().playbook.onScreenDeclaration,'word for word from the playbook');
+  const after=await view(app);
+  assert.match(after,/sign it again on paper at your visit/);
+  const ownershipOutstanding=/Proof of ownership, or the permitted police declaration fallback/;
+  assert.match(app.html,ownershipOutstanding);
+  assert.doesNotMatch(after,ownershipOutstanding,'settled at this value (Lukas, 12 December 2026)');
+  // Priced at the threshold afterwards, the same signature settles nothing.
+  store.db.prepare('UPDATE prechecks SET quote_market_cents=? WHERE id=?').run(loadRules().playbook.proofOfPurchaseAboveCents,app.id);
+  assert.match(await view(app),ownershipOutstanding);
+  store.db.prepare('UPDATE prechecks SET quote_market_cents=? WHERE id=?').run(400000,app.id);
+  // The first signature stands, and cannot be rewritten.
+  await post(app.path,{...sign,declaration_name:'Somebody Else'},app.cookie);
+  assert.equal(declarationRow(app)!['typed_name'],'Test Customer');
+  assert.throws(()=>store.db.prepare("UPDATE ownership_declarations SET typed_name='x'").run(),/cannot be edited/);
+  assert.throws(()=>store.db.prepare('DELETE FROM ownership_declarations').run(),/cannot be deleted/);
+  const user=store.ensureUser({name:'Inspector',phone:'+264819990000',role:'inspector'}), token=store.issueStaffToken(user.id,'test').token;
+  const staff=await (await fetch(`${base}/staff/${token}/applications/${app.path.split('/').pop()}`)).text();
+  assert.match(staff,/Have the customer sign it again on paper at the visit/);assert.match(staff,/not a police declaration/);
+});
+test('no on-screen declaration at or above the threshold, without a price, or with proof of ownership in',async()=>{
+  const threshold=loadRules().playbook.proofOfPurchaseAboveCents;
+  for(const [market,offered] of [[threshold-1,true],[threshold,false],[threshold+1,false],[null,false]] as const) {
+    const app=await application();store.db.prepare('UPDATE prechecks SET quote_market_cents=? WHERE id=?').run(market,app.id);
+    assert.equal(/Sign declaration/.test(await view(app)),offered,`market ${market}`);
+    // The server decides, not the page: a forged form is refused too.
+    const response=await post(app.path,{intent:'declare',csrf:app.csrf,declare:'yes',declaration_name:'Test Customer'},app.cookie);
+    assert.equal(response.status,offered?303:409);assert.equal(Boolean(declarationRow(app)),offered);
+  }
+  const proven=await application();await upload(proven,'ownership');
+  assert.doesNotMatch(await view(proven),/Sign declaration/);
+});
 test('staff can update review progress but cannot approve or release a deal',async()=>{
   const app=await application();await post(app.path,{intent:'submit',csrf:app.csrf},app.cookie);
   const user=store.ensureUser({name:'Review staff',phone:'+264819990001',role:'inspector'}), token=store.issueStaffToken(user.id,'review test').token;
@@ -276,6 +321,19 @@ test('one customer answer satisfies every internal check behind it', async () =>
 
   // And nothing the customer answered is still listed as outstanding.
   const after = await (await fetch(base + app.path, { headers: { cookie: app.cookie } })).text();
-  assert.ok(!/fully paid off/.test(after.split('Outstanding')[1] ?? ''),
-    'an answered question must not remain outstanding');
+  const needed = /See what is still needed<\/summary>([\s\S]*?)<\/details>/.exec(after)?.[1];
+  assert.ok(needed, 'the list of what is still needed is on the page');
+  assert.doesNotMatch(needed, /fully paid off/, 'an answered question must not remain outstanding');
+});
+
+test('what the value check was told is filled in, not asked again, and the customer can still change it', async () => {
+  const app = await application();
+  const id = app.path.split('/').pop()!;
+  const { precheck_id } = store.db.prepare('SELECT precheck_id FROM web_applications WHERE id=?').get(id) as { precheck_id: string };
+  store.db.prepare('UPDATE prechecks SET answers=? WHERE id=?')
+    .run(JSON.stringify([{ questionId: 'value-check', attributes: { batteryPct: 88, missingBox: false, missingCharger: true } }]), precheck_id);
+  const read = async () => (await (await fetch(base + app.path, { headers: { cookie: app.cookie } })).text());
+  assert.match(await read(), />iPhone 15 128GB, battery health 88%, with box, no charger<\/textarea>/);
+  assert.equal((await post(app.path, { csrf: app.csrf, intent: 'save', visit: 'shop', 'item-description': 'iPhone 15 128GB, new battery' }, app.cookie)).status, 303);
+  assert.match(await read(), />iPhone 15 128GB, new battery<\/textarea>/);
 });

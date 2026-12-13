@@ -310,7 +310,8 @@ describe('adjusting an application', () => {
       categorySlug: submission.item.category_slug,
       variant: submission.item.variant,
       description: submission.item.description,
-    });
+    }, { conditioned: true });
+    assert.ok(remembered?.attributes, 'with the condition it was for, so it is never shown for a worse one');
 
     assert.equal(remembered?.loanCents, 250_000);
     assert.equal(remembered?.suggestedLoanCents, 375_000, 'what the engine had said is kept beside his number');

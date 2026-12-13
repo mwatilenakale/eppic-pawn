@@ -195,9 +195,10 @@ export const visitCopy = {
     (input.bring.length ? `Bring:\n${input.bring.map((line) => `• ${line}`).join('\n')}\n\n` : '') +
     `Give our team your name or your reference, *${input.reference}*, when you arrive. ` +
     'Everything can be done the same day once the final checks and approval are complete.',
-  walkInAgain: (address: string, hours: string, reference: string) =>
-    `You're welcome any time we're open: ${hours}, at ${address}. No appointment needed — just give your name or reference *${reference}*. ` +
-    'Would you rather we came to you within Windhoek? Just say "come to me".',
+  /** The offer to come to them only where we would: never for a vehicle. */
+  walkInAgain: (address: string, hours: string, reference: string, collectable: boolean) =>
+    `You're welcome any time we're open: ${hours}, at ${address}. No appointment needed — just give your name or reference *${reference}*.` +
+    (collectable ? ' Would you rather we came to you within Windhoek? Just say "come to me".' : ''),
   askAddress: 'Where should we come? Please send your street address in Windhoek, or share your location.',
   askDay: (labels: string[], place: VisitPlace) => {
     const sameDay = labels[0] === 'today' ? 'We can do the final checks today if that suits you. ' : '';

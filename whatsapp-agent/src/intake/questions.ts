@@ -17,6 +17,10 @@
 
 import type { ChecklistItem, Rules } from '../playbook/index.ts';
 import { exampleFor, questionsForCustomers } from '../web/ask-a-customer.ts';
+import { CHARGER_QUESTION } from '../valuator/condition.ts';
+
+/** The charger question's id. The website asks it on the value check instead. */
+export const CHARGER = 'charger';
 
 const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 
@@ -267,6 +271,21 @@ export function buildQuestionPlan(
     });
   }
 
+  // Yes or No, as on the website (playbook section 3, "Box and charger"),
+  // wherever a missing charger changes the figure. A phone's does not.
+  const { laptopChargers, missingChargerPhonesPct } = rules.playbook.accessories;
+  if ((category?.slug === 'laptops' && laptopChargers.length > 0) || (category?.slug === 'phones' && missingChargerPhonesPct > 0)) {
+    questions.push({
+      id: CHARGER,
+      kind: 'confirm',
+      ask: `${CHARGER_QUESTION}\n\nReply *yes* or *no*.`,
+      source: 'playbook',
+      optional: false,
+      covers: [CHARGER],
+      phase: 'price',
+    });
+  }
+
   const inPersonChecks: ChecklistItem[] = [];
 
   // What a customer could be asked to confirm, gathered first and put into
@@ -320,8 +339,11 @@ export function buildQuestionPlan(
         ask: photoCheck.ask,
         source: check.source,
         optional: true,
-        // Car papers are proof of ownership, a document: after, whatever the line says.
-        phase: beforePrice && photoCheck.photoKind !== 'ownership' ? 'price' : 'after',
+        // Car papers are proof of ownership, a document: after, whatever the line
+        // says. A phone's box changes the figure (section 3), so it is asked
+        // before there is one.
+        phase: (beforePrice && photoCheck.photoKind !== 'ownership') ||
+          (photoCheck.photoKind === 'box' && category?.slug === 'phones' && rules.playbook.accessories.missingBoxPhonesPct > 0) ? 'price' : 'after',
       });
       continue;
     }

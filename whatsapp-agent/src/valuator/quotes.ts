@@ -11,6 +11,8 @@ import { recallEstimate } from './estimate-memory.ts';
 import { EvidenceValuator } from './evidence-valuator.ts';
 import { evidenceLines, type Appraisal } from './calculator.ts';
 import type { Origin } from './service.ts';
+import { describeAttributes, readAttributes, type ItemAttributes } from './condition.ts';
+import { conditionGiven, conditionRecorded, figuresFromVerified } from './verified.ts';
 
 /**
  * Whether a figure may be shown to a member of the public (the /apply page),
@@ -70,7 +72,7 @@ export class QuoteService {
 
   async quote(input: EstimateInput & { details?: string; origin?: Origin }): Promise<ItemQuote | null> {
     input = { ...input, description: describeItem(input.description) };
-    const key = JSON.stringify([input.categorySlug, input.variant, input.description]);
+    const key = JSON.stringify([input.categorySlug, input.variant, input.description, input.details ?? '', input.origin ?? '']);
     const pending = this.#pending.get(key);
     if (pending) return pending;
     const task = this.#quote(input);
@@ -82,7 +84,18 @@ export class QuoteService {
   async #quote(input: EstimateInput & { details?: string; origin?: Origin }): Promise<ItemQuote | null> {
     if (!input.description.trim() || missingPhoneDetails(input.description).length) return null;
     const { divisor, discountFactor, buyNowMarkupPct, minimumLoanCents, formula } = this.#rules.playbook.loanSizing;
-    const remembered = this.#memory.recall(input);
+    // WhatsApp's suggestion to Lukas starts from his own recent figure, by its
+    // own rule (playbook section 3, "On WhatsApp"); only he ever sees it.
+    const verified = input.origin === 'whatsapp' ? this.#fromVerified(input) : null;
+    // A correction recorded with its condition is worked out for this item's.
+    // Where either side leaves its condition out, it is not used here at all.
+    const stated = readAttributes(`${input.description}; ${input.details ?? ''}`);
+    const recalled = input.origin === 'whatsapp' ? null : this.#memory.recall(input, {
+      conditioned: true,
+      usable: (price) => price.attributes === null || (conditionRecorded(price, input.categorySlug) && conditionGiven(input.categorySlug, stated)),
+    });
+    const reworked = recalled && recalled.attributes !== null ? figuresFromVerified(recalled, input.categorySlug, stated, this.#rules, new Date()) : null;
+    const remembered = recalled && (recalled.attributes === null ? recalled : reworked && { ...recalled, ...reworked });
     // Cleared is a fact in the database, set by Lukas on the Prices page.
     const cleared = Boolean(this.#store.db.prepare('SELECT 1 FROM public_range_categories WHERE category_slug = ?').get(input.categorySlug));
     let valuation: Valuation;
@@ -90,7 +103,9 @@ export class QuoteService {
     let publicGate: PublicGate = cleared
       ? { allowed: false, reasons: ['no accuracy-tested appraisal for this item'], missing: [], categoryCleared: true }
       : { allowed: false, reasons: ['category not cleared for public figures'], missing: [], categoryCleared: false };
-    if (remembered) {
+    if (verified) {
+      valuation = verified;
+    } else if (remembered) {
       // Lukas's own recent figure for this kind of item: the strongest evidence
       // there is, but still shown to the public only in a cleared category.
       if (cleared) publicGate = { allowed: true, reasons: [], missing: [], categoryCleared: true };
@@ -134,7 +149,55 @@ export class QuoteService {
     return {
       marketValueCents: valuation.basis.amountCents, assessedValueCents: valuation.assessedValueCents,
       loanCents: valuation.suggestedLoanCents, buyNowCents: valuation.buyNowCents,
-      fromAdjustment: Boolean(remembered), belowMinimum: valuation.belowMinimum, minimumLoanCents, valuation, publicGate,
+      fromAdjustment: Boolean(verified ?? remembered), belowMinimum: valuation.belowMinimum, minimumLoanCents, valuation, publicGate,
+    };
+  }
+
+  /**
+   * The suggestion built on Lukas's recent verified figure, worked out for
+   * this item's condition and accessories, or null when he has none in date.
+   * The workings carry the date he gave it and what was adjusted, so he can
+   * see how old the figure is before he approves anything.
+   */
+  #fromVerified(input: EstimateInput & { details?: string }): Valuation | null {
+    const found = this.#memory.recentVerified(input);
+    if (!found) return null;
+    const { divisor, discountFactor, minimumLoanCents, formula } = this.#rules.playbook.loanSizing;
+    const assessed = found.assessedValueCents ?? round(found.loanCents * divisor);
+    const complete = { ...found, assessedValueCents: assessed, marketValueCents: found.marketValueCents ?? round(assessed / discountFactor) };
+    const attributes = readAttributes(`${input.description}; ${input.details ?? ''}`);
+    const figures = figuresFromVerified(complete, input.categorySlug, attributes, this.#rules, new Date());
+    // Too far from what he verified to work out: a fresh estimate instead.
+    if (!figures) return null;
+    const market = figures.marketValueCents!;
+    const date = new Date(found.createdAt).toLocaleDateString('en-GB', { timeZone: 'Africa/Windhoek', day: 'numeric', month: 'long', year: 'numeric' });
+
+    const workings = [`Your figure, verified ${date}: market value ${formatAmount(complete.marketValueCents)}, pawn loan ${formatAmount(found.loanCents)}`];
+    if (found.attributes !== null) {
+      const before = JSON.parse(found.attributes) as Partial<ItemAttributes>;
+      // Named, so he can see whether it really is the same item.
+      workings.push(`Verified for: ${found.description} — ${describeAttributes(before) || 'condition not recorded'}${before.gradeStated === false ? ' (condition not stated)' : ''}`);
+      workings.push(`This one: ${describeAttributes(attributes)}${attributes.gradeStated ? '' : ' — condition not stated, assumed'}`);
+      if (before.mileageKm !== undefined && attributes.mileageKm === undefined) workings.push(`Mileage not stated — kept at ${before.mileageKm.toLocaleString('en-US')} km, as on the verified one. Check the odometer`);
+      if (before.batteryPct !== undefined && attributes.batteryPct === undefined) workings.push(`Battery health not stated — kept at ${before.batteryPct}%, as on the verified one`);
+      const yearBefore = readAttributes(found.description).year;
+      if (input.categorySlug === 'laptops' && yearBefore !== attributes.year) {
+        workings.push(yearBefore === undefined ? `The verified one had no year recorded; this one is ${attributes.year}` : `Year not stated — the verified one was ${yearBefore}`);
+      }
+      // Said rather than assumed in silence: the figure treats it as included.
+      if (before.missingBox !== undefined && attributes.missingBox === undefined) workings.push('Box not mentioned — taken as included');
+      if (input.categorySlug === 'laptops' && attributes.missingCharger === undefined) workings.push('Charger not mentioned — taken as included');
+      if (market !== complete.marketValueCents) workings.push(`Adjusted for the difference: market value ${formatAmount(market)}`);
+    }
+    workings.push(`${formatAmount(figures.loanCents)} suggested loan, ${formatAmount(figures.buyNowCents)} to buy — still needs your approval`);
+
+    const basis = { source: `your figure, verified ${date}`, amountCents: market, buyNowCents: figures.buyNowCents };
+    return {
+      estimates: [basis], basis, assessedValueCents: figures.assessedValueCents ?? round(market * discountFactor),
+      suggestedLoanCents: figures.loanCents,
+      buyNowCents: figures.buyNowCents,
+      belowMinimum: figures.loanCents < minimumLoanCents,
+      loanToEstimatePct: figures.loanCents / market * 100, formula, workings, verifiedOn: date,
     };
   }
 }

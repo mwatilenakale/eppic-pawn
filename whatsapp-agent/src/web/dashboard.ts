@@ -22,6 +22,7 @@ import type { LoanLine } from '../book/index.ts';
 export function dashboardPage(dashboard: Dashboard, staffName: string, canSeeTotals: boolean, inspectionsUrl?: string): string {
   const needsLukas =
     dashboard.awaitingDecision.length +
+    dashboard.awaitingValueCheck.length +
     dashboard.awaitingCategoryAnswer.length +
     dashboard.waitingOnAPerson.length;
 
@@ -46,6 +47,17 @@ ${section(
   dashboard.awaitingDecision.map((deal) => dealRow(deal, 'row-urgent')),
   'Nothing is waiting on a decision.',
   dashboard.awaitingDecision.length > 0,
+)}
+
+${section(
+  'Website value checks',
+  dashboard.awaitingValueCheck.length,
+  dashboard.awaitingValueCheck.map((check) => `<div class="row row-urgent">
+    <div class="row-top"><span class="row-who">${escapeHtml(check.description)}</span><span class="row-when">${escapeHtml(waited(check.waitingHours))}</span></div>
+    <div class="row-meta">Lukas replies <span class="ref">APPROVE ${escapeHtml(check.reference)}</span> on WhatsApp, with an amount to change the pawn loan</div>
+  </div>`),
+  'No website figures are waiting to be verified.',
+  dashboard.awaitingValueCheck.length > 0,
 )}
 
 ${section(

@@ -109,6 +109,7 @@ export class ValuationService {
       identityMatch: product.match,
       rows: this.#evidence.usable(product.key, request.categorySlug),
       item,
+      description: request.description,
       rules: this.#rules,
       now: this.#now(),
       missingDetails: missingDetails(product, item),

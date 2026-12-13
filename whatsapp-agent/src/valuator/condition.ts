@@ -33,9 +33,21 @@ export const GRADE_LABELS: Record<Grade, string> = {
   D: 'damaged but working — cracks or faults',
 };
 
+/** An item's condition and accessories in one line, for Lukas's messages. */
+export function describeAttributes(attributes: Partial<ItemAttributes>): string {
+  const parts: string[] = [];
+  if (attributes.grade) parts.push(`condition ${attributes.grade} (${GRADE_LABELS[attributes.grade]})`);
+  if (attributes.batteryPct !== undefined) parts.push(`battery ${attributes.batteryPct}%`);
+  if (attributes.mileageKm !== undefined) parts.push(`${attributes.mileageKm.toLocaleString('en-US')} km`);
+  if (attributes.missingBox !== undefined) parts.push(attributes.missingBox ? 'no box' : 'box: yes');
+  if (attributes.missingCharger !== undefined) parts.push(attributes.missingCharger ? 'no charger' : 'charger: yes');
+  return parts.join(' · ');
+}
+
 /** Reads what a customer or a listing says about condition. */
 export function readAttributes(text: string): ItemAttributes {
-  const lower = ` ${text.toLowerCase()} `
+  // An iPhone types "don’t" with a curly apostrophe.
+  const lower = ` ${text.toLowerCase().replace(/’/g, "'")} `
     // "no cracks" is the opposite of damage.
     .replace(/\b(no|not|without|zero|never|free of)\s+(any\s+)?(crack\w*|damage\w*|broken|scratch\w*|dents?|scuffs?|marks?|water)/g, ' ');
   const grade: Grade | null =
@@ -51,7 +63,8 @@ export function readAttributes(text: string): ItemAttributes {
 
   const attributes: ItemAttributes = { grade: grade ?? 'B', gradeStated: grade !== null };
   if (battery && Number(battery) <= 100) attributes.batteryPct = Number(battery);
-  if (/\b(no|without|missing)\s+(the\s+)?(original\s+)?charger\b/.test(lower)) attributes.missingCharger = true;
+  if (/\b(no|without|missing|lost|don'?t have|do not have)\s+(the\s+|a\s+|my\s+)?(original\s+)?charger\b/.test(lower)) attributes.missingCharger = true;
+  else if (/\bcharger included\b/.test(lower)) attributes.missingCharger = false;
   if (/\b(no|without|missing)\s+(the\s+)?(original\s+)?box\b/.test(lower)) attributes.missingBox = true;
   if (mileage) {
     const km = Number(mileage[1]!.replace(/[ ,]/g, '').replace(/\.(?=\d{3}\b)/g, '')) * (mileage[2] ? 1000 : 1);
@@ -83,8 +96,9 @@ export function adjustmentsFor(categorySlug: string, item: ItemAttributes, today
     }
     // Box and charger, from the playbook (section 3, "Box and charger";
     // Lukas, 11 December 2026). A rule of 0% adds no line at all.
-    const charger = categorySlug === 'laptops' ? accessories.missingChargerLaptopsPct : accessories.missingChargerPhonesPct;
-    if (item.missingCharger && charger > 0) out.push({ factor: 1 - charger / 100, reason: 'no charger' });
+    // A laptop's charger is an amount, not a percentage: `chargerCost` below.
+    const charger = accessories.missingChargerPhonesPct;
+    if (item.missingCharger && categorySlug === 'phones' && charger > 0) out.push({ factor: 1 - charger / 100, reason: 'no charger' });
     if (item.missingBox && categorySlug === 'phones' && accessories.missingBoxPhonesPct > 0) {
       out.push({ factor: 1 - accessories.missingBoxPhonesPct / 100, reason: 'no box' });
     }
@@ -98,6 +112,62 @@ export function adjustmentsFor(categorySlug: string, item: ItemAttributes, today
     }
   }
   return out;
+}
+
+/**
+ * What a missing laptop charger takes off the market value: the price of a
+ * replacement for that kind of laptop (playbook section 3, "Box and
+ * charger"), after the adjustments above. Zero for anything else.
+ */
+export function chargerCost(categorySlug: string, description: string, item: Partial<ItemAttributes>, accessories: Playbook['accessories']): { cents: number; label: string } {
+  if (categorySlug !== 'laptops' || !item.missingCharger) return { cents: 0, label: '' };
+  const words = description.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  // "Mac Book" and "MacbookPro" are how people type it: two words side by side
+  // count as one, and so does a word run on into the model's name or number.
+  const joined = words.slice(1).map((word, index) => words[index]! + word);
+  const says = (wanted: string) => joined.includes(wanted) || words.some((word) =>
+    word === wanted || (word.startsWith(wanted) && (wanted.length >= 5 || /^\d/.test(word.slice(wanted.length)))));
+  const kind = accessories.laptopChargers.find((entry) => entry.words.some(says)) ?? accessories.laptopChargers.at(-1)!;
+  return { cents: kind.cents, label: kind.label };
+}
+
+/**
+ * The measurements in a customer's answers — battery health and mileage — as
+ * plain words the condition reader understands, and a "no" to the box or the
+ * charger, which changes the figure (playbook section 3). Only those: a
+ * question like "is the screen cracked?" answered "no" must not read as damage.
+ */
+export function measuredDetails(answers: { questionId?: string; question: string; response: string; confirmed?: boolean | null }[]): string {
+  const out: string[] = [];
+  for (const answer of answers) {
+    // The description is read on its own, as a sentence. Its question mentions
+    // battery health and mileage, and "iPhone 13" is not a battery at 13%.
+    if (answer.questionId === 'item-description' || /^tell me exactly what you have/i.test(answer.question)) continue;
+    const response = answer.response.replace(/’/g, "'");
+    if (/photo of the box/i.test(answer.question) && /^\s*no\b|\bno (\w+ )?box\b|\bwithout\b|\blost\b|\b(don'?t|do not) have\b/i.test(response)) out.push('no box');
+    if (answer.question.startsWith(CHARGER_QUESTION)) {
+      if (answer.confirmed === false) out.push('no charger');
+      if (answer.confirmed === true) out.push('charger included');
+      continue;
+    }
+    const number = /(\d[\d ,.]*)/.exec(answer.response)?.[1]?.replace(/[ ,]/g, '');
+    if (!number) continue;
+    if (/battery/i.test(answer.question) && Number(number) <= 100) out.push(`battery ${Number(number)}%`);
+    if (/mileage|odometer|kilomet|\bkm\b/i.test(answer.question)) out.push(`${number}${/k\b/i.test(answer.response) ? 'k' : ''} km`);
+  }
+  return out.join('; ');
+}
+
+/** The website's words for it, used on WhatsApp too (playbook section 3, "Box and charger"). */
+export const CHARGER_QUESTION = 'Do you have the charger?';
+
+/**
+ * A market value less that cost. An old laptop can be worth less than its
+ * charger: it stops at N$1 rather than nothing, because the loan formula
+ * needs a positive value, and the playbook's minimum loan then declines it.
+ */
+export function lessCharger(marketCents: number, costCents: number): number {
+  return costCents === 0 ? marketCents : Math.max(100, marketCents - costCents);
 }
 
 /** ±5% per 20,000 km from what is normal for the car's age, capped at ±20% (approved section 4). */

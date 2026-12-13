@@ -24,6 +24,7 @@ import { Collections } from '../book/collections.ts';
 import { endOfBusinessDay, startOfBusinessDay } from '../business-date.ts';
 import { localTime } from '../visits/calendar.ts';
 import type { Visit } from '../visits/index.ts';
+import { ValueReviews } from '../web/value-review.ts';
 
 /** An application somewhere between "hello" and money changing hands. */
 export interface DealLine {
@@ -108,6 +109,8 @@ export interface Dashboard {
 
   /** Applications waiting on Lukas's yes or no. The first thing he wants. */
   awaitingDecision: DealLine[];
+  /** Website value checks he has not answered, including any whose message never reached him. */
+  awaitingValueCheck: { reference: string; description: string; waitingHours: number }[];
   /** "Can we take a smartwatch?" — playbook section 2. */
   awaitingCategoryAnswer: CategoryQuestion[];
   /** Threads the agent has stepped back from (docs/tasks/003). */
@@ -168,6 +171,7 @@ export class DashboardQuery {
       inboundNeedingReview: this.#store.inboundNeedingReview(),
       today: this.#today(),
       awaitingDecision: this.#awaitingDecision(),
+      awaitingValueCheck: this.#valueChecks(),
       awaitingCategoryAnswer: this.#categoryQuestions(),
       waitingOnAPerson: this.#waitingOnAPerson(),
       readyForTheOffice: this.#readyForTheOffice(),
@@ -215,6 +219,13 @@ export class DashboardQuery {
         return item ? this.#line(item, referenceFor(approval.id)) : null;
       })
       .filter((line): line is DealLine => line !== null);
+  }
+
+  #valueChecks(): Dashboard['awaitingValueCheck'] {
+    const reviews = new ValueReviews(this.#store, this.#rules, { clock: this.#now });
+    return reviews.pending().map((review) => ({
+      reference: review.reference, description: reviews.label(reviews.check(review)), waitingHours: this.#hoursSince(review.created_at),
+    }));
   }
 
   #categoryQuestions(): CategoryQuestion[] {

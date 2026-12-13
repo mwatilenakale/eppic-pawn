@@ -150,14 +150,23 @@ export function privacyPage(rules: Rules): string {
       <tr><td>Your messages to us</td><td>The conversation is kept so staff can pick up where the
         agent left off, and so there is a record of what was agreed.</td></tr>
       <tr><td>Your signature</td><td>Drawn on your phone when you sign the loan agreement.</td></tr>
+      <tr><td>Your ownership declaration</td><td>If you sign one on our website: the name you
+        typed, the date and time, and your phone number, as a record of what you declared.</td></tr>
       <tr><td>Loan and payment records</td><td>Amounts, dates, repayments, extensions. This is our
         accounting record.</td></tr>
     </table>
 
-    <p>If you only use the website to check what an item is worth, we ask for
-    <strong>nothing at all</strong> — no name, no number. We record the category and your
-    description of the item so we know what people are asking about. You are only asked for your
-    name and number if you choose one of the figures and decide to go ahead.</p>
+    <p>If you only use the website to check what an item is worth, you do not have to tell us who
+    you are: no name, no ID. We record the category, your description of the item and the answers
+    you give about its condition and accessories. Two things are optional:</p>
+    <ul>
+      <li><strong>Photographs of the item.</strong> A member of our team may look at them to check
+      your figure, and they are sent to that person over WhatsApp.${rules.playbook.enquiryPhotoDays !== null ? ` Our own copies are deleted automatically after ${rules.playbook.enquiryPhotoDays} days, once your figure has been reviewed.` : ''}</li>
+      <li><strong>Your WhatsApp number</strong>, if you ask us to send the result there. It is kept
+      with that value check, and you can ask us to delete it.</li>
+    </ul>
+    <p>You are only asked for your name, number and email if you choose one of the figures and
+    decide to go ahead.</p>
 
     <h2>WhatsApp</h2>
 

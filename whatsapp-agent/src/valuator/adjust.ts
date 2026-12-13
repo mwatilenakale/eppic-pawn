@@ -82,7 +82,12 @@ export function parseFigureEdits(text: string, parseAmount: (input: string) => n
       continue;
     }
     const amount = parseAmount(token);
-    if (amount === null) continue;
+    if (amount === null) {
+      // "8k": a figure he meant and we cannot read. Change nothing and ask,
+      // rather than apply half of what he typed.
+      if (/\d/.test(token)) return {};
+      continue;
+    }
     // A number with no field in front of it is the loan — the figure he
     // changes most, and the one APPROVE already treats that way.
     edits[field ?? 'loan'] = amount;

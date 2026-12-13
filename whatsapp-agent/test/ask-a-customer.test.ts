@@ -101,9 +101,10 @@ describe('the same thing is not asked three times', () => {
   test('every question covers at least one real rule, so nothing is invented', () => {
     for (const [slug, variant] of CATEGORIES) {
       // A real rule: a line of the playbook's or the architecture's checklist
-      // (a clause of one is `<line id>.<n>`), or a section 5 declaration.
+      // (a clause of one is `<line id>.<n>`), a section 5 declaration, or
+      // section 3's "Box and charger", for laptops alone.
       const lines = rules.checklistFor(slug, variant).map((check) => check.id);
-      const real = (id: string) => id.startsWith('declaration-') || lines.some((line) => id === line || id.startsWith(`${line}.`));
+      const real = (id: string) => id.startsWith('declaration-') || (id === 'charger' && slug === 'laptops') || lines.some((line) => id === line || id.startsWith(`${line}.`));
       for (const question of asked(slug, variant)) {
         assert.ok(question.covers.length > 0, `${slug}: "${question.ask}" covers nothing`);
         for (const id of question.covers) {

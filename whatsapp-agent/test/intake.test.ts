@@ -162,6 +162,8 @@ describe('question plan', () => {
     const before = iphone.questions.filter((question) => question.phase === 'price').map((question) => question.id);
     assert.deepEqual(before.sort(), [
       'item-description', 'photo-item', 'photo-battery', 'photo-model-screen', 'photo-imei', 'topic-accounts', 'topic-encumbrance',
+      // The box: without it the figure is lower (section 3), so it is asked first.
+      iphone.questions.find((question) => question.photoKind === 'box')!.id,
     ].sort());
     assert.ok(iphone.questions.filter((question) => question.source === 'documents').every((question) => question.phase === 'after'), 'no ID or document for an estimate');
     assert.doesNotMatch(customerReads(iphone), /before the price/i, 'the marker never reaches a customer');

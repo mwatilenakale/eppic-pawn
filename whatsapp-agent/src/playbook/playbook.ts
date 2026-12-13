@@ -110,11 +110,20 @@ export interface Playbook {
     reviewWait: { askPhoneAfterMinutes: number; explainAfterMinutes: number };
   };
   /**
-   * Box and charger (section 3, "Box and charger"), as percentages off the
-   * estimated market value. Zero is a rule too: a phone without its charger
+   * Box and charger (section 3, "Box and charger"), off the estimated market
+   * value: percentages, and for a laptop's charger the price of a new one. Zero is a rule too: a phone without its charger
    * loses nothing.
    */
-  accessories: { missingBoxPhonesPct: number; missingChargerLaptopsPct: number; missingChargerPhonesPct: number };
+  accessories: {
+    missingBoxPhonesPct: number;
+    missingChargerPhonesPct: number;
+    /**
+     * What a replacement laptop charger costs, by kind of laptop. The first
+     * kind with a word in the item's description applies; the last has no
+     * words and covers every other laptop.
+     */
+    laptopChargers: { label: string; cents: number; words: string[] }[];
+  };
   path: string;
   /** The number customers are told to message, from the document's header. */
   whatsapp: string;
@@ -143,6 +152,8 @@ export interface Playbook {
   };
   /** Days an override by Lukas is reused before it expires (section 3). */
   adjustmentMemoryDays: number;
+  /** How recent a figure Lukas verified must be to start a WhatsApp suggestion (section 3). */
+  whatsappVerifiedDays: number;
   /** What the AI may spend, and which model does which job (section 9). */
   aiBudget: AiBudget;
   rates: RateRule[];
@@ -219,6 +230,11 @@ export interface Playbook {
    * original receipt or a settlement letter is required (section 5).
    */
   proofOfPurchaseAboveCents: number;
+  /**
+   * The statement a customer signs on the website for an item under the
+   * threshold above (section 5, "The on-screen ownership declaration").
+   */
+  onScreenDeclaration: string;
   /** Screening bullets per category slug (section 6). */
   screening: Map<string, ChecklistItem[]>;
   /**
@@ -279,6 +295,8 @@ export function loadPlaybook(path: string): Playbook {
     variantHints: readVariantHints(need(SECTIONS.categories, 'what we accept')),
     loanSizing: readLoanSizing(path, need(SECTIONS.loanSizing, 'loan sizing')),
     adjustmentMemoryDays: readAdjustmentMemoryDays(path, need(SECTIONS.loanSizing, 'loan sizing')),
+    whatsappVerifiedDays: readWhatsappVerifiedDays(path, need(SECTIONS.loanSizing, 'loan sizing')),
+    onScreenDeclaration: readOnScreenDeclaration(path, need(SECTIONS.requirements, 'requirements')),
     aiBudget: readAiBudget(path, need(SECTIONS.records, 'records')),
     rates: readRates(path, need(SECTIONS.rates, 'interest rates & terms')),
     ...readGraceAndPartials(path, need(SECTIONS.rates, 'interest rates & terms')),
@@ -390,10 +408,20 @@ function readAccessories(path: string, block: string): Playbook['accessories'] {
     if (!value) throw new PlaybookError(path, `"Box and charger": no percentage for a ${what}`);
     return Number(value[1]);
   };
+  // "- Missing charger (MacBooks): **N$2,000** off … Recognised by: macbook."
+  const charger = (label: string, recognised: boolean) => {
+    const bullet = new RegExp(`^- Missing charger \\(${label}\\): ([^\\n]+(?:\\n  [^\\n]+)*)`, 'im').exec(sub)?.[1];
+    const text = plain((bullet ?? '').replace(/\n  /g, ' '));
+    const amount = /N\$\s?([\d,]+(?:\.\d{1,2})?)/.exec(text)?.[1];
+    if (!amount) throw new PlaybookError(path, `"Box and charger" gives no replacement price in N$ for a missing charger (${label})`);
+    const words = /Recognised by:\s*([^.]+)/i.exec(text)?.[1]?.split(',').map((word) => word.trim().toLowerCase()).filter(Boolean) ?? [];
+    if (recognised && words.length === 0) throw new PlaybookError(path, `"Box and charger" does not say how ${label} are recognised (Recognised by: …)`);
+    return { label, cents: Math.round(Number(amount.replace(/,/g, '')) * 100), words };
+  };
   return {
     missingBoxPhonesPct: pct(/^-?\s*Missing box \(phones\)/i, 'missing phone box'),
-    missingChargerLaptopsPct: pct(/^-?\s*Missing charger \(laptops\)/i, 'missing laptop charger'),
     missingChargerPhonesPct: pct(/^-?\s*Missing charger \(phones\)/i, 'missing phone charger'),
+    laptopChargers: [charger('MacBooks', true), charger('gaming laptops', true), charger('other laptops', false)],
   };
 }
 
@@ -626,6 +654,22 @@ function readAdjustmentMemoryDays(path: string, block: string): number {
     throw new PlaybookError(path, `section ${SECTIONS.loanSizing} does not say how long an adjusted price is reused`);
   }
   return Number(match[1]);
+}
+
+/** "- WhatsApp suggestions: start from a figure verified in the last **30 days**." */
+function readWhatsappVerifiedDays(path: string, block: string): number {
+  const match = /^- WhatsApp suggestions:.*?(\d+)\s*days/im.exec(block);
+  if (!match) {
+    throw new PlaybookError(path, `section ${SECTIONS.loanSizing} does not say how recent a verified figure must be for a WhatsApp suggestion`);
+  }
+  return Number(match[1]);
+}
+
+/** The statement itself, word for word, so what is signed is what the document says. */
+function readOnScreenDeclaration(path: string, block: string): string {
+  const match = /^- On-screen declaration: ([^\n]+(?:\n  [^\n]+)*)/m.exec(block);
+  if (!match) throw new PlaybookError(path, `section ${SECTIONS.requirements} does not give the wording of the on-screen declaration`);
+  return plain(match[1]!.replace(/\n  /g, ' ')).trim();
 }
 
 /**

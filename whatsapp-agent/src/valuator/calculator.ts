@@ -23,7 +23,7 @@ import type { Rules } from '../playbook/index.ts';
 import { formatAmount, percentOf, round } from '../money.ts';
 import type { EvidenceRow } from './evidence.ts';
 import type { IdentityMatch } from './identity.ts';
-import { adjustmentsFor, gradeFactor, mileageFactor, readAttributes, type ItemAttributes } from './condition.ts';
+import { adjustmentsFor, chargerCost, gradeFactor, lessCharger, mileageFactor, readAttributes, type ItemAttributes } from './condition.ts';
 import {
   ASKING_TO_SOLD,
   GATE,
@@ -76,6 +76,8 @@ export interface AppraiseInput {
   identityMatch: IdentityMatch;
   rows: EvidenceRow[];
   item: ItemAttributes;
+  /** The customer's description: says which kind of charger a laptop needs. */
+  description?: string;
   rules: Rules;
   now: Date;
   /** The preliminary details still missing for this category (section 4). */
@@ -107,9 +109,10 @@ export function appraise(input: AppraiseInput): Appraisal | null {
 
   const adjustments = adjustmentsFor(categorySlug, item, now, rules.playbook.accessories);
   const factor = adjustments.reduce((product, adjustment) => product * adjustment.factor, 1);
-  const marketValueCents = round(point * factor);
-  const marketLowCents = round(low * factor);
-  const marketHighCents = round(Math.max(high, point) * factor);
+  const charger = chargerCost(categorySlug, input.description ?? '', item, rules.playbook.accessories);
+  const marketValueCents = round(lessCharger(point * factor, charger.cents));
+  const marketLowCents = round(lessCharger(low * factor, charger.cents));
+  const marketHighCents = round(lessCharger(Math.max(high, point) * factor, charger.cents));
 
   const { discountFactor, divisor, buyNowMarkupPct, formula } = rules.playbook.loanSizing;
   const loanOn = (market: number) => round(round(market * discountFactor) / divisor);
@@ -131,6 +134,7 @@ export function appraise(input: AppraiseInput): Appraisal | null {
     `${used.length} price${used.length === 1 ? '' : 's'} used (${fresh.length} recent)${comparables.length > used.length ? `, ${comparables.length - used.length} set aside` : ''}; asking prices ×${ASKING_TO_SOLD}, brought to grade B${categorySlug === 'cars' ? ' and average mileage' : ''}`,
     `weighted median ${formatAmount(round(point))}, range ${formatAmount(round(low))}–${formatAmount(round(Math.max(high, point)))}`,
     ...adjustments.map((adjustment) => `${adjustment.factor === 1 ? '' : `×${adjustment.factor} `}${adjustment.reason}`),
+    ...(charger.cents ? [`less ${formatAmount(charger.cents)} for a replacement charger (${charger.label})`] : []),
     `fair market value ${formatAmount(marketValueCents)} (${formatAmount(marketLowCents)}–${formatAmount(marketHighCents)})`,
     `${formula} on the low end: ${formatAmount(marketLowCents)} × ${discountFactor} / ${divisor} = ${formatAmount(loanLowCents)}`,
     `confidence ${confidence}/100 (prices ${confidenceParts.comparables}, agreement ${confidenceParts.agreement}, sources ${confidenceParts.sources}, identity ${confidenceParts.identity})`,

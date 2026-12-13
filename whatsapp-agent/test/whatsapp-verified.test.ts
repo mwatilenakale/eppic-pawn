@@ -1,0 +1,143 @@
+/**
+ * WhatsApp's suggestion to Lukas starts from his own recent verified figure
+ * (playbook section 3, "On WhatsApp"; Lukas, 12 December 2026).
+ *
+ * The rule has three parts that must each hold: it uses his figure, it shows
+ * the date he gave it, and it never uses one older than the playbook allows.
+ */
+
+import { test, describe, beforeEach, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { loadRules } from '../src/playbook/index.ts';
+import { Store } from '../src/store/index.ts';
+import { PriceMemory } from '../src/valuator/memory.ts';
+import { invalidatePrice } from '../src/valuator/refresh.ts';
+import { fingerprint } from '../src/valuator/memory.ts';
+import { QuoteService } from '../src/valuator/quotes.ts';
+import { ApprovalWorkflow } from '../src/approval/index.ts';
+import { measuredDetails } from '../src/valuator/condition.ts';
+import type { IntakeSubmission } from '../src/intake/agent.ts';
+
+const rules = loadRules();
+const DAY = 86_400_000;
+const days = rules.playbook.whatsappVerifiedDays;
+
+let store: Store;
+let lukas: string;
+let researched: number;
+let quotes: QuoteService;
+
+beforeEach(() => {
+  store = new Store(':memory:');
+  lukas = store.ensureUser({ name: 'Lukas', phone: '+264811110000', role: 'owner' }).id;
+  researched = 0;
+  quotes = new QuoteService(store, rules, { async estimate() { researched += 1; return [{ source: 'fresh research', amountCents: 500_000 }]; } });
+});
+afterEach(() => store.close());
+
+/** As the website records it: no variant, the form's words, and the condition it was for. */
+function verify(ageDays: number, attributes: Record<string, unknown> = { grade: 'B', gradeStated: true, missingBox: false, missingCharger: false }, description = 'iPhone 14 128GB') {
+  return new PriceMemory(store, rules, { clock: () => new Date(Date.now() - ageDays * DAY) }).remember({
+    key: { categorySlug: 'phones', variant: null, description },
+    marketValueCents: 1_000_000, assessedValueCents: 750_000, loanCents: 300_000, buyNowCents: 400_000,
+    adjustedBy: lukas, attributes: JSON.stringify(attributes),
+  });
+}
+const onWhatsApp = (details = '', description = 'my iphone 14, 128 gb, good condition') =>
+  quotes.quote({ categorySlug: 'phones', variant: 'iphone', description, details, origin: 'whatsapp' });
+
+describe('a recent verified figure starts the WhatsApp suggestion', () => {
+  test('matched on the product, not the wording, with the date he verified it', async () => {
+    const figure = verify(20);
+    const quote = (await onWhatsApp())!;
+
+    assert.equal(quote.loanCents, 300_000);
+    assert.equal(quote.buyNowCents, 400_000, 'the purchase offer he set, not the standard markup');
+    assert.equal(researched, 0);
+    const date = new Date(figure.createdAt).toLocaleDateString('en-GB', { timeZone: 'Africa/Windhoek', day: 'numeric', month: 'long', year: 'numeric' });
+    assert.equal(quote.valuation.verifiedOn, date);
+    assert.match(quote.valuation.workings[0]!, new RegExp(`verified ${date}`));
+  });
+
+  test('the age limit comes from the playbook, and one day over it is not used', async () => {
+    assert.equal(days, 30, 'Lukas, 12 December 2026');
+    verify(days - 1);
+    assert.equal((await onWhatsApp())!.loanCents, 300_000);
+
+    store.close();
+    store = new Store(':memory:');
+    lukas = store.ensureUser({ name: 'Lukas', phone: '+264811110000', role: 'owner' }).id;
+    quotes = new QuoteService(store, rules, { async estimate() { researched += 1; return [{ source: 'fresh research', amountCents: 500_000 }]; } });
+    verify(days + 1);
+    const quote = (await onWhatsApp())!;
+    assert.equal(researched, 1);
+    assert.equal(quote.valuation.verifiedOn, undefined);
+  });
+
+  test('the website keeps its own, shorter limit', async () => {
+    assert.ok(rules.playbook.adjustmentMemoryDays < days);
+    verify(rules.playbook.adjustmentMemoryDays + 1);
+    const memory = new PriceMemory(store, rules);
+    assert.equal(memory.recall({ categorySlug: 'phones', variant: null, description: 'iPhone 14 128GB' }, { conditioned: true }), null);
+    assert.equal((await onWhatsApp())!.loanCents, 300_000);
+  });
+
+  test('"no box" instead of the photo lowers the figure by the playbook rule', async () => {
+    verify(3);
+    const details = measuredDetails([{ question: 'Please send a photo of the box (or reply "no box" if you do not have it).', response: 'no box' }]);
+    assert.equal(details, 'no box');
+    const quote = (await onWhatsApp(details))!;
+    const keep = 1 - rules.playbook.accessories.missingBoxPhonesPct / 100;
+    assert.equal(quote.marketValueCents, Math.round(1_000_000 * keep));
+    assert.equal(quote.loanCents, Math.round(300_000 * keep));
+    assert.ok(quote.valuation.workings.some((line) => /This one: .*no box/.test(line)));
+  });
+
+  test('a box he has not mentioned is said, not assumed in silence', async () => {
+    verify(3);
+    assert.ok((await onWhatsApp())!.valuation.workings.some((line) => /Box not mentioned/.test(line)));
+  });
+
+  test('another storage size, or one the customer left out, is not the same item', async () => {
+    verify(3);
+    assert.equal((await onWhatsApp('', 'iPhone 14, 256GB, good condition'))!.valuation.verifiedOn, undefined);
+    assert.equal(new PriceMemory(store, rules).recentVerified({ categorySlug: 'phones', variant: 'iphone', description: 'iPhone 14 good condition' }), null);
+  });
+
+  test('a price he has invalidated is not revived', async () => {
+    verify(3);
+    invalidatePrice(store, fingerprint({ categorySlug: 'phones', variant: null, description: 'iPhone 14 128GB' }), lukas, 'new model released');
+    assert.equal((await onWhatsApp())!.valuation.verifiedOn, undefined);
+  });
+
+  test('his newest figure wins, whichever channel it came from', async () => {
+    verify(10);
+    new PriceMemory(store, rules, { clock: () => new Date(Date.now() - 2 * DAY) }).remember({
+      key: { categorySlug: 'phones', variant: 'iphone', description: 'my iphone 14, 128 gb, good condition' },
+      loanCents: 260_000, adjustedBy: lukas,
+    });
+    assert.equal((await onWhatsApp())!.loanCents, 260_000);
+  });
+});
+
+describe('the approval message', () => {
+  test('carries the date, and stays a suggestion until he replies', async () => {
+    verify(5);
+    const customer = store.upsertCustomer('+264811234567', 'Test Customer');
+    const item = store.createItem({ customerId: customer.id, categorySlug: 'phones', description: 'my iphone 14, 128 gb, good condition' });
+    const conversation = store.openConversation(customer.id, {});
+    const submission = {
+      customer, item, conversationId: conversation.id, plan: { questions: [], inPersonChecks: [] },
+      answers: [], flagged: [], missing: [], photoKinds: [], requestedAmountCents: null,
+    } as unknown as IntakeSubmission;
+    const quote = (await onWhatsApp())!;
+    const workflow = new ApprovalWorkflow(store, rules);
+    const request = workflow.request(submission, [], quote.valuation);
+
+    assert.match(request.ownerMessage, new RegExp(`Suggested loan \\(from your figure verified ${quote.valuation.verifiedOn}, not an offer\\)`));
+    assert.equal(store.approval(request.approval.id)!.status, 'pending');
+
+    const approved = workflow.handleOwnerReply(`APPROVE ${request.reference}`, store.owner()!);
+    assert.match(approved.offerMessage!, /N\$4,000\.00/, 'the purchase offer he verified reaches the customer');
+  });
+});

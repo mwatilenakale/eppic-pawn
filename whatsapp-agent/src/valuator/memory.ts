@@ -17,6 +17,8 @@ import { randomUUID } from 'node:crypto';
 import type { Store } from '../store/index.ts';
 import type { Rules } from '../playbook/index.ts';
 import { priceCutoffs } from './refresh.ts';
+import { identify } from './identity.ts';
+import { readAttributes } from './condition.ts';
 
 export interface AdjustmentKey {
   categorySlug: string;
@@ -90,16 +92,18 @@ export class PriceMemory {
    * A figure verified on the website carries the condition it was verified
    * for, and is only safe to reuse by someone who recomputes it for the new
    * item's condition (valuator/verified.ts). So it is returned only when the
-   * caller says it does (`conditioned`); WhatsApp's quotes, which reuse a
-   * correction as it stands, see only the corrections they always saw.
+   * caller says it does (`conditioned`). WhatsApp suggestions use
+   * `recentVerified` below instead.
    */
-  recall(key: AdjustmentKey, options: { conditioned?: boolean } = {}): RememberedPrice | null {
-    const found = this.#recall(key);
+  recall(key: AdjustmentKey, options: { conditioned?: boolean; usable?: (price: RememberedPrice) => boolean } = {}): RememberedPrice | null {
+    // `usable` passes over figures the caller cannot work from, so a newer one
+    // without its condition does not hide a good one behind it.
+    const found = this.#recall(key, options.usable);
     if (!found || options.conditioned || found.attributes === null) return found;
     return null;
   }
 
-  #recall(key: AdjustmentKey): RememberedPrice | null {
+  #recall(key: AdjustmentKey, usable: (price: RememberedPrice) => boolean = () => true): RememberedPrice | null {
     const rows = this.#store.db
       .prepare(
         'SELECT * FROM price_adjustments WHERE category_slug = ? AND variant IS ? AND expires_at > ? ORDER BY created_at DESC, rowid DESC',
@@ -111,8 +115,51 @@ export class PriceMemory {
     const cutoff = priceCutoffs(this.#store, wanted).adjustments;
     const row = rows.find((entry) => Number((this.#store.db.prepare('SELECT rowid AS n FROM price_adjustments WHERE id = ?').get(String(entry['id'])) as { n: number }).n) > cutoff &&
       fingerprint({ categorySlug: String(entry['category_slug']),
-      variant: entry['variant'] as string | null, description: String(entry['description']) }) === wanted);
+      variant: entry['variant'] as string | null, description: String(entry['description']) }) === wanted &&
+      usable(toRemembered(entry)));
 
+    return row ? toRemembered(row) : null;
+  }
+
+  /**
+   * Lukas's newest figure for this item within the playbook's WhatsApp window
+   * (section 3, "On WhatsApp"), by when he gave it rather than by the
+   * website's shorter expiry.
+   *
+   * A customer on WhatsApp describes the item in their own words, so a figure
+   * recorded with its condition is matched on the product — make, model,
+   * storage and the rest, all known on both sides — and the caller works it
+   * out for this item's condition. A correction recorded without one matches
+   * only the same description, as it always has.
+   */
+  recentVerified(key: AdjustmentKey): RememberedPrice | null {
+    const since = new Date(this.#now().getTime() - this.#rules.playbook.whatsappVerifiedDays * 86_400_000).toISOString();
+    const rows = this.#store.db
+      .prepare('SELECT rowid AS n, * FROM price_adjustments WHERE category_slug = ? AND created_at > ? ORDER BY created_at DESC, rowid DESC')
+      .all(key.categorySlug, since) as Record<string, unknown>[];
+    const wanted = fingerprint(key);
+    const product = identify(key.categorySlug, key.description ?? '');
+    const year = readAttributes(key.description ?? '').year;
+    const row = rows.find((entry) => {
+      const description = String(entry['description']);
+      // The product key leaves out a laptop's year, and a 2012 MacBook is not a
+      // 2020 one. Where only one side gives it, the workings say so instead.
+      const theirs = readAttributes(description).year;
+      if (year !== undefined && theirs !== undefined && year !== theirs) return false;
+      const own = fingerprint({ categorySlug: key.categorySlug, variant: entry['variant'] as string | null, description });
+      const sameItem = own === wanted ||
+        (entry['attributes'] !== null && product.match === 'exact' && identify(key.categorySlug, description).key === product.key);
+      // A price he has invalidated stays invalidated, under either wording.
+      return sameItem && Number(entry['n']) > Math.max(priceCutoffs(this.#store, wanted).adjustments, priceCutoffs(this.#store, own).adjustments);
+    });
+    return row ? toRemembered(row) : null;
+  }
+
+  /** What he last set for this very application, whatever its description matches elsewhere. */
+  forItem(itemId: string): RememberedPrice | null {
+    const row = this.#store.db
+      .prepare('SELECT * FROM price_adjustments WHERE item_id = ? ORDER BY created_at DESC, rowid DESC')
+      .get(itemId) as Record<string, unknown> | undefined;
     return row ? toRemembered(row) : null;
   }
 

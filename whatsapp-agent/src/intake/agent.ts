@@ -1880,7 +1880,7 @@ export class IntakeAgent {
       return { replies: [this.#feeQuote()], buttons: YES_NO_BUTTONS };
     }
     const shop = this.#rules.playbook.shop;
-    return { replies: [visitCopy.walkInAgain(shop.address, openingHoursText(shop), this.#referenceFor(state))] };
+    return { replies: [visitCopy.walkInAgain(shop.address, openingHoursText(shop), this.#referenceFor(state), this.#collectable(state))] };
   }
 
   /** The fee from the playbook (section 9), quoted before anything is booked. */

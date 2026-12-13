@@ -213,7 +213,7 @@ export class Benchmark {
     const rows = new Evidence(this.#store, () => now).usable(product.key, entry.categorySlug).filter((row) => !hidden(row));
     const item = readAttributes(`${entry.description} ${entry.details}`);
     const appraisal = appraise({
-      categorySlug: entry.categorySlug, identityMatch: product.match, rows, item, rules: this.#rules, now,
+      categorySlug: entry.categorySlug, identityMatch: product.match, rows, item, description: entry.description, rules: this.#rules, now,
       missingDetails: missingDetails(product, item),
     });
     if (!appraisal) return base;

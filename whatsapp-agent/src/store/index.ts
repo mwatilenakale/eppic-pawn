@@ -15,6 +15,7 @@ import { dirname, join } from 'node:path';
 import { MIGRATIONS } from './schema.ts';
 import { MediaStore } from './media.ts';
 import { log } from '../log.ts';
+import { referenceFor } from '../reference.ts';
 import { generateStaffToken, hashStaffToken } from '../staff/access.ts';
 import type { MarketEstimate } from '../valuation.ts';
 import type { EstimateInput, MarketObservation } from '../valuator/prompt.ts';
@@ -91,6 +92,8 @@ export interface Item {
 export interface Valuation {
   id: string;
   item_id: string;
+  /** JSON of MarketEstimate[]. */
+  estimates: string;
   assessed_value_cents: number;
   suggested_loan_cents: number;
   formula: string;
@@ -908,6 +911,7 @@ export class Store {
     const row: Valuation = {
       id: randomUUID(),
       item_id: valuation.itemId,
+      estimates: JSON.stringify(valuation.estimates),
       assessed_value_cents: valuation.assessedValueCents,
       suggested_loan_cents: valuation.suggestedLoanCents,
       formula: valuation.formula,
@@ -917,7 +921,7 @@ export class Store {
     };
     this.db
       .prepare('INSERT INTO valuations (id, item_id, estimates, assessed_value_cents, suggested_loan_cents, formula, workings, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(row.id, row.item_id, JSON.stringify(valuation.estimates), row.assessed_value_cents, row.suggested_loan_cents, row.formula, row.workings, this.#now());
+      .run(row.id, row.item_id, row.estimates, row.assessed_value_cents, row.suggested_loan_cents, row.formula, row.workings, this.#now());
     return row;
   }
 
@@ -939,8 +943,12 @@ export class Store {
     conversationId?: string | null;
     suggestedLoanCents: number | null;
   }): Approval {
+    // Never a reference a website value check has used: one code, one thing.
+    let id = randomUUID();
+    const used = this.db.prepare('SELECT 1 FROM value_reviews WHERE reference = ?');
+    while (used.get(referenceFor(id))) id = randomUUID();
     const row: Approval = {
-      id: randomUUID(),
+      id,
       item_id: approval.itemId,
       valuation_id: approval.valuationId ?? null,
       conversation_id: approval.conversationId ?? null,

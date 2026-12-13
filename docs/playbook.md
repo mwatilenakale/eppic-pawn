@@ -266,11 +266,22 @@ pawn loan and the purchase offer are worked out from it, the same way on both
 channels (Lukas, 11 December 2026):
 
 - Missing box (phones): **3%** off the estimated market value.
-- Missing charger (laptops): **3%** off the estimated market value — the
-  existing approved rule, unchanged. A laptop is not refused without its
-  charger; no rule making the charger compulsory has been agreed.
+- Missing box (laptops): **no deduction**.
+- Missing charger (MacBooks): **N$2,000** off the estimated market value.
+  Recognised by: macbook.
+- Missing charger (gaming laptops): **N$1,500** off the estimated market value.
+  Recognised by: gaming, rog, tuf, legion, loq, predator, nitro, omen, victus,
+  alienware, katana, raider.
+- Missing charger (other laptops): **N$650** off the estimated market value.
 - Missing charger (phones): **no deduction**. Many phones, iPhones in
   particular, are sold without a charger.
+
+The laptop charger amounts are what a replacement costs, confirmed by Lukas on
+12 December 2026 in place of the earlier 3%. They come off after the condition
+adjustments. Prices they rest on, seen that day: Pektech 65W adapters N$620 to
+N$670; iStore Namibia 70W adapter N$1,499 and cable N$499, sold separately;
+Pektech 150W N$1,150 and 250W N$1,500. A laptop is not refused without its
+charger; no rule making the charger compulsory has been agreed.
 
 Worked through: a phone with an estimated market value of N$10,000 and no box
 is N$9,700. The pawn loan and purchase offer then follow from N$9,700 as
@@ -298,6 +309,17 @@ was verified for, and the next customer's figures are worked out from it for
 their own condition and accessories, by the adjustments above. An AI estimate
 he has not reviewed never becomes owner-verified by being stored or reused. A major market change or a new product release permits revaluation:
 record the reason and invalidate the old price before generating a replacement.
+
+**On WhatsApp** (Lukas, 12 December 2026), the figure suggested to Lukas
+starts from his own most recent verified figure for the same item, where he has
+one that is recent enough:
+
+- WhatsApp suggestions: start from a figure verified in the last **30 days**.
+
+It is worked out for the new item's condition and accessories in the same way,
+and the approval message shows the date he verified it. It is still only a
+suggestion: the customer sees no figure until he replies. An older figure is
+not used. The website keeps its own 14 days, above.
 
 *Confirmed by Lukas, 24 November 2026:* "If I gave you a certain price within
 those 2 weeks, I think we can use that price again within those 2 weeks. After
@@ -384,6 +406,24 @@ is now true of everything above the threshold.
 
 Below N$5,000 a signed declaration remains enough — the loss is bounded and
 the friction is not worth it.
+
+### The on-screen ownership declaration
+
+Approved by Lukas, 12 December 2026, as the signed declaration for items
+**under N$5,000 only**. The customer ticks the statement and types their full
+name on the website. The typed name, the date and time, and the customer's
+phone number are recorded with it.
+
+- On-screen declaration: I declare that I am the lawful owner of this item,
+  that it is fully paid for, and that I have the right to pawn or sell it. I
+  understand that I will sign this declaration again on paper at my visit.
+
+Once signed, it **settles the ownership requirement** for that item: proof of
+ownership, or the police declaration asked for in its place, is no longer
+outstanding (Lukas, 12 December 2026). It is not itself a police declaration
+and is never recorded as one. The customer **signs it again on paper at the
+visit**. At N$5,000 and above it is not offered and settles nothing, and above
+N$5,000 a receipt or settlement letter is still required.
 
 ### The declaration is a fallback, not a second document
 

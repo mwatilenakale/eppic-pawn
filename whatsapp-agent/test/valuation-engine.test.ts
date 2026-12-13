@@ -12,13 +12,14 @@ import { join } from 'node:path';
 import { Store, generateMediaKey } from '../src/store/index.ts';
 import { loadRules } from '../src/playbook/index.ts';
 import { identify, sameProduct } from '../src/valuator/identity.ts';
-import { readAttributes, mileageFactor } from '../src/valuator/condition.ts';
+import { chargerCost, readAttributes, mileageFactor } from '../src/valuator/condition.ts';
+import { figuresFromVerified } from '../src/valuator/verified.ts';
 import { appraise } from '../src/valuator/calculator.ts';
 import { Evidence, type NewEvidence, type EvidenceRow } from '../src/valuator/evidence.ts';
 import { MarketResearcher } from '../src/valuator/research.ts';
 import { ValuationService } from '../src/valuator/service.ts';
 import { EvidenceValuator } from '../src/valuator/evidence-valuator.ts';
-import { QuoteService } from '../src/valuator/quotes.ts';
+import { QuoteService, valuationFrom } from '../src/valuator/quotes.ts';
 import { Budget } from '../src/ai/budget.ts';
 import { buildServer } from '../src/server.ts';
 import { MemoryTransport } from '../src/whatsapp/transport.ts';
@@ -88,6 +89,50 @@ describe('one product, however it is typed', () => {
     const result = (await researcher.research({ categorySlug: 'phones', variant: null, description: 'iPhone 13 Pro 256GB' }, PRO))!;
     assert.equal(result.evidence.length, 1);
     assert.equal(result.rejected[0]!.reason, 'a different model, storage, engine or year');
+  });
+});
+
+describe('a missing laptop charger costs a replacement (Lukas, 12 December 2026)', () => {
+  const { accessories } = rules.playbook;
+  const cost = (description: string, category = 'laptops') => chargerCost(category, description, { missingCharger: true }, accessories).cents;
+
+  test('the price follows the kind of laptop, from the playbook; phones lose nothing', () => {
+    assert.equal(cost('MacBook Air M1 8GB RAM 256GB'), 200_000);
+    assert.equal(cost('Asus ROG Strix i7 16GB RAM 1TB'), 150_000);
+    assert.equal(cost('Lenovo Legion 5 Ryzen 7'), 150_000);
+    assert.equal(cost('Dell Latitude 5490 i5 8GB RAM 256GB'), 65_000);
+    assert.equal(cost('HP Programmer Pro'), 65_000, '"rog" inside another word is not a gaming laptop');
+    assert.equal(cost('iPhone 14 128GB', 'phones'), 0);
+    assert.equal(chargerCost('laptops', 'MacBook Air', { missingCharger: false }, accessories).cents, 0);
+    assert.equal(chargerCost('laptops', 'MacBook Air', {}, accessories).cents, 0);
+  });
+
+  const remembered = (marketValueCents: number, attributes: object, description = 'Dell Latitude 5490 i5 8GB RAM 256GB') => ({
+    id: 'x', fingerprint: '', description, marketValueCents, assessedValueCents: null, loanCents: 100_000, buyNowCents: 125_000,
+    suggestedLoanCents: null, note: '', adjustedBy: 'x', attributes: JSON.stringify(attributes), createdAt: '', expiresAt: '',
+  });
+  const now = new Date('2026-12-12T10:00:00Z');
+
+  test('a verified figure moves by the amount, in both directions, and his loan by the formula', () => {
+    const without = figuresFromVerified(remembered(400_000, { grade: 'B', missingCharger: false }), 'laptops', { grade: 'B', missingCharger: true }, rules, now)!;
+    assert.equal(without.marketValueCents, 335_000);
+    assert.equal(without.loanCents, 100_000 - 65_000 * 0.75 / 2, 'his loan, less what the charger is worth by the formula');
+    const withOne = figuresFromVerified(remembered(335_000, { grade: 'B', missingCharger: true }), 'laptops', { grade: 'B', missingCharger: false }, rules, now)!;
+    assert.equal(withOne.marketValueCents, 400_000);
+    // Worse condition as well: the percentage first, then the charger.
+    const worn = figuresFromVerified(remembered(400_000, { grade: 'B', missingCharger: false }), 'laptops', { grade: 'C', missingCharger: true }, rules, now)!;
+    assert.equal(worn.marketValueCents, 400_000 * 0.85 - 65_000);
+  });
+
+  test('the engine takes it off after the condition, says so, and a laptop worth less than its charger is declined', () => {
+    const row = (price: number) => ({ price_cents: price, kind: 'our-sale', country: 'NA', category_slug: 'laptops', condition: 'good', title: 'MacBook Air', tier: 1, seen_on: '2026-12-10', mileage_km: null, model_year: null, source_name: 'own sale', note: '', url: null }) as unknown as EvidenceRow;
+    const run = (price: number) => appraise({ categorySlug: 'laptops', identityMatch: 'exact', rows: [row(price)], item: readAttributes('good, no charger'), description: 'MacBook Air M1', rules, now })!;
+    const a = run(800_000);
+    assert.equal(a.marketValueCents, 600_000);
+    assert.ok(a.workings.some((line) => /less N\$2,000\.00 for a replacement charger \(MacBooks\)/.test(line)));
+    const old = run(150_000);
+    assert.ok(old.marketValueCents > 0);
+    assert.equal(valuationFrom(old, rules).belowMinimum, true);
   });
 });
 
