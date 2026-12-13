@@ -176,10 +176,13 @@ function choosePage(rules: Rules): string {
  * is the visible half. Allowed by its hash in the page's policy, nothing else.
  *
  * It also reloads a page that is waiting for a figure, but never over what
- * somebody is typing, choosing or sending.
+ * somebody is typing, choosing or sending, and never while the keyboard user
+ * is anywhere in the form: a reload there would throw their place away and
+ * the screen reader's live announcement with it.
  */
 const SUBMIT_SCRIPT = "var busy=false;document.querySelectorAll('form[data-once]').forEach(function(f){f.addEventListener('submit',function(){busy=true;var b=f.querySelector('button[type=submit]');if(b){b.disabled=true;b.textContent=b.getAttribute('data-busy')||'Checking…';}var s=f.querySelector('[data-status]');if(s){s.hidden=false;}});});"
-  + "var r=document.querySelector('[data-refresh]');if(r){document.addEventListener('input',function(){busy=true;var p=r.querySelector('[data-paused]');if(p){p.hidden=false;}});setInterval(function(){var a=document.activeElement;if(!busy&&!(a&&/^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName))){location.reload();}},Number(r.getAttribute('data-refresh'))*1000);}";
+  + "var e=document.querySelector('[aria-invalid=true]');if(e){e.focus();}"
+  + "var r=document.querySelector('[data-refresh]');if(r){document.addEventListener('input',function(){busy=true;var p=r.querySelector('[data-paused]');if(p){p.hidden=false;}});setInterval(function(){var a=document.activeElement;if(!busy&&!(a&&a.closest&&a.closest('form'))){var u=r.getAttribute('data-page');if(location.pathname===u){location.reload();}else{location.replace(u);}}},Number(r.getAttribute('data-refresh'))*1000);}";
 const SUBMIT_SCRIPT_HASH = `'sha256-${createHash('sha256').update(SUBMIT_SCRIPT).digest('base64')}'`;
 
 /** "as new — no marks" → "As new: no marks". The letter is ours; a customer picks words. */
@@ -189,22 +192,24 @@ const plainGrade = (grade: Grade) => {
 };
 
 /** The form, with the customer's answers in it when they are checking again or something failed. */
-function form(rules: Rules, categorySlug: string, values: Record<string, string> = {}, problem = ''): string {
+function form(rules: Rules, categorySlug: string, values: Record<string, string> = {}, problem = '', wrong = ''): string {
   const category = rules.category(categorySlug)!;
   const one = singular(category.label);
   const grades = (Object.keys(GRADE_LABELS) as Grade[]).map((grade) =>
     `<label class="choice"><input type="radio" name="grade" value="${grade}" required${values['grade'] === grade ? ' checked' : ''}> <span>${esc(plainGrade(grade))}</span></label>`).join('');
   const fields = (FIELDS[category.slug] ?? FIELDS['other']!)(values);
+  // Only the field the message is about is marked; a general problem marks none.
+  const mark = (html: string) => wrong ? html.replaceAll(` name="${wrong}"`, ` name="${wrong}" aria-invalid="true" aria-describedby="form-error"`) : html;
   return `<form class="card" method="post" action="/value" enctype="multipart/form-data" data-once>
 <h2>${values['model'] || values['make'] ? 'Your answers' : `Value ${/^[aeiou]/i.test(one) ? 'an' : 'a'} ${esc(one)}`}</h2>
-${problem ? `<p class="verification-banner" role="alert">${esc(problem)}</p>` : ''}
+${problem ? `<p class="verification-banner" role="alert" aria-live="assertive" id="form-error">${esc(problem)}</p>` : ''}
 <input type="hidden" name="category" value="${esc(category.slug)}">
 <input type="hidden" name="token" value="${esc(randomUUID())}">
 <div style="position:absolute;left:-10000px" aria-hidden="true"><label>Leave this empty <input name="website" tabindex="-1" autocomplete="off"></label></div>
-${fields}
+${mark(`${fields}
 <fieldset><legend>Condition</legend>${grades}</fieldset>
 <label for="photos">Photos of the item (optional, up to ${PHOTOS.most})</label>
-<input class="input" id="photos" name="photos" type="file" accept="image/jpeg,image/png,image/webp" multiple>
+<input class="input" id="photos" name="photos" type="file" accept="image/jpeg,image/png,image/webp" multiple>`)}
 <p class="muted">Photos help our team check your figure. Never photograph an ID, a password or a code for this.</p>
 <button class="btn btn-primary" type="submit" data-busy="Checking your item…">${values['model'] || values['make'] ? 'Check again' : 'Check my item’s value'}</button>
 <p class="muted" data-status hidden role="status">Checking your item — this can take up to a minute. Please keep this page open.</p>
@@ -212,12 +217,12 @@ ${fields}
 </form>`;
 }
 
-function formPage(rules: Rules, categorySlug: string, problem = '', values: Record<string, string> = {}): string {
+function formPage(rules: Rules, categorySlug: string, problem = '', values: Record<string, string> = {}, wrong = ''): string {
   const category = rules.category(categorySlug)!;
   const one = singular(category.label);
   return page(`Value ${/^[aeiou]/i.test(one) ? 'an' : 'a'} ${one}`, `
 <p><a class="back" href="/value">← Something else</a></p>
-${form(rules, categorySlug, values, problem)}<script>${SUBMIT_SCRIPT}</script>`, rules.playbook.whatsapp, 1, ESTIMATE_STAGE);
+${form(rules, categorySlug, values, problem, wrong)}<script>${SUBMIT_SCRIPT}</script>`, rules.playbook.whatsapp, 1, ESTIMATE_STAGE);
 }
 
 const ESTIMATE_STAGE = heroStage(PHONE_SCAN, 'What is your item worth?', 'Free value check');
@@ -335,14 +340,14 @@ async function submit(req: IncomingMessage, res: ServerResponse, options: ValueC
   }
 
   const read = readForm(category.slug, form);
-  if (typeof read === 'string') { send(res, 400, formPage(rules, category.slug, read, values)); return; }
-  if (posted.photos.length > PHOTOS.most) { send(res, 400, formPage(rules, category.slug, `Please choose up to ${PHOTOS.most} photos.`, values)); return; }
+  if ('problem' in read) { send(res, 400, formPage(rules, category.slug, read.problem, values, read.field)); return; }
+  if (posted.photos.length > PHOTOS.most) { send(res, 400, formPage(rules, category.slug, `Please choose up to ${PHOTOS.most} photos.`, values, 'photos')); return; }
   const photos: { content: Buffer; format: NonNullable<ReturnType<typeof evidenceFormat>> }[] = [];
   for (const photo of posted.photos) {
     const content = Buffer.from(await photo.arrayBuffer());
     const format = evidenceFormat(content);
     if (photo.size > PHOTOS.bytes || !format || format.type !== 'image') {
-      send(res, 400, formPage(rules, category.slug, 'Photos must be JPEG, PNG or WebP pictures of up to 5 MB each. Your answers are still here — choose the photos again.', values));
+      send(res, 400, formPage(rules, category.slug, 'Photos must be JPEG, PNG or WebP pictures of up to 5 MB each. Your answers are still here — choose the photos again.', values, 'photos'));
       return;
     }
     photos.push({ content, format });
@@ -405,7 +410,10 @@ function keep(form: URLSearchParams): Record<string, string> {
 
 interface FormRead { description: string; attributes: Partial<ItemAttributes> }
 
-function readForm(categorySlug: string, form: URLSearchParams): FormRead | string {
+/** What is wrong, and the one field it is about. */
+interface FormProblem { problem: string; field: string }
+
+function readForm(categorySlug: string, form: URLSearchParams): FormRead | FormProblem {
   const field = (name: string) => (form.get(name) ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 80);
   const numeric = (name: string, max: number): number | undefined => {
     const raw = field(name).replace(/[ ,]/g, '');
@@ -415,58 +423,58 @@ function readForm(categorySlug: string, form: URLSearchParams): FormRead | strin
   };
   const yesNo = (name: string): boolean | null => field(name) === 'yes' ? true : field(name) === 'no' ? false : null;
   const grade = field('grade') as Grade;
-  if (!['A', 'B', 'C', 'D'].includes(grade)) return 'Choose the condition.';
+  if (!['A', 'B', 'C', 'D'].includes(grade)) return { problem: 'Choose the condition.', field: 'grade' };
   const attributes: Partial<ItemAttributes> = { grade, gradeStated: true };
 
   let description: string;
   switch (categorySlug) {
     case 'phones': {
-      if (field('model').length < 3) return 'Give the make and model.';
+      if (field('model').length < 3) return { problem: 'Give the make and model.', field: 'model' };
       description = `${field('model')} ${field('storage')}`;
       const battery = numeric('battery', 100);
-      if (Number.isNaN(battery)) return 'Battery health is a percentage, 0 to 100.';
+      if (Number.isNaN(battery)) return { problem: 'Battery health is a percentage, 0 to 100.', field: 'battery' };
       if (battery !== undefined) attributes.batteryPct = battery;
       const box = yesNo('box'), charger = yesNo('charger');
-      if (box === null) return 'Tell us whether you have the box: Yes or No.';
-      if (charger === null) return 'Tell us whether you have the charger: Yes or No.';
+      if (box === null) return { problem: 'Tell us whether you have the box: Yes or No.', field: 'box' };
+      if (charger === null) return { problem: 'Tell us whether you have the charger: Yes or No.', field: 'charger' };
       attributes.missingBox = !box;
       attributes.missingCharger = !charger;
       break;
     }
     case 'laptops': {
-      if (field('model').length < 3) return 'Give the make and model.';
+      if (field('model').length < 3) return { problem: 'Give the make and model.', field: 'model' };
       const year = numeric('year', 2100);
       description = `${field('model')} ${field('processor')} ${field('ram')} RAM ${field('storage')}${year ? ` ${year}` : ''}`;
       const battery = numeric('battery', 100);
       if (battery !== undefined && !Number.isNaN(battery)) attributes.batteryPct = battery;
       const charger = yesNo('charger');
-      if (charger === null) return 'Tell us whether you have the charger: Yes or No.';
+      if (charger === null) return { problem: 'Tell us whether you have the charger: Yes or No.', field: 'charger' };
       attributes.missingCharger = !charger;
       break;
     }
     case 'tvs': {
       const size = numeric('size', 120);
-      if (field('model').length < 2 || !size) return 'Give the brand and screen size.';
+      if (field('model').length < 2 || !size) return { problem: 'Give the brand and screen size.', field: field('model').length < 2 ? 'model' : 'size' };
       description = `${field('model')} ${size}" ${field('panel') === 'Not sure' ? '' : field('panel')} TV`;
       break;
     }
     case 'consoles':
-      if (!field('model')) return 'Choose the console.';
+      if (!field('model')) return { problem: 'Choose the console.', field: 'model' };
       description = `${field('model')}${field('storage') && field('storage') !== 'Standard' ? ` ${field('storage')}` : ''}`;
       break;
     case 'cars': {
       const year = numeric('year', 2100);
       const mileage = numeric('mileage', 2_000_000);
-      if (!field('make') || !field('model')) return 'Give the make and model.';
-      if (!year || year < 1980) return 'Give the year.';
-      if (mileage === undefined || Number.isNaN(mileage)) return 'Give the mileage in kilometres.';
+      if (!field('make') || !field('model')) return { problem: 'Give the make and model.', field: field('make') ? 'model' : 'make' };
+      if (!year || year < 1980) return { problem: 'Give the year.', field: 'year' };
+      if (mileage === undefined || Number.isNaN(mileage)) return { problem: 'Give the mileage in kilometres.', field: 'mileage' };
       description = `${year} ${field('make')} ${field('model')} ${field('engine')} ${field('transmission')}`;
       attributes.mileageKm = mileage;
       attributes.year = year;
       break;
     }
     default:
-      if (field('model').length < 3) return 'Describe the item.';
+      if (field('model').length < 3) return { problem: 'Describe the item.', field: 'model' };
       description = field('model');
   }
   return { description: description.replace(/\s+/g, ' ').trim(), attributes };
@@ -538,7 +546,7 @@ async function shownFigures(options: ValueCheckerOptions, check: CheckRow): Prom
 
 // --- the page ---------------------------------------------------------------
 
-async function resultPage(options: ValueCheckerOptions, check: CheckRow): Promise<string> {
+async function resultPage(options: ValueCheckerOptions, check: CheckRow, phoneProblem = '', phoneTyped = ''): Promise<string> {
   const { rules, store } = options;
   const now = (options.now ?? (() => new Date()))();
   const source = await sourceFor(options, check, true);
@@ -560,7 +568,7 @@ async function resultPage(options: ValueCheckerOptions, check: CheckRow): Promis
   const minimum = rules.playbook.loanSizing.minimumLoanCents;
   if (source.kind === 'researching') {
     refresh = 4;
-    main = `<div class="card" role="status"><h2>Checking current prices…</h2>
+    main = `<div class="card"><h3>Checking current prices…</h3>
       <p class="lead">We haven't valued this exact item recently, so we're looking up recent second-hand prices now. This usually takes about 30 seconds — this page updates by itself.</p></div>`;
   } else if (source.kind === 'verified') {
     main = source.figures.loanCents < minimum ? tooSmall(rules) : figuresCard(source.figures, 'Worked out from a recent valuation verified by our team, for the condition and accessories you gave.') + acceptCard(check, rules);
@@ -570,28 +578,30 @@ async function resultPage(options: ValueCheckerOptions, check: CheckRow): Promis
     const review = source.review;
     const figures = reviews(options).figures(review);
     if (review.status === 'declined') {
-      main = `<div class="card"><h2>Our team can't make an offer on this one</h2><p class="lead">${review.note ? esc(asSentence(review.note)) : 'Thank you for checking.'} You're welcome to check something else.</p><a class="btn btn-secondary" href="/value">Check another item</a></div>`;
+      main = `<div class="card"><h3>Our team can't make an offer on this one</h3><p class="lead">${review.note ? esc(asSentence(review.note)) : 'Thank you for checking.'} You're welcome to check something else.</p><a class="btn btn-secondary" href="/value">Check another item</a></div>`;
     } else if (figures) {
       main = figures.loanCents < minimum ? tooSmall(rules) : figuresCard(figures, 'Reviewed by our team for the details you gave.') + acceptCard(check, rules);
     } else {
       refresh = 20;
-      main = waitingCard(options, check, review, now);
+      main = waitingCard(options, check, review, now, phoneProblem, phoneTyped);
     }
   }
 
   const values = JSON.parse(check.form || '{}') as Record<string, string>;
   const body = `<p><a class="back" href="/value">← Something else</a></p>
 ${form(rules, check.category_slug, values)}
-<section id="result" aria-live="polite"${refresh ? ` data-refresh="${refresh}"` : ''}>
+<section id="result" tabindex="-1"${refresh ? ` data-refresh="${refresh}" data-page="/value/${check.id}"` : ''}>
 <span class="label">Your result</span>
 <h2>${esc(label)}</h2>
-${main}
+<div aria-live="polite">${main}</div>
 ${refresh ? '<p class="muted" data-paused hidden>We\'ve stopped updating this page so you don\'t lose what you typed. Refresh it to see your result.</p>' : ''}
 </section>
 <script>${SUBMIT_SCRIPT}</script>`;
-  // The script reloads the page, and stops once somebody is typing. Without
+  // The script reloads the page, and stops once somebody is working in a form.
+  // It asks for the page by name: after a refused phone number this is the
+  // answer to a POST, and a plain reload would send that form again. Without
   // scripts, the browser's own refresh does it.
-  const head = refresh ? `<noscript><meta http-equiv="refresh" content="${refresh}"></noscript>` : '';
+  const head = refresh ? `<noscript><meta http-equiv="refresh" content="${refresh};url=/value/${check.id}"></noscript>` : '';
   return page(`${label} — value`, `${head}${body}`, rules.playbook.whatsapp, 2, ESTIMATE_STAGE);
 }
 
@@ -612,33 +622,34 @@ export function reviewWaitStage(rules: Rules, requestedAt: string, now: Date): {
   return { stage: minutes < explainAfterMinutes ? 'checking' : 'explain', offerWhatsApp: minutes >= askPhoneAfterMinutes };
 }
 
-function waitingCard(options: ValueCheckerOptions, check: CheckRow, review: ReviewRow, now: Date): string {
+function waitingCard(options: ValueCheckerOptions, check: CheckRow, review: ReviewRow, now: Date, phoneProblem = '', phoneTyped = ''): string {
   const { rules } = options;
   const { stage, offerWhatsApp } = reviewWaitStage(rules, review.created_at, now);
   const link = `${options.publicBaseUrl.replace(/\/$/, '')}/value/${check.id}`;
   const lines: string[] = [];
   if (stage === 'closed') {
-    lines.push(`<h2>Our team will review this when we're open</h2>
+    lines.push(`<h3>Our team will review this when we're open</h3>
       <p class="lead">We're closed right now, so your figure is reviewed once we open. Nothing is decided automatically, and we won't guess a number.</p>`);
   } else if (stage === 'checking') {
-    lines.push(`<h2>Our team is checking your figure</h2>
+    lines.push(`<h3>Our team is checking your figure</h3>
       <p class="lead">We haven't valued this exact item recently, so a member of our team is checking it now. This page updates by itself.</p>`);
   } else {
-    lines.push(`<h2>Your estimate will follow once reviewed</h2>
+    lines.push(`<h3>Your estimate will follow once reviewed</h3>
       <p class="lead">Our team hasn't finished reviewing it yet. ${review.phone ? "We'll send it on WhatsApp, and it will appear here," : 'It will appear here'} as soon as it has been — there's no need to keep this page open.</p>`);
   }
-  if (offerWhatsApp) lines.push(review.phone ? whatsappStep(rules, review) : phoneForm(check));
+  if (offerWhatsApp) lines.push(review.phone ? whatsappStep(rules, review, 4) : phoneForm(check, phoneProblem, phoneTyped));
   lines.push(`<p class="muted">Your result stays on this page: <a href="/value/${check.id}">${esc(link)}</a>. Save the link to come back to it — WhatsApp is optional.</p>`);
-  if (stage === 'closed') lines.push(`<h3>Our hours</h3>${officeDetails(rules)}`);
-  return `<div class="card" role="status">${lines.join('\n')}</div>`;
+  if (stage === 'closed') lines.push(`<h4>Our hours</h4>${officeDetails(rules)}`);
+  return `<div class="card">${lines.join('\n')}</div>`;
 }
 
-function phoneForm(check: CheckRow): string {
+function phoneForm(check: CheckRow, problem = '', phoneTyped = ''): string {
   return `<form method="post" action="/value/${check.id}/phone" data-once>
-    <h3>Get your result on WhatsApp</h3>
+    <h4>Get your result on WhatsApp</h4>
     <p>No need to keep this page open. Leave your WhatsApp number and we'll send your estimate there once it has been reviewed. Optional.</p>
+    ${problem ? `<p class="verification-banner" role="alert" aria-live="assertive" id="phone-error">${esc(problem)}</p>` : ''}
     <label for="whatsapp">WhatsApp number</label>
-    <input class="input" id="whatsapp" name="phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="24" placeholder="081 123 4567" required>
+    <input class="input" id="whatsapp" name="phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="24" placeholder="081 123 4567" required${problem ? ' aria-invalid="true" aria-describedby="phone-error"' : ''}${problem ? ` value="${esc(phoneTyped)}"` : ''}>
     <button class="btn btn-secondary" type="submit" data-busy="Saving…">Send my result on WhatsApp</button>
   </form>`;
 }
@@ -648,10 +659,10 @@ function phoneForm(check: CheckRow): string {
  * their last message to it, so the customer sends one first. Nothing is ever
  * sent as a paid message (Lukas, 11 December 2026).
  */
-function whatsappStep(rules: Rules, review: ReviewRow): string {
+function whatsappStep(rules: Rules, review: ReviewRow, heading = 3): string {
   const number = rules.playbook.whatsapp.replace(/\D/g, '').replace(/^0/, '264');
   const href = `https://wa.me/${number}?text=${encodeURIComponent(`Hi, please send my value check result here. Value check ${review.reference}`)}`;
-  return `<h3>One last step for WhatsApp</h3>
+  return `<h${heading}>One last step for WhatsApp</h${heading}>
     <p>Tap below and send us the message that appears. WhatsApp only lets us reply to someone who has written to us, so your result can then come straight to you.</p>
     <a class="btn btn-secondary" href="${esc(href)}">Open WhatsApp</a>`;
 }
@@ -669,7 +680,7 @@ async function givePhone(req: IncomingMessage, res: ServerResponse, options: Val
   if (!review) { redirect(res, `/value/${check.id}#result`); return; }
   const typed = (form.get('phone') ?? '').trim();
   if (!/^[\d\s+()-]{7,24}$/.test(typed) || !/^\d{7,15}$/.test(typed.replace(/\D/g, ''))) {
-    send(res, 400, page('Check the number', `<h1>That doesn't look like a phone number</h1><p class="lead">Local format is fine — 081 123 4567. <a href="/value/${check.id}#result">Back to your result</a></p>`, rules.playbook.whatsapp));
+    send(res, 400, await resultPage(options, check, `That doesn't look like a phone number. Local format is fine — 081 123 4567.`, typed));
     return;
   }
   reviews(options).setPhone(review.id, normalizePhone(typed));
@@ -727,7 +738,7 @@ function rangeCard(answer: ValuationAnswer): string {
 }
 
 function tooSmall(rules: Rules): string {
-  return `<div class="card"><h2>This one is too small for us</h2>
+  return `<div class="card"><h3>This one is too small for us</h3>
     <p class="lead">We don't take on loans under ${esc(formatAmount(rules.playbook.loanSizing.minimumLoanCents))} — a small loan is the same work as a big one. If you have something worth more, we'd gladly look at it.</p>
     <a class="btn btn-secondary" href="/value">Check another item</a></div>`;
 }
@@ -738,7 +749,7 @@ function tooSmall(rules: Rules): string {
  */
 function acceptCard(check: CheckRow, rules: Rules): string {
   return `<form class="card" method="get" action="/value/${check.id}/accept">
-    <h2>Happy with this?</h2>
+    <h3>Happy with this?</h3>
     <fieldset><legend>How would you like to go ahead?</legend>
       <label class="choice"><input type="radio" name="option" value="pawn" required checked> Pawn it — borrow against it and keep ownership</label>
       <label class="choice"><input type="radio" name="option" value="sell" required> Sell it to us — more cash now</label>
