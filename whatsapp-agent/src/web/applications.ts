@@ -342,7 +342,45 @@ function customerPage(store: Store, rules: Rules, app: Application, secret: stri
     <form class="card" action="${action}" method="post">${hidden}<h2>Send it for review</h2><p>Save your answers first. You can send it even if something is missing, but we still need it before we can go ahead. Sending it does not create a loan or an agreement.</p><button class="btn btn-primary" name="intent" value="submit">Send for review</button></form><form method="post" action="${action}/logout">${hidden}<button class="btn btn-secondary">Sign out of this application</button></form>`, rules.playbook.whatsapp, app.review_stage === 'visit-requested' ? 4 : 3);
 }
 
-export async function applicationRequest(req: IncomingMessage, res: ServerResponse, url: URL, store: Store, rules: Rules, publicBaseUrl: string, mailer?: VerificationMailer): Promise<boolean> {
+/** Messages to the owner per application: a customer may change and send again, but not flood his phone. */
+const MOST_OWNER_NOTICES = 5;
+/** Typed by a stranger: one line, no WhatsApp formatting, and not endless. */
+const plain = (value: string, most: number) => {
+  const clean = value.replace(/[*_~`]/g, '').replace(/[\s\p{C}]+/gu, ' ').trim();
+  return clean.length > most ? `${clean.slice(0, most - 1).trimEnd()}…` : clean;
+};
+/** Applications sent for review that the owner has not been told about yet, oldest first. */
+export function applicationsToTell(store: Store): string[] {
+  return (store.db.prepare("SELECT id FROM web_applications WHERE status='submitted' AND owner_notice_due IS NOT NULL ORDER BY owner_notice_due")
+    .all() as { id: string }[]).map(row => row.id);
+}
+/**
+ * What the owner is told when a customer presses "Send for review", or null
+ * when there is nothing to tell. Contact details and the item only: no email,
+ * address, link or document, because this can also go out as a template.
+ */
+export function applicationNotice(store: Store, rules: Rules, id: string): { body: string; due: string } | null {
+  const app = store.db.prepare("SELECT * FROM web_applications WHERE id=? AND status='submitted' AND owner_notice_due IS NOT NULL").get(id) as
+    (Application & { owner_notice_due: string; owner_notices: number }) | undefined;
+  if (!app) return null;
+  const gaps = missing(store, rules, app, files(store, app.id)).length;
+  const body = [
+    `*Website application ${app.owner_notices > 0 ? 'sent again after changes' : 'sent for review'}*`,
+    `${plain(app.name, 80)}, ${plain(app.phone, 20)}`,
+    `Item: ${plain(store.precheck(app.precheck_id)!.description, 160)}`,
+    `${app.option === 'pawn' ? 'Pawn' : 'Sell'}: ${app.amount_cents > 0 ? `${formatAmount(app.amount_cents)} (estimate)` : 'price not confirmed yet'}`,
+    `Final check: ${app.visit === 'home' ? 'collection from the customer' : 'at the shop'}`,
+    `Still missing: ${gaps === 0 ? 'nothing' : `${gaps} ${gaps === 1 ? 'thing' : 'things'}`}`,
+    'Open it under Applications on your staff page. Nothing has been approved.',
+  ].join('\n');
+  return { body, due: app.owner_notice_due };
+}
+/** The message is out. A newer submission made meanwhile stays due. */
+export function markApplicationTold(store: Store, id: string, due: string): void {
+  store.db.prepare('UPDATE web_applications SET owner_notices=owner_notices+1, owner_notice_due=CASE WHEN owner_notice_due=? THEN NULL ELSE owner_notice_due END WHERE id=?').run(due, id);
+}
+
+export async function applicationRequest(req: IncomingMessage, res: ServerResponse, url: URL, store: Store, rules: Rules, publicBaseUrl: string, mailer?: VerificationMailer, tellOwner?: (applicationId: string) => Promise<void>): Promise<boolean> {
   if(url.pathname==='/application/login') {
     if(req.method==='GET') {
       const csrf=websiteNonce();res.setHeader('set-cookie',websiteCookie('__Host-eppic-verify',csrf));
@@ -467,9 +505,12 @@ export async function applicationRequest(req: IncomingMessage, res: ServerRespon
       const form=new URLSearchParams((await body(req,100_000)).toString('utf8'));
       if(!validWebsiteCsrf(req,form.get('csrf') ?? '',secret)) {send(res,403,customerPage(store,rules,app,secret,'That form had expired, so nothing was changed. Please use the buttons on this page again — your saved answers are still here.'),true);return true;}
       if(form.get('intent')==='submit') {
-        const changed=store.db.prepare("UPDATE web_applications SET status='submitted',updated_at=? WHERE id=? AND status='draft'").run(new Date().toISOString(),app.id);
+        const at=new Date().toISOString();
+        const changed=store.db.prepare("UPDATE web_applications SET status='submitted',updated_at=?,owner_notice_due=CASE WHEN owner_notices<? THEN ? ELSE NULL END WHERE id=? AND status='draft'").run(at,MOST_OWNER_NOTICES,at,app.id);
         if(changed.changes!==1) {send(res,200,customerPage(store,rules,app,secret,'Your application was already sent for review, so we have not taken it twice. Anything still missing is still needed.'),true);return true;}
         store.audit({actor:'website',action:'web.application.submitted',entity:'web_application',entityId:app.id,details:{}});
+        // Never awaited: the customer's page does not depend on WhatsApp.
+        void tellOwner?.(app.id);
       } else if(form.get('intent')==='declare') {
         // A second tap, or a reload of the form, keeps the first signature.
         if(!declarationOf(store,app)) {

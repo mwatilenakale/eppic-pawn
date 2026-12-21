@@ -1292,6 +1292,14 @@ export const MIGRATIONS: string[] = [
   `
   ALTER TABLE value_reviews ADD COLUMN owner_delivery TEXT;
   `,
+
+  // 37 — telling Lukas that a website application was sent for review.
+  //   owner_notice_due: when the submission he has not been told about was
+  //     made; cleared once the message is out. NULL on every older row, so
+  //     applications from before this never set off a message.
+  //   owner_notices: how many messages this application has caused.
+  `
+  ALTER TABLE web_applications ADD COLUMN owner_notice_due TEXT;
+  ALTER TABLE web_applications ADD COLUMN owner_notices INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
-
-

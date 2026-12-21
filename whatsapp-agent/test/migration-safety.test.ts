@@ -32,6 +32,8 @@ function productionLikeDatabase(): { path: string; customerId: string; conversat
   // retention record (28), and value check timing (29). Upgrading across all
   // of them covers each case.
   const db = new DatabaseSync(path);
+  db.exec('ALTER TABLE web_applications DROP COLUMN owner_notices'); // 37
+  db.exec('ALTER TABLE web_applications DROP COLUMN owner_notice_due');
   db.exec('ALTER TABLE value_reviews DROP COLUMN owner_delivery'); // 36
   db.exec('ALTER TABLE value_checks DROP COLUMN secret_hash'); // 35
   db.exec('DROP TABLE ownership_declarations'); // 33

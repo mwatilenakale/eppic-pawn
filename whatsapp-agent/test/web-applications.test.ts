@@ -102,7 +102,7 @@ test('gaps remain outstanding after submission; remote intake creates no loan or
   const row=store.db.prepare('SELECT * FROM web_applications WHERE precheck_id=?').get(app.id)!;
   assert.equal(row.status,'submitted');assert.equal(row.visit,'home');
   assert.equal(store.db.prepare('SELECT COUNT(*) n FROM ledger_entries').get()!.n,0);
-  assert.equal(transport.sent.length,0,'no outbound messages from website submissions');
+  assert.ok(transport.sent.every(m=>m.to==='+264811110000'),'website submissions message only the owner, never a customer');
 });
 test('collection is saved only with the fee accepted and an address in Windhoek',async()=>{
   const app=await application();const id=app.path.split('/').pop()!;
@@ -251,7 +251,7 @@ test('iPhone acceptance scenario shows only three figures, then supports Pawn an
     assert.match(html,/police declaration/i,'fallback is explained, not automatically accepted above the threshold');
     assert.equal((await post(path,{csrf:nonce(html),intent:'submit'},appCookie)).status,303,'can submit with gaps for review');
   }
-  assert.equal(transport.sent.length,0);
+  assert.ok(transport.sent.every(m=>m.to==='+264811110000'),'only the owner is messaged');
   assert.equal(store.db.prepare('SELECT COUNT(*) n FROM ledger_entries').get()!.n,0);
 });
 

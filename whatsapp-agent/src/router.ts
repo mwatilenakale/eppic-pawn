@@ -34,6 +34,7 @@ import {
   type BookCommand,
 } from './book/index.ts';
 import { metaTimestampToIso, normalizePhone, samePhone, type InboundEvent } from './whatsapp/webhook.ts';
+import { applicationNotice, applicationsToTell, markApplicationTold } from './web/applications.ts';
 import { ValueReviews, windowOpen, type ReviewRow } from './web/value-review.ts';
 import { can } from './staff/access.ts';
 import { parseReceivedCommand, recordReceipt } from './intake/received.ts';
@@ -107,6 +108,7 @@ export class AgentRouter {
   readonly #customerQueues = new Map<string, Promise<void>>();
   /** Website checks being sent to Lukas right now, so none goes twice. */
   readonly #notifying = new Set<string>();
+  readonly #rules: Rules;
   readonly #contracts: ContractService | null;
   readonly #directory: CustomerDirectory | null;
   readonly #book: Book;
@@ -131,6 +133,7 @@ export class AgentRouter {
 
   constructor(options: RouterOptions) {
     this.#store = options.store;
+    this.#rules = options.rules;
     const onFailure = (message: OutboundMessage, error: Error) => this.#deliveryFailure(message, error);
     // Every message to Lukas or staff is remembered, with the customer it was
     // about, so their replies can be read against it (staff/memory.ts).
@@ -215,7 +218,27 @@ export class AgentRouter {
   }
 
   /**
-   * Website checks whose message never reached Lukas, sent again now that he
+   * A customer pressed "Send for review" on the website (Lukas, 21 December
+   * 2026). Words only, so outside his 24-hour window the template says it all.
+   * Kind 'other' and no command in it: a bare "OK" afterwards decides nothing.
+   * A failed send stays due and goes when he next writes. Never throws.
+   */
+  async applicationSubmitted(applicationId: string): Promise<void> {
+    const key = `application:${applicationId}`;
+    if (this.#notifying.has(key)) return;
+    this.#notifying.add(key);
+    try {
+      // Again if the customer changed something and sent it while this was going out.
+      for (let notice = applicationNotice(this.#store, this.#rules, applicationId); notice; notice = applicationNotice(this.#store, this.#rules, applicationId)) {
+        await this.#transport.sendText({ to: this.#ownerPhone, body: notice.body, kind: 'other' });
+        markApplicationTold(this.#store, applicationId, notice.due);
+      }
+    } catch (error) { logError('web_application.owner_not_reached', error); }
+    finally { this.#notifying.delete(key); }
+  }
+
+  /**
+   * Website checks and applications whose message never reached Lukas, sent again now that he
    * has written and the window is open. Not while he is part-way through
    * answering a button's question: his next message is the answer to that.
    */
@@ -242,6 +265,7 @@ export class AgentRouter {
         .all(review.check_id) as [{ n: number }];
       if (!delivered.buttons || delivered.photosSent < (n ?? 0)) await this.valueReviewOpened(review.id);
     }
+    for (const id of applicationsToTell(this.#store)) await this.applicationSubmitted(id);
   }
 
   async #sendReviewToOwner(review: ReviewRow): Promise<void> {

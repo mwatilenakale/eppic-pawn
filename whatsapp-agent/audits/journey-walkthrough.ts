@@ -52,9 +52,8 @@
  * 3. "Send for review" pressed on the application page, then checked
  *    from both sides: the customer sees the sent state, and the owner's
  *    staff applications list and detail page show the submitted
- *    application with its uploads and nothing outstanding approved —
- *    a submitted application notifies nobody on WhatsApp, and the step
- *    reports exactly that, rather than pretending it does.
+ *    application with its uploads and nothing outstanding approved. The
+ *    owner gets exactly one WhatsApp message about it.
  *
  * At every step a full-page screenshot is saved, and the step records:
  * console errors, failed requests, requests to another host, sideways
@@ -70,6 +69,8 @@ import { once } from 'node:events';
 import { Store, generateMediaKey } from '../src/store/index.ts';
 import { buildServer } from '../src/server.ts';
 import { MemoryTransport } from '../src/whatsapp/transport.ts';
+import { loadRules } from '../src/playbook/index.ts';
+import { openNow } from '../src/visits/calendar.ts';
 import { EvidenceValuator } from '../src/valuator/evidence-valuator.ts';
 import { Evidence, type NewEvidence } from '../src/valuator/evidence.ts';
 import { identify } from '../src/valuator/identity.ts';
@@ -174,14 +175,21 @@ const TINY_PNG = Buffer.from(
 /**
  * A weekday at 10:00 in Windhoek as a UTC instant (Windhoek is UTC+2, no
  * daylight saving), for fixing both clocks on the waiting-page steps.
- * 2026-12-14 is a Monday and not a listed holiday. The browser clock
+ * The next Monday that is not a listed holiday. Never a fixed date: the
+ * sign-in lasts seven days, so once such a date is a week past, the browser
+ * drops the cookie and steps 12 and 13 fail. The browser clock
  * only stamps what the page's own scripts see; the server decides
  * opening hours and the review waits — from the review row's
  * `created_at` against its own `now`, both read from this process's
  * clock (see `AuditDate` below). Moving that one clock moves the shop
  * into opening hours and the wait forward together.
  */
-const AUDIT_WINDHOEK_10AM_UTC = Date.parse('2026-12-14T08:00:00.000Z');
+const AUDIT_WINDHOEK_10AM_UTC = (() => {
+  const day = new Date();
+  day.setUTCHours(8, 0, 0, 0);
+  do day.setUTCDate(day.getUTCDate() + 1); while (day.getUTCDay() !== 1 || !openNow(loadRules().playbook.shop, day));
+  return day.getTime();
+})();
 
 /**
  * The in-process server clock. `buildServer` passes no `now` to the
@@ -1530,8 +1538,7 @@ async function runViewport(viewport: Viewport, outDir: string, browser: Browser)
 
     // 13. "Send for review": the customer sees the sent state, and the owner
     //     (staff applications list + detail) sees the submitted application
-    //     with its uploads. A submitted application notifies nobody on
-    //     WhatsApp — that absence is reported, not hidden.
+    //     with its uploads, and is told about it on WhatsApp.
     results.push(
       await runStep(ctx, 13, 'Send for review; customer and owner views after', shot(13, 'sent-for-review'), async () => {
         const problems: string[] = [];
@@ -1572,13 +1579,10 @@ async function runViewport(viewport: Viewport, outDir: string, browser: Browser)
           if (/approved/i.test(text) && !/not.*approved|approves nothing|does not approve/i.test(text))
             problems.push('staff detail page suggests the application was approved');
         }
-        // What the owner is *told*: a submitted application notifies nobody
-        // on WhatsApp today. Record it plainly in the step's problems so it
-        // is a visible finding, not a silent pass.
-        const ownerMessages = site.transport.to(OWNER_PHONE).join('\n');
-        const notified = /submitted|sent for review|application/i.test(ownerMessages.split('Verified').pop() ?? '');
-        if (!notified)
-          problems.push('owner gets no WhatsApp message when an application is sent for review (staff pages only)');
+        // What the owner is *told*: one message, naming the customer.
+        const notices = site.transport.to(OWNER_PHONE).filter((body) => body.startsWith('*Website application sent for review*'));
+        if (notices.length !== 1) problems.push(`owner got ${notices.length} WhatsApp messages about the application, not 1`);
+        else if (!notices[0]!.includes(CUSTOMER_NAME)) problems.push('the WhatsApp message to the owner does not name the customer');
         return problems;
       }),
     );

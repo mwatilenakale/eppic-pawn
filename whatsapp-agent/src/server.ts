@@ -375,7 +375,7 @@ async function handleRequest(
   const url = new URL(request.url ?? '/', `http://${request.headers.host ?? 'localhost'}`);
   const rules = getRules();
 
-  if (await applicationRequest(request, response, url, store, rules, config.publicBaseUrl, mailer)) return;
+  if (await applicationRequest(request, response, url, store, rules, config.publicBaseUrl, mailer, (id) => router.applicationSubmitted(id))) return;
   if (await pricesRequest(request, response, url, store, rules, config.publicBaseUrl, refresh)) return;
   if (await valueCheckerRequest(request, response, url, {
     store, rules, publicBaseUrl: config.publicBaseUrl,
