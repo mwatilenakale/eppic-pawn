@@ -209,6 +209,94 @@ describe('coming back after days', () => {
     assert.match(last(), /carry on with the VW Polo Vivo 2016/);
     assert.ok(last().includes(asking.split('\n').at(-1)!.slice(0, 30)), 'and asks the same open question');
   });
+
+  // Lukas's live test, 23 December 2026: back after days with an Acer in
+  // progress, he named an iPhone and got the same question forever.
+  for (const withAi of [true, false]) {
+    const mode = withAi ? 'with the AI' : 'without the AI';
+
+    async function acerThenAway(): Promise<void> {
+      build(withAi);
+      await say('hi');
+      if (withAi) {
+        await say('Lukas', { customer_name: 'Lukas' });
+        await say('Acer Aspire 5', { category: 'laptops', item_description: 'Acer Aspire 5', intent: 'item_info' });
+      } else {
+        await say('Lukas Nakale');
+        await say('Acer Aspire 5');
+        await say('Acer Aspire 5, i5, 8GB, 256GB, charger included');
+      }
+      assert.equal(state().categorySlug, 'laptops', 'set-up');
+      assert.match(items()[0]?.description ?? '', /Acer Aspire 5/, 'set-up: the item is described');
+      store.db.prepare("UPDATE messages SET created_at = '2026-11-20T10:00:00.000Z'").run();
+      await say('hi');
+      assert.match(last(), /it was about an Acer Aspire 5\. Shall we carry on with that, or is this about something else\?/);
+    }
+
+    test(`${mode}: a new item after the gap starts that item`, async () => {
+      await acerThenAway();
+      await say('iPhone 11, 128gb', withAi ? { category: 'phones', item_description: 'iPhone 11, 128GB' } : undefined);
+      const said = transport.to(CUSTOMER).slice(-3).join('\n');
+      assert.match(said, /We'll leave the Acer Aspire 5 and do the iPhone 11 instead/);
+      assert.equal(items()[0]!.status, 'withdrawn');
+      assert.equal(state().categorySlug, 'phones', 'and carries on with phone questions');
+      assert.doesNotMatch(last(), /Shall we carry on/);
+    });
+
+    test(`${mode}: the old item named again means carry on`, async () => {
+      await acerThenAway();
+      await say('the Acer');
+      assert.match(last(), /carry on with the Acer Aspire 5/);
+      assert.equal(state().categorySlug, 'laptops');
+      assert.equal(items()[0]!.status, 'intake');
+    });
+
+    test(`${mode}: an unclear reply gets 1 or 2, and 1 carries on`, async () => {
+      await acerThenAway();
+      const welcome = last();
+      await say('hmm');
+      assert.notEqual(last(), welcome, 'never the same question twice');
+      assert.match(last(), /Reply 1 to carry on with the Acer Aspire 5, or 2 for something new/);
+      await say('1');
+      assert.match(last(), /carry on with the Acer Aspire 5/);
+      assert.equal(state().categorySlug, 'laptops');
+    });
+
+    test(`${mode}: an unclear reply gets 1 or 2, and 2 starts something new`, async () => {
+      await acerThenAway();
+      await say('hmm');
+      await say('2');
+      assert.match(last(), /start again/);
+      assert.equal(items()[0]!.status, 'withdrawn');
+      assert.equal(state().categorySlug, null);
+    });
+
+    test(`${mode}: an answer with only figures is not a new item`, async () => {
+      await acerThenAway();
+      await say('182 000 km');
+      assert.equal(items()[0]!.status, 'intake', 'the Acer is kept');
+      assert.match(last(), /Reply 1 to carry on/);
+    });
+
+    test(`${mode}: "Hi" in the middle of a conversation re-asks the open question`, async () => {
+      build(withAi);
+      await say('hi');
+      if (withAi) {
+        await say('Lukas', { customer_name: 'Lukas' });
+        await say('Acer Aspire 5', { category: 'laptops', item_description: 'Acer Aspire 5', intent: 'item_info' });
+      } else {
+        await say('Lukas Nakale');
+        await say('Acer Aspire 5');
+        await say('Acer Aspire 5, i5, 8GB, 256GB, charger included');
+      }
+      const open = last().split('\n').filter(Boolean).at(-1)!;
+      if (!withAi) assert.match(open, /photo/i, 'set-up: a photo is being asked for, as on 12 December');
+      await say('Hi');
+      assert.match(last(), /^Hi Lukas! /);
+      assert.ok(last().includes(open.slice(0, 40)), `the open question again: ${last()}`);
+      assert.doesNotMatch(last(), /still need that as a photo/);
+    });
+  }
 });
 
 describe('a person only when one is needed', () => {

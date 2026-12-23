@@ -140,6 +140,8 @@ export interface IntakeState {
   pendingItem?: { description: string; category: string | null } | null;
   /** Set after a long gap: we ask before carrying on with the old item. */
   awaitingStaleChoice?: boolean;
+  /** The long-gap question has been asked once; the next unclear reply gets "1 or 2". */
+  staleAsked?: boolean;
   /** Other items mentioned during this application, for the owner's summary. */
   otherItems?: string[];
   /** Items this application was about before the customer changed their mind. */
@@ -814,6 +816,17 @@ export class IntakeAgent {
     const caseOutcome = this.#manageCase(customer, conversationId, state, text, understood);
     if (caseOutcome) return withOpener(renamed, caseOutcome);
 
+    // "Hi" in the middle of a conversation is a greeting, not an answer: say
+    // hello and ask the open question again, rather than "I still need that
+    // as a photo" (Lukas's live test, 12 December 2026).
+    if (GREETING_ONLY.test(text) && !incoming.media && ['category', 'variant', 'questions', 'amount'].includes(state.step)) {
+      const open = this.resumePromptFor(state);
+      if (open) {
+        const name = state.knownName ?? customer.name;
+        return { replies: [`Hi${name ? ` ${firstName(name, true)}` : ''}! ${open}`], scripted: 'greeting mid-conversation' };
+      }
+    }
+
     if (state.step === 'name') return this.#handleName(customer, conversationId, state, text, understood);
     if (state.step === 'category') return this.#handleCategory(customer, conversationId, state, text, understood);
     if (state.step === 'variant') return this.#handleVariant(customer, conversationId, state, text, understood);
@@ -873,27 +886,73 @@ export class IntakeAgent {
       return this.#noteAdditional(state, pending.description);
     }
 
-    // 2. Back after a long gap.
+    // 2. Back after a long gap. Asked once; every reply leaves the question
+    // or gets a plainer one, never the same words again (Lukas's live test,
+    // 23 December 2026: "iPhone 11, 128gb" got the same question forever).
     if (state.awaitingStaleChoice && hasItem) {
-      if (change === 'replace' && incomingItem) {
+      const carryOn = (): IntakeOutcome => {
         state.awaitingStaleChoice = false;
-        return this.#replaceItem(customer, conversationId, state, incomingItem, understood?.category ?? null, understood);
-      }
-      const answeringOn = understood && (understood.answers.length > 0 || understood.photo || change === 'correction');
-      if (answeringOn || CONTINUE_WORDS.test(text)) {
-        state.awaitingStaleChoice = false;
-        if (answeringOn) return null; // carry on: this message is the next turn
+        state.staleAsked = false;
         const next = this.resumePromptFor(state);
         return { replies: [`Great, let's carry on with the ${current}.${next ? `\n\n${next}` : ''}`], scripted: 'carrying on after a long gap' };
-      }
-      if (NEW_WORDS.test(text)) {
+      };
+      const replace = (description: string, category: string | null): IntakeOutcome => {
         state.awaitingStaleChoice = false;
+        state.staleAsked = false;
+        return this.#replaceItem(customer, conversationId, state, description, category, understood);
+      };
+      if (change === 'replace' && incomingItem) return replace(incomingItem, understood?.category ?? null);
+
+      const bare = text.trim();
+      if (state.staleAsked && /^1\W*$/.test(bare)) return carryOn();
+      if (state.staleAsked && /^2\W*$/.test(bare)) {
+        state.awaitingStaleChoice = false;
+        state.staleAsked = false;
         return this.#startAgain(state);
       }
-      const name = state.knownName ? `, ${firstName(state.knownName, true)}` : '';
+      if (CONTINUE_WORDS.test(text)) return carryOn();
+
+      // An item named in the reply: the old one again means carry on; a
+      // different one starts it. Only words with letters count, so an
+      // answer like "182 000 km" is never taken for a new item.
+      const named = itemWords(text);
+      if (named.length > 0) {
+        const old = new Set(itemWords(this.#currentDescription(state)));
+        const sharesOld = named.some((word) => old.has(word));
+        const aiCategory = understood?.category && understood.category !== 'other' ? understood.category : null;
+        const category = this.#rules.category(text)?.slug ?? aiCategory;
+        if (sharesOld && (!category || category === state.categorySlug)) return carryOn();
+        // Nothing but the category is known of the old item: the same kind of
+        // item named again is still that item.
+        if (old.size === 0 && category === state.categorySlug) return carryOn();
+        if (category && (category !== state.categorySlug || !sharesOld)) {
+          const description = incomingItem && itemWords(incomingItem).some((word) => named.includes(word)) ? incomingItem : bare;
+          return replace(description, category);
+        }
+      }
+
+      if (NEW_WORDS.test(text)) {
+        state.awaitingStaleChoice = false;
+        state.staleAsked = false;
+        return this.#startAgain(state);
+      }
+      const answeringOn = understood && (understood.answers.length > 0 || understood.photo || change === 'correction');
+      if (answeringOn) {
+        state.awaitingStaleChoice = false;
+        state.staleAsked = false;
+        return null; // carry on: this message is the next turn
+      }
+      if (!state.staleAsked) {
+        state.staleAsked = true;
+        const name = state.knownName ? `, ${firstName(state.knownName, true)}` : '';
+        return {
+          replies: [`Welcome back${name}. Last time we spoke on this number it was about ${withArticle(current)}. Shall we carry on with that, or is this about something else?`],
+          scripted: 'asking: carry on after a long gap',
+        };
+      }
       return {
-        replies: [`Welcome back${name}. Last time we spoke on this number it was about a ${current}. Shall we carry on with that, or is this about something else?`],
-        scripted: 'asking: carry on after a long gap',
+        replies: [`Reply 1 to carry on with the ${current}, or 2 for something new.`],
+        scripted: 'asking: 1 or 2 after a long gap',
       };
     }
 
@@ -2210,6 +2269,7 @@ const REPLACE_WORDS = /\b(instead|replace|rather|only the|not the|forget|swap|ch
 const ALSO_WORDS = /\b(both|as well|also|too|and the|another|second|separate)\b/i;
 const CONTINUE_WORDS = /^\s*(yes|yeah|yep|ja|sure|ok(ay)?|carry on|continue|same|that one|the same|go ahead)\b/i;
 const NEW_WORDS = /\b(something else|new|different|another|no\b|not that)/i;
+const GREETING_ONLY = /^\s*(hi+|hello+|hey+|hallo|howzit|good (morning|afternoon|evening)|morning|afternoon|evening)( there)?[\s!.,]*$/i;
 
 /** "Sorry about that, James — noted." before whatever comes next. */
 function withOpener(opener: string | null, outcome: IntakeOutcome): IntakeOutcome {
@@ -2265,4 +2325,31 @@ function readName(text: string): string | null {
   // Whether this is an item rather than a person is not decided here: the
   // caller asks the playbook, so the category words live in one place.
   return name.replace(/\b\p{Ll}/gu, (letter) => letter.toUpperCase());
+}
+
+/**
+ * The words in a message that could name an item: words with a letter in
+ * them, minus the everyday ones and units. "182 000 km" has none, so an
+ * answer is never mistaken for a new item; "the Acer" has "acer".
+ */
+function itemWords(text: string): string[] {
+  return (text.toLowerCase().match(/[a-z0-9]+/g) ?? [])
+    .filter((word) => /[a-z]/.test(word) && word.length >= 2)
+    .filter((word) => !/^\d+(gb|tb|mb|km|kms|inch|in|mm|cm|mah|w|hz)$/.test(word))
+    .filter((word) => !ITEM_STOP_WORDS.has(word));
+}
+
+const ITEM_STOP_WORDS = new Set((
+  'the a an my it its it\'s is was this that these those one ones with and or but for to of on in at from yes yeah yep ja ' +
+  'no not ok okay sure hi hello hey hallo morning afternoon evening good great fine thanks thank you please ' +
+  'something else new different another thing other same carry continue go ahead want wanna would like ' +
+  'pawn sell sale loan money cash i im i\'m me we us our your have has had got get am are be been do does did ' +
+  'still about now instead also too just only what which how when where why who there here then than so very ' +
+  'phone phones laptop laptops tv tvs television car cars console consoles item items gb tb km kms inch ' +
+  'condition scratch scratches small big old box charger working works battery health storage black white blue red silver grey gray gold'
+).split(/\s+/));
+
+/** "a" or "an" before an item name, by its first letter: "an Acer Aspire 5", "a VW Polo". */
+function withArticle(name: string): string {
+  return `${/^[aeiou]/i.test(name) ? 'an' : 'a'} ${name}`;
 }

@@ -31,6 +31,7 @@ const HELP = `
 Commands:
   <anything>        send it as the customer
   /photo            send a photo as the customer
+  /days <n>         let n days pass (everything said so far becomes n days older)
   /lukas <reply>    send a reply as Lukas (e.g. /lukas approve A1B2 3000)
   /sign             sign the open contract, as the customer would on their phone
   /pending          list applications waiting for a decision
@@ -159,6 +160,18 @@ async function main(): Promise<void> {
 
       if (line === '/photo') {
         await deliver({ from: CUSTOMER, type: 'image', mediaId: `sim-photo-${messageNumber}` });
+        continue;
+      }
+
+      // "/days 3": everything said so far becomes three days older, so the
+      // next message arrives after a long gap.
+      const days = /^\/days\s+(\d+)$/.exec(line);
+      if (days) {
+        const shift = Number(days[1]) * 86_400_000;
+        const rows = store.db.prepare('SELECT rowid AS id, created_at FROM messages').all() as { id: number; created_at: string }[];
+        const update = store.db.prepare('UPDATE messages SET created_at = ? WHERE rowid = ?');
+        for (const row of rows) update.run(new Date(Date.parse(row.created_at) - shift).toISOString(), row.id);
+        console.log(`  (${days[1]} days pass)`);
         continue;
       }
 
