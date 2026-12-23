@@ -226,13 +226,13 @@ export class StaffAssistant {
       const customerMessage = `Thanks for waiting${first ? `, ${first}` : ''}. I can carry on helping you here now.${next ? `\n\n${next}` : ''}`;
       return {
         action, conversationId: about, customerPhone: chosen.phone, customerMessage,
-        staffMessage: `Done — I'm back with ${who} and picked up where we left off${next ? ` (asking: "${firstLine(next)}")` : ''}.`,
+        staffMessage: `Done. I'm back with ${who} and picked up where we left off${next ? ` (asking: "${firstLine(next)}")` : ''}.`,
       };
     }
 
     if (action === 'take') {
       this.#deps.store.holdConversation(about, { reason: chosen.heldReason || 'taken by hand', actor: user.id, by: user.id });
-      return { action, conversationId: about, staffMessage: `${who} is yours — I'll stay quiet with them and pass on anything they send. Tell me when to carry on.` };
+      return { action, conversationId: about, staffMessage: `${who} is yours. I'll stay quiet with them and pass on anything they send. Tell me when to carry on.` };
     }
 
     // message_customer / ask_customer
@@ -293,12 +293,12 @@ export class StaffAssistant {
 
   #decision(reading: StaffReading, user: User): string {
     if (!can(user, 'approvals.decide')) {
-      return 'Pricing and approvals are Lukas\'s — I\'ve left that for him. You can still talk to the customer.';
+      return 'Pricing and approvals are Lukas\'s. I\'ve left that for him. You can still talk to the customer.';
     }
     const command = reading.decisionCommand;
     const readable = command && (parseOwnerReply(command).action !== 'help' || /^(accept|refuse|release|hold)\b/i.test(command));
     return readable
-      ? `I don't make decisions from a sentence — so nothing has changed yet. If that's what you want, send exactly:\n\n*${command}*`
+      ? `I don't make decisions from a sentence, so nothing has changed yet. If that's what you want, send exactly:\n\n*${command}*`
       : "I don't make decisions from a sentence, and I'm not sure which application or figure you mean. Send *APPROVE <ref> <amount>* or *DECLINE <ref> <reason>*.";
   }
 
@@ -331,8 +331,8 @@ export class StaffAssistant {
 
   #line(entry: StaffCase): string {
     const first = entry.name?.split(/\s+/)[0] ?? 'unnamed customer';
-    const last = entry.lastFromCustomer ? ` — last said (${time(entry.lastFromCustomer.at)}): "${firstLine(entry.lastFromCustomer.body).slice(0, 120)}"` : '';
-    return `${first} — ${entry.item ?? 'item not described yet'} — ${this.#status(entry)}${last}`;
+    const last = entry.lastFromCustomer ? ` · last said (${time(entry.lastFromCustomer.at)}): "${firstLine(entry.lastFromCustomer.body).slice(0, 120)}"` : '';
+    return `${first} · ${entry.item ?? 'item not described yet'} · ${this.#status(entry)}${last}`;
   }
 
   #pendingLines(cases: StaffCase[]): string[] {
@@ -374,7 +374,7 @@ export class StaffAssistant {
 }
 
 const STEP_WORDS: Record<string, string> = {
-  name: 'just started — asking their name',
+  name: 'just started, asking their name',
   category: 'choosing what kind of item',
   variant: 'choosing the type of item',
   questions: 'answering the screening questions',

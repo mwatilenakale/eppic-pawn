@@ -213,7 +213,7 @@ export class ValueReviews {
         ].filter(Boolean).join('\n')
       : '*No proposed figure*: there are not enough recent prices for this item.';
     return [
-      `*Website value check ${ref}* — ${this.label(check)}`,
+      `*Website value check ${ref}:* ${this.label(check)}`,
       `${category?.label ?? check.category_slug} · ${describeAttributes(JSON.parse(check.attributes) as Partial<ItemAttributes>)}`,
       photos ? `${photos} photo${photos === 1 ? '' : 's'} from the customer follow.` : 'No photos given.',
       '',
@@ -268,7 +268,7 @@ export class ValueReviews {
     if (review.status !== 'pending') {
       // An application waiting under the same code is the one he means.
       if (this.#store.pendingApprovals().some((approval) => referenceFor(approval.id) === review.reference)) return null;
-      return { ownerMessage: `${review.reference} was already ${review.status} — nothing changed.` };
+      return { ownerMessage: `${review.reference} was already ${review.status}. Nothing changed.` };
     }
     const at = this.#now().toISOString();
 
@@ -306,7 +306,7 @@ export class ValueReviews {
     this.#store.audit({ actor: owner.id, action: 'value_review.verified', entity: 'value_review', entityId: review.id, details: { figures, edits } });
     const below = figures.loanCents < this.#rules.playbook.loanSizing.minimumLoanCents;
     return {
-      ownerMessage: `Verified ${review.reference} — ${this.label(check)}\n` +
+      ownerMessage: `Verified ${review.reference}: ${this.label(check)}\n` +
         `${figures.marketValueCents !== null ? `Market value: ${formatAmount(figures.marketValueCents)}\n` : ''}` +
         `Pawn loan: *${formatAmount(figures.loanCents)}* · Purchase offer: *${formatAmount(figures.buyNowCents)}*\n` +
         (below ? `That is under the ${formatAmount(this.#rules.playbook.loanSizing.minimumLoanCents)} minimum, so the customer is told it is too small for us.\n` : '') +
@@ -328,11 +328,11 @@ export class ValueReviews {
     if (waiting.length === 0) return null;
     const applications = this.#store.pendingApprovals().map((approval) => {
       const item = this.#store.item(approval.item_id);
-      return `• ${referenceFor(approval.id)} — pawn application: ${item?.description || item?.category_slug || 'no description'}`;
+      return `• ${referenceFor(approval.id)}: pawn application, ${item?.description || item?.category_slug || 'no description'}`;
     });
     return {
       ownerMessage: 'Which one? Nothing was changed. Send it again with the reference:\n' +
-        [...waiting.map((review) => `• ${review.reference} — website value check: ${this.label(this.check(review))}`), ...applications].join('\n'),
+        [...waiting.map((review) => `• ${review.reference}: website value check, ${this.label(this.check(review))}`), ...applications].join('\n'),
     };
   }
 

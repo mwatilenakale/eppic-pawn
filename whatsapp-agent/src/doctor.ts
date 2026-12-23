@@ -60,7 +60,7 @@ async function main(): Promise<number> {
   } catch (error) {
     console.log(`\nThe agent cannot even start with this configuration:\n`);
     console.log(`  ${error instanceof ConfigError ? error.message : String(error)}\n`);
-    console.log('Fix that first — the server would refuse to boot for the same reason.\n');
+    console.log('Fix that first. The server would refuse to start for the same reason.\n');
     return 1;
   }
 
@@ -81,7 +81,7 @@ async function main(): Promise<number> {
   if ((config.messagingProvider ?? 'meta') !== 'meta') {
     fail(`MESSAGING_PROVIDER is "${config.messagingProvider}", not "meta".`);
     note('POST /webhook answers 404 in that mode, so Meta\'s messages are rejected');
-    note('before any handler runs — and nothing was logged about it until now.');
+    note('before any handler runs. Nothing was logged about it until now.');
     note('Set MESSAGING_PROVIDER=meta and redeploy. Nothing else here can help');
     note('while this is wrong.');
     console.log('');
@@ -103,7 +103,7 @@ async function main(): Promise<number> {
     fail(`Meta rejected the token (${number.status}): ${metaProblem(number.body)}`);
     note('Either the token is wrong or expired, or it belongs to an app that');
     note('does not have access to this phone number. A temporary token from the');
-    note('API Setup page expires after 24 hours — use a System User token.');
+    note('API Setup page expires after 24 hours. Use a System User token.');
     return 1;
   }
   if (number.status === 404) {
@@ -151,7 +151,7 @@ async function main(): Promise<number> {
     if (subscribed.status !== 200) {
       bad(`Could not list subscribed apps (${subscribed.status}): ${metaProblem(subscribed.body)}`);
       note('The token may lack whatsapp_business_management permission. That does');
-      note('not necessarily mean the subscription is missing — check it by hand.');
+      note('not necessarily mean the subscription is missing. Check it by hand.');
     } else {
       const apps = (subscribed.body as { data?: { whatsapp_business_api_data?: { name?: string; id?: string } }[] }).data ?? [];
       if (apps.length === 0) {

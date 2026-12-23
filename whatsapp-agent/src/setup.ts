@@ -41,7 +41,7 @@ interface Question {
 const OWNER_PHONE: Question = {
   key: 'OWNER_PHONE',
   ask: 'Your own WhatsApp number',
-  help: 'Where approval requests arrive. NOT the business number. Local format is fine — 081 123 4567.',
+  help: 'Where approval requests arrive. NOT the business number. Local format is fine, e.g. 081 123 4567.',
   clean: (input) => {
     const value = input.trim();
     return normalizePhone(value) ? { value } : { error: 'That does not look like a phone number.' };
@@ -60,7 +60,7 @@ const PUBLIC_BASE_URL: Question = {
     } catch {
       return { error: 'That is not a web address. It should start with https://' };
     }
-    if (url.protocol !== 'https:') return { error: 'It must start with https:// — Meta and Twilio both refuse plain http.' };
+    if (url.protocol !== 'https:') return { error: 'It must start with https://. Meta and Twilio both refuse plain http.' };
     if (url.origin !== value) return { error: `Drop the path. Use just ${url.origin}` };
     return { value };
   },
@@ -70,7 +70,7 @@ const META_QUESTIONS: Question[] = [
   {
     key: 'WHATSAPP_PHONE_NUMBER_ID',
     ask: 'WhatsApp Phone number ID',
-    help: 'Meta app → WhatsApp → API Setup. A long number UNDER the business number — not the number itself.',
+    help: 'Meta app → WhatsApp → API Setup. A long number UNDER the business number, not the number itself.',
     clean: (input) => {
       const value = input.replace(/\D/g, '');
       if (!/^\d{10,20}$/.test(value)) return { error: 'That should be 10–20 digits, from under the business number in API Setup.' };
@@ -86,7 +86,7 @@ const META_QUESTIONS: Question[] = [
     help: 'Use a SYSTEM USER token (Business Settings → System users → Generate). The temporary one in API Setup dies in 24 hours.',
     clean: (input) => {
       const value = input.trim();
-      if (value.length < 40) return { error: 'That is too short to be an access token. They are long — 100+ characters.' };
+      if (value.length < 40) return { error: 'That is too short to be an access token. They are long: 100+ characters.' };
       if (/\s/.test(value)) return { error: 'That has a space in it. Copy the whole token with nothing either side.' };
       return { value };
     },
@@ -121,7 +121,7 @@ const TWILIO_QUESTIONS: Question[] = [
   {
     key: 'TWILIO_AUTH_TOKEN',
     ask: 'Twilio Auth Token',
-    help: 'Same page, under the SID — click to reveal it. 32 letters and numbers.',
+    help: 'Same page, under the SID. Click to reveal it. 32 letters and numbers.',
     clean: (input) => {
       const value = input.replace(/\s+/g, '');
       return /^[0-9a-f]{32}$/i.test(value)
@@ -172,7 +172,7 @@ function showExisting(): void {
     console.log('  Callback URL:');
     console.log(`     ${base}/webhook\n`);
     console.log('  Verify token:');
-    console.log(`     ${verify ?? '(not set — re-run `npm run setup`)'}\n`);
+    console.log(`     ${verify ?? '(not set: run `npm run setup` again)'}\n`);
     console.log('  Then subscribe to the "messages" field. Nothing else is needed.\n');
   }
 }
@@ -185,7 +185,7 @@ async function main(): Promise<void> {
 
   const io = createInterface({ input: process.stdin, output: process.stdout });
 
-  console.log('\nEppic Pawn Shop — WhatsApp setup\n');
+  console.log('\nEppic Pawn Shop: WhatsApp setup\n');
 
   if (existsSync(ENV_PATH)) {
     console.log('There is already a .env file here.');
@@ -200,7 +200,7 @@ async function main(): Promise<void> {
   }
 
   console.log('Which are you using?\n');
-  console.log('  1. Meta WhatsApp Cloud API   (developers.facebook.com — your own number)');
+  console.log('  1. Meta WhatsApp Cloud API   (developers.facebook.com, your own number)');
   console.log('  2. Twilio                    (a middleman, has a quick sandbox)\n');
 
   let provider: 'meta' | 'twilio' | null = null;
@@ -259,7 +259,7 @@ async function main(): Promise<void> {
       ];
 
   const env = [
-    '# Written by `npm run setup`. Never commit this file — .gitignore covers it.',
+    '# Written by `npm run setup`. Never commit this file. .gitignore covers it.',
     '',
     ...providerLines,
     '',
@@ -299,7 +299,7 @@ async function main(): Promise<void> {
     console.log(`     ${verifyToken}\n`);
     console.log('Click Verify and save. Then, under Webhook fields, subscribe to');
     console.log('"messages". That one field is all the agent needs.\n');
-    console.log('The server must already be running when you click Verify — Meta');
+    console.log('The server must already be running when you click Verify. Meta');
     console.log('calls that URL immediately and fails the save if nothing answers.\n');
   } else {
     console.log('\nPUT THIS INTO TWILIO\n');

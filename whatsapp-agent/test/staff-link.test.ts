@@ -48,7 +48,7 @@ describe('issuing a staff link', () => {
     assert.equal(await run([]), 0);
     const output = printed.join('\n');
 
-    assert.match(output, /Lukas \(owner\) — \+264815550100/);
+    assert.match(output, /Lukas \(owner\): \+264815550100/);
     assert.match(output, new RegExp('https://agent\\.example\\.test/staff/[A-Za-z0-9_-]{20,}$', 'm'));
     assert.match(output, /\/inspections/, 'both pages, because he may be the one inspecting');
 
@@ -73,7 +73,7 @@ describe('issuing a staff link', () => {
   test('an inspector can be created with their own link', async () => {
     assert.equal(await run(['--inspector', 'Petrus Haufiku', '081 555 0101']), 0);
     const output = printed.join('\n');
-    assert.match(output, /Petrus Haufiku \(inspector\) — \+264815550101/);
+    assert.match(output, /Petrus Haufiku \(inspector\): \+264815550101/);
 
     const token = /\/staff\/([A-Za-z0-9_-]{20,})/.exec(output)![1]!;
     const store = new Store(dbPath, { mediaKey: Buffer.from(generateMediaKey(), 'hex') });

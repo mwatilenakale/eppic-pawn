@@ -202,7 +202,7 @@ describe('a night', () => {
       assert.match(html, /Overnight price refresh/);
       assert.match(html, /It has not run yet/);
       assert.match(html, /Due tonight/);
-      assert.match(html, /Apple iPhone 13 Pro 256GB — 3 recent prices, stale in 5 days/);
+      assert.match(html, /Apple iPhone 13 Pro 256GB: 3 recent prices, out of date in 5 days/);
 
       await refresh.run();
       html = await (await fetch(`${base}/staff/${token}/prices`)).text();

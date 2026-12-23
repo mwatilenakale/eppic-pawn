@@ -72,7 +72,7 @@ export class AgreedFigure {
       return {
         ownerMessage:
           `Only ${this.#rules.playbook.ownerLabel} can record an agreed figure. ` +
-          'A number in a *SAY* message is a message only — it changes no application or loan.',
+          "A number in a *SAY* message is only a message. It doesn't change any application or loan.",
       };
     }
 

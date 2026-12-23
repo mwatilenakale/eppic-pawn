@@ -142,14 +142,14 @@ export async function main(args: string[] = argv.slice(2)): Promise<number> {
     }
 
     const { token, id } = store.issueStaffToken(user.id, options.inspector ? 'inspection' : 'owner dashboard');
-    console.log(`${user.name} (${user.role}) — ${user.phone}`);
+    console.log(`${user.name} (${user.role}): ${user.phone}`);
     console.log('');
     console.log(`  Dashboard:   ${options.base}/staff/${token}`);
     console.log(`  Inspections: ${options.base}/staff/${token}/inspections`);
     console.log('');
     console.log(`Link id ${id}, for npm run link -- --revoke ${id}.`);
     console.log('Shown once. Only its hash is stored, so copy it now.');
-    console.log('Anyone holding this link is this person — send it the way you would send a password.');
+    console.log('Anyone holding this link can act as this person. Send it the way you would send a password.');
     return 0;
   } finally {
     store.close();

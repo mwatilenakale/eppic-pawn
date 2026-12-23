@@ -27,7 +27,7 @@ export function dashboardPage(dashboard: Dashboard, staffName: string, canSeeTot
     dashboard.waitingOnAPerson.length;
 
   return shell(
-    'Today — Eppic Pawn Shop',
+    'Today | Eppic Pawn Shop',
     `
 ${unhandledInbound(dashboard)}
 
@@ -150,11 +150,11 @@ function unhandledInbound(dashboard: Dashboard): string {
   <h2>Messages that did not go through<span class="count count-urgent">${failed + unfinished}</span></h2>
   <div class="rows"><div class="row row-bad">
     <div class="row-top"><span class="row-who">${escapeHtml(parts.join(' · '))}</span></div>
-    <div class="row-what">Somebody messaged the shop and the agent did not finish with it.
+    <div class="row-what">Someone messaged the shop and the system didn't finish with it.
       If one of these was your own <span class="ref">APPROVE</span>, <span class="ref">DECLINE</span>
       or <span class="ref">PAID</span>, it did not take effect.</div>
-    <div class="row-meta">Nothing is retried automatically — repeating a message could repeat a payment
-      or an approval. Check against the Twilio log and the audit trail, then send the command again if it never landed.</div>
+    <div class="row-meta">Nothing is sent again by itself, because that could repeat a payment
+      or an approval. Check the message log and the record of changes. If it never went through, send the command again.</div>
   </div></div>
 </div>`;
 }
@@ -182,7 +182,7 @@ function section(heading: string, count: number, rows: string[], empty: string, 
  */
 function visitRow(visit: ExpectedVisit): string {
   const status =
-    visit.status === 'arrived' ? 'arrived' : visit.status === 'missed' ? 'missed — follow-up sent' : 'expected';
+    visit.status === 'arrived' ? 'arrived' : visit.status === 'missed' ? 'missed, follow-up sent' : 'expected';
   const where =
     visit.place === 'collection'
       ? `Collection at ${visit.address ?? '(no address)'}${visit.feeCents !== null ? ` · fee ${formatAmount(visit.feeCents)}, agreed` : ''}`
@@ -194,7 +194,7 @@ function visitRow(visit: ExpectedVisit): string {
       <span class="row-who">${escapeHtml(visit.customerName)}</span>
       <span class="row-when">${escapeHtml(visit.time)} · ${escapeHtml(status)}</span>
     </div>
-    <div class="row-what">${escapeHtml(visit.description)} — to ${escapeHtml(visit.choice)}</div>
+    <div class="row-what">${escapeHtml(visit.description)}, to ${escapeHtml(visit.choice)}</div>
     <div class="row-meta"><span class="ref">${escapeHtml(visit.reference)}</span> · ${escapeHtml(where)} · ${escapeHtml(visit.customerPhone)}</div>
     ${visit.status === 'arrived' ? '' : `<div class="chips"><span class="chip">Staff check-in: RECEIVED ${escapeHtml(visit.reference)}</span></div>`}
   </div>`;
@@ -290,7 +290,7 @@ function book(dashboard: Dashboard): string {
 </div>
 
 ${section('Past grace', dashboard.pastGrace.length, [lines(dashboard.pastGrace, 'row-bad')].filter(Boolean), 'Nobody is past grace.', dashboard.pastGrace.length > 0)}
-${dashboard.pastGrace.length > 0 ? `<p class="muted">Sending one to market is Lukas's call — *SELL &lt;ref&gt;* on WhatsApp, after the section 8 margin check.</p>` : ''}
+${dashboard.pastGrace.length > 0 ? `<p class="muted">Sending one to market is Lukas's call. Send *SELL &lt;ref&gt;* on WhatsApp, after the section 8 margin check.</p>` : ''}
 ${section('In grace', dashboard.inGrace.length, [lines(dashboard.inGrace, '')].filter(Boolean), 'Nobody is in grace.', false)}
 ${section('Due this week', dashboard.dueThisWeek.length, [lines(dashboard.dueThisWeek, '')].filter(Boolean), 'Nothing falls due this week.', false)}`;
 }

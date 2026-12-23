@@ -306,7 +306,7 @@ describe('a message that did not go through reaches the dashboard', () => {
       assert.match(page, /1 failed/);
       // Says what it means for him, not just that a row exists.
       assert.match(page, /it did not take effect/);
-      assert.match(page, /Nothing is retried automatically/);
+      assert.match(page, /Nothing is sent again by itself/);
     } finally { store.close(); }
   });
 

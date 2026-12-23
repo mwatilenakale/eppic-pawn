@@ -532,7 +532,7 @@ export function composeApprovalMessage(
   lines.push(`*Category:* ${item.category_slug}${item.variant ? ` / ${item.variant}` : ''}`);
   lines.push(`*Customer:* ${customer.name ?? 'name not given'} (${customer.phone})`);
   if (submission.statedName && submission.statedName !== customer.name) {
-    lines.push(`⚠️ *Introduced themselves as ${submission.statedName}* — our record for this number says ${customer.name ?? 'no name'}. Check the ID.`);
+    lines.push(`⚠️ *Introduced themselves as ${submission.statedName}.* Our record for this number says ${customer.name ?? 'no name'}. Check the ID.`);
   }
   if (requestedAmountCents !== null) lines.push(`*Customer is hoping for:* ${formatAmount(requestedAmountCents)}`);
   lines.push(`*Photos received:* ${photoKinds.length > 0 ? photoKinds.join(', ') : 'none'}`);

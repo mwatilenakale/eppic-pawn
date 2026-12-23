@@ -202,7 +202,7 @@ export function parsePastSales(rules: Rules, text: string): { rows: { categorySl
       ?? rules.categories.find((entry) => entry.slug.replace(/s$/, '') === word || entry.label.toLowerCase().startsWith(word));
     const price = amountCents(priceText);
     const at = `line ${index + 1}`;
-    if (cells.length < 5) problems.push(`${at}: needs 5 parts — category; item; condition; price; date sold`);
+    if (cells.length < 5) problems.push(`${at}: needs 5 parts: category; item; condition; price; date sold`);
     else if (!category) problems.push(`${at}: "${categoryText}" is not one of ${rules.categories.map((entry) => entry.slug).join(', ')}`);
     else if (!price) problems.push(`${at}: "${priceText}" is not a price`);
     else if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) problems.push(`${at}: the date must look like 2026-10-14`);
@@ -257,7 +257,7 @@ ${table}
 <button class="btn btn-secondary">Save the list</button></form>
 
 ${entered.length ? `<h3 style="margin-top:var(--space-6)">Entered recently</h3><ul class="plain">${entered.map((row) => `<li><form method="post" action="/staff/${esc(token)}/prices/benchmark" style="margin:0">${hidden}<input type="hidden" name="action" value="withdraw"><input type="hidden" name="case" value="${esc(row.id)}">
-${esc(row.description)} (${esc(row.category_slug)}) — ${esc(formatAmount(row.real_cents))}, ${esc(row.happened_on)} <button class="btn btn-ghost withdraw-btn" style="width:auto">Withdraw</button></form></li>`).join('')}</ul>` : ''}
+${esc(row.description)} (${esc(row.category_slug)}): ${esc(formatAmount(row.real_cents))}, ${esc(row.happened_on)} <button class="btn btn-ghost withdraw-btn" style="width:auto">Withdraw</button></form></li>`).join('')}</ul>` : ''}
 </div>`;
 }
 
@@ -274,7 +274,7 @@ function demand(store: Store): string {
   const served = totals.checks - (totals.searched ?? 0);
   return `<p>${totals.checks} checks in 7 days · ${served} answered from the database without a search (${Math.round(100 * served / totals.checks)}%) · ${totals.converted ?? 0} went on to pawn, sell or ask.</p>
 ${speed(store, since)}
-<ul class="plain">${top.map((row) => `<li>${esc(row.label)} — ${row.n}</li>`).join('')}</ul>`;
+<ul class="plain">${top.map((row) => `<li>${esc(row.label)}: ${row.n}</li>`).join('')}</ul>`;
 }
 
 /**
@@ -319,10 +319,10 @@ function refreshCard(refresh: NightlyRefresh | null): string {
   const lastText = !last ? '<p>It has not run yet. It runs each night between midnight and 02:00 (Windhoek), with money the day did not use.</p>'
     : `<p>Last run ${esc(last.day)}: ${last.searched.length} of ${last.due} due product${last.due === 1 ? '' : 's'} searched,
 ${last.searched.reduce((sum, row) => sum + row.kept, 0)} new prices, ${usd(last.spentMicroUsd)} of ${usd(last.allowanceMicroUsd)} available. Stopped because ${esc(why[last.stoppedBecause] ?? last.stoppedBecause)}.</p>
-${last.searched.length ? `<ul class="plain">${last.searched.map((row) => `<li>${esc(row.label)} — ${row.kept} new price${row.kept === 1 ? '' : 's'}${row.outcome === 'done' ? '' : ` (${esc(row.outcome)})`}</li>`).join('')}</ul>` : ''}`;
+${last.searched.length ? `<ul class="plain">${last.searched.map((row) => `<li>${esc(row.label)}: ${row.kept} new price${row.kept === 1 ? '' : 's'}${row.outcome === 'done' ? '' : ` (${esc(row.outcome)})`}</li>`).join('')}</ul>` : ''}`;
   const dueText = due.length === 0 ? '<p class="muted">Nothing is due tonight: every product asked about twice or more has recent prices, or was searched too recently to search again.</p>'
     : `<p class="muted">Due tonight, most asked about first${due.length > 10 ? ` (first 10 of ${due.length})` : ''}:</p><ul class="plain">${due.slice(0, 10).map((row) =>
-      `<li>${esc(row.product.label)} — ${row.freshPrices} recent price${row.freshPrices === 1 ? '' : 's'}${row.daysLeft ? `, stale in ${row.daysLeft} day${row.daysLeft === 1 ? '' : 's'}` : ''}</li>`).join('')}</ul>
+      `<li>${esc(row.product.label)}: ${row.freshPrices} recent price${row.freshPrices === 1 ? '' : 's'}${row.daysLeft ? `, out of date in ${row.daysLeft} day${row.daysLeft === 1 ? '' : 's'}` : ''}</li>`).join('')}</ul>
 <p class="muted">Money available tonight if nothing more is spent today: ${usd(refresh.allowance())}.</p>`;
   return `<div class="card"><h2>Overnight price refresh</h2>${lastText}${dueText}</div>`;
 }
@@ -365,7 +365,7 @@ function render(store: Store, rules: Rules, user: User, token: string, done: str
 <style>${STAFF_PRICES_CSS}</style>
 <p><a class="back-link" href="/staff/${esc(token)}">← Today</a></p>
 <h1>Prices</h1>
-<p>Real prices — what things are listed for, and what we sold for — make the suggested loans better. Nothing here is shown to a customer or approves anything.</p>
+<p>Real prices make the suggested loans better: what things are listed for, and what we sold them for. Nothing here is shown to a customer or approves anything.</p>
 ${done === 'add' ? '<p class="card"><strong>Saved.</strong> That price will be used for the next valuation of the same item.</p>' : ''}
 ${done === 'clear' ? '<p class="card"><strong>Saved.</strong></p>' : ''}
 ${done === 'sold' ? '<p class="card"><strong>Sale recorded.</strong> It is off the shop page and counts as our own evidence.</p>' : ''}
@@ -377,7 +377,7 @@ ${done === 'sold' ? '<p class="card"><strong>Sale recorded.</strong> It is off t
 <label for="condition">Condition as the seller described it</label><input class="input" id="condition" name="condition" maxlength="120" placeholder="used, good, battery 88%">
 <label for="price">Price (N$, or rand for a South African listing)</label><input class="input" id="price" name="price" required inputmode="numeric" placeholder="7500">
 <label for="source">Where</label><select class="input" id="source" name="source" required>${sources}</select>
-<label for="where">Seller or place</label><input class="input" id="where" name="where" maxlength="120" placeholder="Facebook — Windhoek phones group">
+<label for="where">Seller or place</label><input class="input" id="where" name="where" maxlength="120" placeholder="Facebook, Windhoek phones group">
 <label for="link">Link (if there is one)</label><input class="input" id="link" name="link" type="url" maxlength="500">
 <label for="seen">Date seen</label><input class="input" id="seen" name="seen" type="date" value="${businessDate()}">
 <button class="btn btn-primary">Save the price</button>
@@ -390,7 +390,7 @@ ${owner ? `<div class="card"><h2>Public value ranges</h2>
 ${rules.categories.map((category) => {
     const cleared = store.db.prepare('SELECT cleared_at FROM public_range_categories WHERE category_slug = ?').get(category.slug) as { cleared_at: string } | undefined;
     return `<form method="post" action="/staff/${esc(token)}/prices/clear">${hidden}<input type="hidden" name="category" value="${esc(category.slug)}">
-<p><strong>${esc(category.label)}</strong> — ${cleared ? `showing ranges since ${esc(cleared.cleared_at.slice(0, 10))}` : 'ranges hidden'}</p>
+<p><strong>${esc(category.label)}</strong>: ${cleared ? `showing ranges since ${esc(cleared.cleared_at.slice(0, 10))}` : 'ranges hidden'}</p>
 ${cleared ? '<input type="hidden" name="action" value="withdraw"><button class="btn btn-secondary">Hide ranges again</button>'
       : passed.has(category.slug)
         ? '<label class="choice"><input type="checkbox" name="confirm" value="yes"> This category passed its accuracy test</label><button class="btn btn-secondary">Show ranges</button>'
@@ -402,7 +402,7 @@ ${refreshCard(refresh)}` : ''}
 
 ${owner ? `<div class="card"><h2>Record a sale</h2>${onSale.length === 0 ? '<p>Nothing is listed for sale.</p>' : onSale.map((sale) => `
 <form method="post" action="/staff/${esc(token)}/prices/sold">${hidden}<input type="hidden" name="sale" value="${esc(sale.id)}">
-<p><strong>${esc(sale.description || 'Item')}</strong> — listed at ${sale.listed_price_cents ? formatAmount(sale.listed_price_cents) : 'no price'}</p>
+<p><strong>${esc(sale.description || 'Item')}</strong>: listed at ${sale.listed_price_cents ? formatAmount(sale.listed_price_cents) : 'no price'}</p>
 <label for="sold-${esc(sale.id)}">Sold for (N$)</label><input class="input" id="sold-${esc(sale.id)}" name="price" required inputmode="numeric">
 <button class="btn btn-secondary">Mark sold</button></form>`).join('')}</div>` : ''}
 
