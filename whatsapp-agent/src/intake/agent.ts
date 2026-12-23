@@ -259,8 +259,8 @@ const copy = {
    */
   needMoreDetail: (owner: string, attempt: number) =>
     attempt === 1
-      ? `I need a bit more than that to put in front of ${owner} — what make and model is it?\n\nFor example: *iPhone 13 Pro, 256GB, small scratch on the back* or *Toyota Hilux 2016, 180,000km*.`
-      : 'Still not quite enough, sorry. Just the make and the model is fine — even *Dell laptop 2021* or *55 inch Samsung* gives them something to work with.',
+      ? `I need a bit more than that for ${owner}. What make and model is it?\n\nFor example: *iPhone 13 Pro, 256GB, small scratch on the back* or *Toyota Hilux 2016, 180,000km*.`
+      : 'Still not quite enough, sorry. Just the make and model is fine. Even *Dell laptop 2021* or *55 inch Samsung* helps.',
 
   /**
    * A required document they don't have yet.
@@ -271,12 +271,12 @@ const copy = {
    * question was even asked (playbook section 5, "Waiving a document").
    */
   bringItLater: (question: Question) =>
-    `No problem — bring it with you when you come in. It is still needed before anything is handed over.\n\n` +
+    `No problem. Bring it with you when you come in. We still need it before we hand anything over.\n\n` +
     `I'll note that ${documentName(question)} is still to come and carry on with the rest.`,
 
   /** They messaged again while Lukas has the question. */
   stillWaiting: (owner: string) =>
-    `I'm still waiting on ${owner} for that one — I'll message you straight away once I hear back.\n\n` +
+    `I'm still waiting for ${owner} on that one. I'll message you as soon as I hear back.\n\n` +
     'If you have a phone, laptop, TV, console or a car as well, I can get started on that in the meantime.',
   notAccepted: (input: string, categories: string[]) =>
     `Sorry — we don't take ${input.trim()} at the moment. We only take:\n${categories
@@ -285,11 +285,11 @@ const copy = {
   askVariant: (labels: string[]) => `Is it ${labels.join(' or ')}?`,
 
   /** First contact from a number nobody has seen before. */
-  askName: `${GREETING}\n\nBefore we start — what is your name?`,
+  askName: `${GREETING}\n\nBefore we start, what is your name?`,
   /** The same question without the greeting, once hello has been said. */
-  askNameBody: 'Before we start — what is your name?',
+  askNameBody: 'Before we start, what is your name?',
   /** Same question again, after they answered it with their item. */
-  askNameAgain: 'Sorry — I meant your own name. What should I call you?',
+  askNameAgain: 'Sorry, I meant your own name. What should I call you?',
 
   /**
    * A returning customer. Being known by name is most of what makes a small
@@ -302,7 +302,7 @@ const copy = {
 
   /** They asked what it is worth. Say honestly that the number is not ours to give. */
   priceAsked: (owner: string) =>
-    `I can't give you a figure myself — ${owner} sets every amount after seeing the item and the photos.\n\n` +
+    `I can't give you a figure myself. ${owner} sets every amount after seeing the item and the photos.\n\n` +
     'What I can do is take the details now so you get an answer quickly.',
   photoExpected: (ask: string) => `I still need that as a photo. ${ask}`,
   confirmExpected: (ask: string) => `Sorry, I didn't catch that. ${ask}`,
@@ -313,7 +313,7 @@ const copy = {
    * is carried as unknown rather than asked for a third time.
    */
   whereToLook: (advice: string, ask: string) =>
-    `No problem — here is how to check.\n\n${advice}\n\n${ask}\n\n` +
+    `No problem. Here is how to check.\n\n${advice}\n\n${ask}\n\n` +
     "If you still can't tell, reply *not sure* again and we'll check it for you when you bring the item in.",
   /**
    * More pictures than were asked for. They are kept and Lukas sees them —
@@ -321,55 +321,55 @@ const copy = {
    * thank you rather than correcting anybody, and carries the pending
    * question so the conversation can still move.
    */
-  moreThanAsked: (ask: string) => `Got that one too, thank you — I'll keep it with the others.\n\n${ask}`,
-  enoughPictures: "That's plenty of pictures, thank you — I have what I need for now.",
+  moreThanAsked: (ask: string) => `Got that one too, thank you. I'll keep it with the others.\n\n${ask}`,
+  enoughPictures: "That's plenty of pictures, thank you. I have what I need for now.",
   askAmount: (owner: string) =>
     'Last question: how much are you hoping to borrow? Give me a figure if you have one, or reply *not sure*.\n\n' +
-    `(This is not an offer — ${owner} sets the final amount.)`,
+    `(This is not an offer. ${owner} sets the final amount.)`,
   submitted: (owner: string) =>
-    `Thank you — that's everything I need. I've sent your application to ${owner} for review.\n\n` +
+    `Thank you, that's everything I need. I've sent your application to ${owner}.\n\n` +
     'Nothing is approved or priced yet: every application is checked personally, and I will message you as soon as I have an answer.\n\n' +
     `_${stepLine(3)}_`,
   // Price first (Lukas, 10 December 2026; process spec 01, step D): enough
   // to price it, with the rest still to come if they accept the figure.
   submittedForPrice: (owner: string) =>
-    `Thank you — that's what I need to price it. I've sent your application to ${owner} for review.\n\n` +
+    `Thank you, that's what I need to price it. I've sent your application to ${owner}.\n\n` +
     'Nothing is approved or priced yet: every figure is checked personally, and I will message you as soon as I have an answer. ' +
     "If you'd like to go ahead then, I'll take the last few details.\n\n" +
     `_${stepLine(3)}_`,
   confirmAmount: (owner: string) =>
-    "Last thing: you mentioned how much you're hoping to borrow — shall I put that down? Reply *yes*, or give me a different figure.\n\n" +
-    `(This is not an offer — ${owner} sets the final amount.)`,
+    "Last thing: you said how much you're hoping to borrow. Shall I put that down? Reply *yes*, or give me a different figure.\n\n" +
+    `(This is not an offer. ${owner} sets the final amount.)`,
   submittedWithGaps: (owner: string, needed: string[]) =>
-    `Thank you — I've sent your application to ${owner} for review.\n\n` +
+    `Thank you. I've sent your application to ${owner}.\n\n` +
     `Still needed before anything can be agreed:\n${[...new Set(needed)].map((line) => `• ${line}`).join('\n')}\n\n` +
-    'You can send those here, or bring them when you come in. Nothing is approved or priced yet — I will message you as soon as I have an answer.\n\n' +
+    "You can send those here, or bring them when you come in. Nothing is agreed or priced yet. I'll message you as soon as I have an answer.\n\n" +
     `_${stepLine(3)}_`,
   insteadOrAsWell: (current: string, other: string) =>
-    `Just to be sure — do you want to pawn the ${shortItem(other)} *instead of* the ${current}, or *as well*?`,
+    `Just to be sure: do you want to pawn the ${shortItem(other)} *instead of* the ${current}, or *as well*?`,
   alreadySubmitted: (owner: string) =>
-    `Your application is with ${owner} — each one is reviewed personally, so nothing is confirmed until I hear back. ` +
+    `Your application is with ${owner}, who looks at each one personally. So nothing is confirmed until I hear back. ` +
     "I'll message you the moment I do.",
   noQuotes: (owner: string) =>
-    `I can't give you an amount myself — ${owner} decides every offer after seeing the item. ` +
+    `I can't give you an amount myself. ${owner} decides every offer after seeing the item. ` +
     "Let's finish the details and you'll get an answer.",
   restarted: 'No problem, starting again.',
   /** They chose to pawn or sell: the rest of the details, so the visit is quick (spec 01, step F). */
   goingAhead: (choice: VisitChoice) =>
-    `Great — ${choice === 'sell' ? 'selling it is' : "we'll pawn it"}. A few last details now, so your visit is quick.`,
+    `Great. ${choice === 'sell' ? 'Selling it is' : "We'll pawn it"}. A few last details now, so your visit is quick.`,
   /** Asked again, once per message, until they choose. */
   offerWaiting: 'Would you like to pawn it, sell it, or think about it?',
   /** "Yes" is not a choice between pawn and sell. */
   offerWhich: 'Great! Would you like to *pawn* it (cash now, and it comes back to you when you repay) or *sell* it (more cash, and it becomes ours)?',
-  thinkAboutIt: "Of course — the figure is here whenever you're ready. Just reply *pawn* or *sell*.",
-  offerDeclined: "No problem — thanks for checking with us. If you change your mind, or have something else, just message here.",
+  thinkAboutIt: "Of course. The figure is here whenever you're ready. Just reply *pawn* or *sell*.",
+  offerDeclined: "No problem, thanks for checking with us. If you change your mind, or have something else, just message here.",
   /** Every after-phase question is answered. Booking follows. */
   allDetailsIn: (stillNeeded: string[] = []) =>
     stillNeeded.length
-      ? 'Thank you — our team has your details and will check them before you come.\n\n' +
+      ? 'Thank you. Our team has your details and will check them before you come.\n\n' +
         `Still needed before anything can be agreed:\n${[...new Set(stillNeeded)].map((line) => `• ${line}`).join('\n')}\n\n` +
         'You can bring those with you.'
-      : "Thank you — that's everything. Our team has your details and will check them before you come.",
+      : "Thank you, that's everything. Our team has your details and will check them before you come.",
 } as const;
 
 /** The tap-to-answer choices at the figure (spec 01, step F). */
@@ -884,7 +884,7 @@ export class IntakeAgent {
         state.awaitingStaleChoice = false;
         if (answeringOn) return null; // carry on: this message is the next turn
         const next = this.resumePromptFor(state);
-        return { replies: [`Great — let's carry on with the ${current}.${next ? `\n\n${next}` : ''}`], scripted: 'carrying on after a long gap' };
+        return { replies: [`Great, let's carry on with the ${current}.${next ? `\n\n${next}` : ''}`], scripted: 'carrying on after a long gap' };
       }
       if (NEW_WORDS.test(text)) {
         state.awaitingStaleChoice = false;
@@ -932,7 +932,7 @@ export class IntakeAgent {
       ? { ...understood, itemChange: 'none', itemDescription: description, category: category ?? understood.category, answers: [], declinedPhotoKinds: [], photo: null }
       : null;
     const onwards = this.#handleCategory(customer, conversationId, state, description, fresh);
-    const said = `No problem — we'll leave the ${old} and do the ${shortItem(description)} instead.`;
+    const said = `No problem. We'll leave the ${old} and do the ${shortItem(description)} instead.`;
     return { ...onwards, replies: [said, ...onwards.replies.filter((line) => line !== GREETING)] };
   }
 
@@ -954,7 +954,7 @@ export class IntakeAgent {
     if (state.itemId) this.#store.updateItem(state.itemId, { status: 'withdrawn' });
     const replaced = [...(state.replacedItems ?? []), this.#currentDescription(state)];
     Object.assign(state, initialState(knownName), { knownName, timesBorrowed: state.timesBorrowed ?? 0, greeted: true, replacedItems: replaced });
-    return { replies: [`Sure — a fresh start then. ${whichCategory(this.#categoryLabels())}`], scripted: 'fresh start' };
+    return { replies: [`Sure, let's start again. ${whichCategory(this.#categoryLabels())}`], scripted: 'fresh start' };
   }
 
   #currentDescription(state: IntakeState): string {
@@ -1988,7 +1988,7 @@ export class IntakeAgent {
     if (!hours || !withinHours(shop, day, time)) return { replies: [visitCopy.outsideHours(label, hours ? hoursText(hours) : '')] };
     const at = atLocal(day, time);
     if (at.getTime() < this.#now().getTime() + 15 * 60_000) {
-      return { replies: [`That's a little soon — what time later ${label}? We're open ${hoursText(hours)}.`] };
+      return { replies: [`That's a little soon. What time later ${label} suits you? We're open ${hoursText(hours)}.`] };
     }
     return this.#book(state, conversationId, at);
   }
@@ -2182,7 +2182,7 @@ function customerGaps(missing: Question[]): string[] {
     if (question.kind === 'photo') {
       if (question.photoKind === 'police-declaration' && kinds.has('ownership')) continue;
       if (question.photoKind === 'ownership' && kinds.has('police-declaration')) {
-        lines.push('your proof of ownership (receipt, invoice or proof of payment) — or, only if you have none, a police declaration');
+        lines.push('proof that the item is yours (receipt, invoice or proof of payment). Only if you have none: a police declaration');
         continue;
       }
       lines.push(documentName(question));

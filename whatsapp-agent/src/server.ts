@@ -131,7 +131,7 @@ class BodyError extends Error {
  * that pins this page, for Lukas to check.
  */
 function troublePage(rules: Rules, heading: string, detail: string): string {
-  return page(`${heading} — Eppic Pawn Shop`, `
+  return page(`${heading} | Eppic Pawn Shop`, `
     <header><h1>${heading}</h1></header>
     <div class="card">
       <p class="lead">${detail}</p>
@@ -532,7 +532,7 @@ async function handleRequest(
     // it takes the Value Checker's own protection: same-origin only, and the
     // same hourly limit per visitor.
     if (!sameOrigin(request, config.publicBaseUrl)) {
-      return respondHtml(response, 403, page('Not allowed — Eppic Pawn Shop', `
+      return respondHtml(response, 403, page('Not allowed | Eppic Pawn Shop', `
         <header><h1>Please use the form on our website</h1></header>
         <div class="card">
           <p class="lead">You can check what your item is worth on our Value Checker.</p>
@@ -558,7 +558,7 @@ async function handleRequest(
     // Value Checker, which is where checks start now. The secret is the same
     // one /value's visitor hash is keyed with, so both forms count one visitor.
     if (!admitApplyCheck(request, store, config.whatsapp.appSecret || config.publicBaseUrl)) {
-      return respondHtml(response, 429, page('Slow down — Eppic Pawn Shop', `
+      return respondHtml(response, 429, page('Slow down | Eppic Pawn Shop', `
         <header><h1>That's a lot of checks</h1></header>
         <div class="card">
           <p class="lead">You've checked a lot of items in a short time. Please try again in an hour.</p>
@@ -592,7 +592,7 @@ async function handleRequest(
       // customer knows. Ask once; a second submission goes on without.
       return respondHtml(response, 200, questionsPage(rules, category, form.get('variant'), [], {
         description, answers, detailsAsked: true,
-        error: `To give you an estimate, please add the ${gate.missing.join(', ')} to the description — or continue without, and our team will value it.`,
+        error: `To give you an estimate, please add the ${gate.missing.join(', ')} to the description. Or carry on without it, and our team will value it.`,
       }));
     }
     const quote = appraised && gate?.allowed ? appraised : null;
@@ -682,7 +682,7 @@ async function handleRequest(
     // stored: it was collected for a verification that will not happen.
     if (!mailer) {
       store.claimPrecheck(precheckId, { option, amountCents, name, phone });
-      const text = `Hello, I am ${name.trim()}. I would like to ${option === 'pawn' ? 'pawn' : 'sell'} my ${itemLabel} — the website estimated about ${formatAmount(amountCents)}.`;
+      const text = `Hello, I am ${name.trim()}. I would like to ${option === 'pawn' ? 'pawn' : 'sell'} my ${itemLabel}. The website estimated about ${formatAmount(amountCents)}.`;
       log('application.whatsapp_handoff', { option, reason: 'no email sender configured' });
       return privateHtml(200, whatsappHandoffPage(
         name, option, amountCents, whatsappLink(rules.playbook.whatsapp, text),
@@ -933,7 +933,7 @@ function signUpFor(store: Store, rules: Rules, precheckId: string, option: 'pawn
     // counted somewhere. No id is logged: it identifies one visitor's
     // session.
     log('precheck.missing', { reason: 'no stored estimate for the id submitted' });
-    return { status: 404, html: chooseCategoryPage(rules, 'That estimate has expired. Here are the five we price.') };
+    return { status: 404, html: chooseCategoryPage(rules, 'That estimate is too old. Here are the five kinds of items we price.') };
   }
 
   const category = rules.category(precheck.category_slug);
@@ -952,7 +952,7 @@ function signUpFor(store: Store, rules: Rules, precheckId: string, option: 'pawn
     // real answer is "too small for us" sends them round the loop again to
     // be refused in the same place.
     return { status: 404, html: chooseCategoryPage(rules,
-      `We do not take on loans under ${formatAmount(rules.playbook.loanSizing.minimumLoanCents)} — a small loan is the same work as a big one. If you have something worth more, we would gladly look at it.`) };
+      `We don't give loans under ${formatAmount(rules.playbook.loanSizing.minimumLoanCents)}. A small loan is as much work as a big one. If you have something worth more, we'd be glad to look at it.`) };
   }
   return { itemLabel, amountCents };
 }

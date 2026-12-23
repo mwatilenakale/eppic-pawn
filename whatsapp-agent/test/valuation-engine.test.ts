@@ -336,10 +336,10 @@ describe('the public Value Checker', () => {
     assert.match(home, /Check its estimated second-hand market value, what you could borrow against it,\s+and our estimated purchase offer\./);
     assert.match(home, /Check my item’s value/);
     assert.match(home, /href="\/value\?category=phones"/);
-    assert.match(home, /Visit us—or request assistance at home\./);
+    assert.match(home, /Come to our shop, or we can come to you\./);
     assert.match(home, /Outside Windhoek\? Contact us to discuss possible arrangements\.|discuss possible arrangements/);
     // The value check comes first; the office and collection after it.
-    assert.ok(home.indexOf('Choose your item') < home.indexOf('Visit us—or request assistance at home.'));
+    assert.ok(home.indexOf('Choose your item') < home.indexOf('Come to our shop, or we can come to you.'));
     const form = await (await fetch(`${base}/value?category=cars`)).text();
     assert.match(form, /Mileage \(km\)/);
     // Box and charger: Yes or No, neither chosen (Lukas, 11 December 2026).
@@ -638,7 +638,7 @@ describe('the public Value Checker', () => {
     try {
       const html = await apply(FULL);
       assert.doesNotMatch(html, /N\$\s?\d/);
-      assert.match(html, /Our team will value this one for you — free/);
+      assert.match(html, /Our team will value this one for you\. It(?:'|&#39;)s free/);
       const stored = latestPrecheck();
       assert.ok(stored.quote_market_cents! > 0, 'the engine\'s value is kept, for the proof of purchase rule');
       assert.equal(stored.quote_loan_cents, null);

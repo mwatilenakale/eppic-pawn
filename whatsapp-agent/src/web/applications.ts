@@ -136,7 +136,7 @@ function visitChoice(store: Store, rules: Rules, app: Application, draft?: FormD
   const fee = formatAmount(rules.playbook.collectionService.feeCents);
   const office = `<option value="shop">Bring it to our office for final checks</option>`;
   if (!collectable(store, rules, app)) {
-    return `<label class="input-label" for="visit">How would you like to do the final checks?</label><select class="input" name="visit" id="visit">${office}</select><p>A vehicle is checked at our office — we don't collect vehicles.</p>`;
+    return `<label class="input-label" for="visit">How would you like to do the final checks?</label><select class="input" name="visit" id="visit">${office}</select><p>We check vehicles at our shop. We don't collect vehicles.</p>`;
   }
   // On a returned form the customer's own just-typed choice wins over what
   // was last saved, so a mistake never silently flips them back to the office.
@@ -226,8 +226,8 @@ function askedQuestions(plan: ReturnType<typeof buildQuestionPlan>, kinds: strin
 function isVehicle(store: Store, app: Application): boolean {
   return store.precheck(app.precheck_id)!.category_slug === 'cars';
 }
-const VEHICLE_ID = 'Certified copy of your ID — upload a scan, and bring the physical certified copy to the final check';
-const VEHICLE_PAPERS = 'Vehicle papers — upload a copy, and bring the originals to the final check';
+const VEHICLE_ID = 'Certified copy of your ID. Upload a photo of it, and bring the certified copy when we check your item';
+const VEHICLE_PAPERS = 'Vehicle papers. Upload a photo of them, and bring the originals when we check your vehicle';
 
 function missing(store: Store, rules: Rules, app: Application, uploads: Upload[]): string[] {
   const kinds = uploads.map(f => f.kind), answers = JSON.parse(app.answers) as Record<string, string>;
@@ -330,20 +330,20 @@ function customerPage(store: Store, rules: Rules, app: Application, secret: stri
   if(isVehicle(store, app)) { kinds.set('id', VEHICLE_ID); kinds.set('vehicle-papers', VEHICLE_PAPERS); }
   if(proof.required) {
     kinds.set('ownership','Original receipt or settlement letter');
-    kinds.set('police-declaration','Police declaration — does not replace the receipt requirement at this value');
+    kinds.set('police-declaration','Police declaration. At this value it does not replace the receipt');
   }
-  return page('Your application — Eppic Pawn Shop', `<header><h1>Thanks, ${esc(app.name.split(/\s+/)[0]!)}</h1><p class="lead">Your ${app.option === 'pawn' ? 'pawn' : 'sale'} application. This is still an estimate; nothing here approves a loan.</p></header>
+  return page('Your application | Eppic Pawn Shop', `<header><h1>Thanks, ${esc(app.name.split(/\s+/)[0]!)}</h1><p class="lead">Your ${app.option === 'pawn' ? 'pawn' : 'sale'} application. This is still an estimate; nothing here approves a loan.</p></header>
     <div class="card card-highlight" role="status"><p>${app.amount_cents > 0 ? esc(isVehicle(store, app) ? rules.playbook.website.acceptedOfferVehicle : rules.playbook.website.acceptedOffer)
       : 'Your price is still pending. Our team will confirm it with you before anything goes further, so please wait for that before bringing the item in.'}</p></div>
     ${error ? `<p class="verification-banner" role="alert">${esc(error)}</p>` : ''}
     ${proof.instruction ? `<div class="card"><h2>Proof of ownership needed</h2><p>${esc(proof.instruction)}</p><p>You can still send your application without it, but it stays needed. Only ${esc(rules.playbook.ownerLabel)} can make an exception.</p></div>` : ''}
-    <div class="card"><h2>Your progress</h2><ol class="plain"><li>${app.amount_cents > 0 ? 'Offer accepted' : 'Details received'} and email verified</li><li>${outstanding.length ? `${outstanding.length} ${outstanding.length === 1 ? 'thing' : 'things'} still needed from you` : 'Everything asked for here is in. We still check it.'}</li><li>${app.status === 'submitted' ? 'Sent for review. Anything still missing is still needed' : 'Next: send it for review'}</li><li>${app.review_stage === 'reviewing' ? 'Staff are reviewing your application' : app.review_stage === 'visit-requested' ? 'Staff have asked you to visit. Confirm the arrangements with the shop' : 'Our team reviews it'}</li><li>We inspect the item and compare your ID, in person</li><li>If our team gives final approval, you sign the agreement and are paid</li></ol>
+    <div class="card"><h2>Your progress</h2><ol class="plain"><li>${app.amount_cents > 0 ? 'Offer accepted' : 'Details received'} and email confirmed</li><li>${outstanding.length ? `${outstanding.length} ${outstanding.length === 1 ? 'thing' : 'things'} still needed from you` : 'Everything asked for here is in. We still check it.'}</li><li>${app.status === 'submitted' ? 'Sent to our team. If something is still missing, please add it' : 'Next: send it for review'}</li><li>${app.review_stage === 'reviewing' ? 'Staff are reviewing your application' : app.review_stage === 'visit-requested' ? 'Staff have asked you to visit. Confirm the arrangements with the shop' : 'Our team reviews it'}</li><li>We inspect the item and compare your ID, in person</li><li>If our team gives final approval, you sign the agreement and are paid</li></ol>
     ${outstanding.length ? `<details><summary>See what is still needed</summary><ul class="plain">${outstanding.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></details>` : ''}
-    <p class="muted">Your reference: <code>${esc(app.id)}</code>. Keep it. You stay signed in on this browser for seven days; after that, <a href="/application/login">ask for a new email link</a>.</p></div>
+    <p class="muted">Your reference: <code>${esc(app.id)}</code>. Please keep it. You stay signed in on this phone or computer for seven days. After that, <a href="/application/login">ask for a new email link</a>.</p></div>
     <form class="card" action="${action}" method="post">${hidden}<h2>About your item</h2><p>Answer what you know. If you say “no” or “not sure”, we check it with you.</p><p>${esc(rules.playbook.website.resetSafety)}</p>
     ${questions}${visitChoice(store, rules, app, draft)}<p class="muted if-home">${esc(rules.playbook.website.homeAssistance)}</p><button class="btn btn-primary" name="intent" value="save">Save answers</button></form>
     <div class="card"><h2>Documents and photos</h2><p>Required: ${esc(rules.playbook.requirements.find(r=>/^id\b|copy of id/i.test(r)) ?? 'ID document')}. We compare it with your original ID at the inspection. Uploads are encrypted, and only authorised staff can open them.</p><ul class="plain">${uploads.map(f=>`<li>${esc(kinds.get(f.kind) ?? f.kind)} — received</li>`).join('')}</ul>
-    ${store.media ? `<form action="${action}/upload" method="post" enctype="multipart/form-data">${hidden}<label for="kind">Document or photo type</label><select class="input" id="kind" name="kind">${[...kinds].map(([k,v])=>`<option value="${esc(k)}"${draft?.uploadKind === k ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select><label for="file">Choose JPEG, PNG, WebP or PDF (maximum 5 MB)</label><input class="input" id="file" name="file" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" required><button class="btn btn-secondary">Upload securely</button></form>` : '<p>Secure upload storage is unavailable. Please contact staff; do not send documents through an unsecured form.</p>'}</div>
+    ${store.media ? `<form action="${action}/upload" method="post" enctype="multipart/form-data">${hidden}<label for="kind">Document or photo type</label><select class="input" id="kind" name="kind">${[...kinds].map(([k,v])=>`<option value="${esc(k)}"${draft?.uploadKind === k ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select><label for="file">Choose JPEG, PNG, WebP or PDF (maximum 5 MB)</label><input class="input" id="file" name="file" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" required><button class="btn btn-secondary">Send this file</button></form>` : "<p>We can't take files on this page yet. Please message us on WhatsApp.</p>"}</div>
     ${declarationCard(store, rules, app, uploads, action, hidden, draft)}
     <form class="card" action="${action}" method="post">${hidden}<h2>Send it for review</h2><p>Save your answers first. You can send it even if something is missing, but we still need it before we can go ahead. Sending it does not create a loan or an agreement.</p><button class="btn btn-primary" name="intent" value="submit">Send for review</button></form><form method="post" action="${action}/logout">${hidden}<button class="btn btn-secondary">Sign out of this application</button></form>`, rules.playbook.whatsapp, app.review_stage === 'visit-requested' ? 4 : 3);
 }
@@ -410,17 +410,17 @@ export async function applicationRequest(req: IncomingMessage, res: ServerRespon
     const token=access[1]!;
     if(req.method==='GET') {
       const csrf=websiteNonce();res.setHeader('set-cookie',websiteCookie('__Host-eppic-verify',csrf));
-      send(res,200,page('Verify your application email',`<h1>Open your private application</h1><p>Continue only if you requested an Eppic application using this email address. This does not approve an item or loan.</p><form method="post"><input type="hidden" name="csrf" value="${csrf}"><input type="hidden" name="token" value="${token}"><button class="btn btn-primary">Verify email and continue</button></form><p><a href="/application/login">Request a fresh access link</a></p>`,rules.playbook.whatsapp),true);return true;
+      send(res,200,page('Open your application',`<h1>Open your application</h1><p>Only carry on if you asked us for an application with this email address. This does not mean we accept the item or the loan.</p><form method="post"><input type="hidden" name="csrf" value="${csrf}"><input type="hidden" name="token" value="${token}"><button class="btn btn-primary">Open my application</button></form><p><a href="/application/login">Ask for a new email link</a></p>`,rules.playbook.whatsapp),true);return true;
     }
-    if(req.method!=='POST' || req.headers['content-type']?.split(';')[0]!=='application/x-www-form-urlencoded') {customerMessage(res,405,rules,'Please use the button','<p>Use the button on the page to carry on.</p><p><a href="/application/login">Request a fresh access link</a></p>');return true;}
+    if(req.method!=='POST' || req.headers['content-type']?.split(';')[0]!=='application/x-www-form-urlencoded') {customerMessage(res,405,rules,'Please use the button','<p>Use the button on the page to carry on.</p><p><a href="/application/login">Ask for a new email link</a></p>');return true;}
     const form=new URLSearchParams((await body(req,4096)).toString('utf8'));
-    if(!validWebsiteCsrf(req,form.get('csrf') ?? '',undefined,'__Host-eppic-verify')) {customerMessage(res,403,rules,'Please try again','<p>The page was open for too long, so nothing was sent. Open the link in your email again, or ask for a new one.</p><p><a href="/application/login">Request a fresh access link</a></p>');return true;}
-    if(form.get('token')!==token) {customerMessage(res,403,rules,'That link does not match','<p>Please open the link in your email again, or ask for a new one.</p><p><a href="/application/login">Request a fresh access link</a></p>');return true;}
+    if(!validWebsiteCsrf(req,form.get('csrf') ?? '',undefined,'__Host-eppic-verify')) {customerMessage(res,403,rules,'Please try again','<p>The page was open for too long, so nothing was sent. Open the link in your email again, or ask for a new one.</p><p><a href="/application/login">Ask for a new email link</a></p>');return true;}
+    if(form.get('token')!==token) {customerMessage(res,403,rules,'That link does not match','<p>Please open the link in your email again, or ask for a new one.</p><p><a href="/application/login">Ask for a new email link</a></p>');return true;}
     const app=store.db.prepare('SELECT id FROM web_applications WHERE verification_hash=? AND verification_expires_at>?').get(digest(token),Date.now()) as {id:string}|undefined;
-    if(!app) {customerMessage(res,410,rules,'That link no longer works','<p>It is too old, or you have used it already. Please ask for a new one and open the newest email.</p><p><a href="/application/login">Request a fresh access link</a></p>');return true;}
+    if(!app) {customerMessage(res,410,rules,'That link no longer works','<p>It is too old, or you have used it already. Please ask for a new one and open the newest email.</p><p><a href="/application/login">Ask for a new email link</a></p>');return true;}
     const secret=websiteNonce();
     const changed=store.db.prepare('UPDATE web_applications SET email_verified_at=?,verification_hash=NULL,verification_expires_at=NULL,session_hash=?,expires_at=? WHERE id=? AND verification_hash=? AND verification_expires_at>?').run(new Date().toISOString(),digest(secret),Date.now()+7*86400000,app.id,digest(token),Date.now());
-    if(changed.changes!==1) {customerMessage(res,410,rules,'That link no longer works','<p>It is too old, or you have used it already. Please ask for a new one and open the newest email.</p><p><a href="/application/login">Request a fresh access link</a></p>');return true;}
+    if(changed.changes!==1) {customerMessage(res,410,rules,'That link no longer works','<p>It is too old, or you have used it already. Please ask for a new one and open the newest email.</p><p><a href="/application/login">Ask for a new email link</a></p>');return true;}
     store.audit({actor:'website',action:'web.application.email.verified',entity:'web_application',entityId:app.id,details:{}});
     res.writeHead(303,{...noindexHeaders(),location:`/application/${app.id}`,'set-cookie':websiteCookie(cookieName(app.id),secret),'cache-control':'no-store','referrer-policy':'no-referrer'});res.end();return true;
   }
@@ -465,7 +465,7 @@ export async function applicationRequest(req: IncomingMessage, res: ServerRespon
   const app = store.db.prepare('SELECT * FROM web_applications WHERE id=?').get(match[1]!) as unknown as Application | undefined;
   const secret = cookie(req,cookieName(match[1]!));
   if (!app || !/^[a-f0-9]{64}$/.test(secret) || digest(secret)!==app.session_hash || Date.now()>app.expires_at) {customerMessage(res,404,rules,"We can't open your application here",'<p>The link may be old, or it may be for another application.</p><p>Ask for a new email link. Then open the newest email on this phone or computer.</p>'+LOGIN_LINK);return true;}
-  if (!app.email_verified_at) {send(res,req.method==='GET'?200:403,page('Check your email',`<h1>Check your email</h1><p>Open the verification email to continue your private application. Check your spam folder too. Documents and application details stay locked until verification. The link expires after 30 minutes.</p>`,rules.playbook.whatsapp),true);return true;}
+  if (!app.email_verified_at) {send(res,req.method==='GET'?200:403,page('Check your email',`<h1>Check your email</h1><p>Open the email we sent you to carry on. Look in your spam folder too. Your application stays closed until you open that email. The link works for 30 minutes.</p>`,rules.playbook.whatsapp),true);return true;}
   if (req.method==='GET' && !match[2]) {send(res,200,customerPage(store,rules,app,secret),true);return true;}
   if (req.method!=='POST') {send(res,200,customerPage(store,rules,app,secret,'Nothing has changed. Please use the buttons on this page to save, upload, sign or send.'),true);return true;}
   // Referrer-Policy: no-referrer can produce Origin: null on browser forms.
@@ -477,7 +477,7 @@ export async function applicationRequest(req: IncomingMessage, res: ServerRespon
       if(!validWebsiteCsrf(req,form.get('csrf') ?? '',secret)) {send(res,403,customerPage(store,rules,app,secret,'The page was open for too long, so nothing was changed. You are still signed in. Please use the buttons on this page again.'),true);return true;}
       store.db.prepare('UPDATE web_applications SET expires_at=0 WHERE id=?').run(app.id);
       res.setHeader('set-cookie',websiteCookie(cookieName(app.id),'').replace('Max-Age=604800','Max-Age=0'));
-      send(res,200,page('Signed out',`<h1>Signed out</h1><p>Your application is no longer accessible from this browser session. <a href="/application/login">Request a fresh access link</a> to return.</p>`,rules.playbook.whatsapp),true);return true;
+      send(res,200,page('Signed out',`<h1>Signed out</h1><p>You are signed out of your application. To come back, <a href="/application/login">ask for a new email link</a>.</p>`,rules.playbook.whatsapp),true);return true;
     }
     if (match[2]==='/upload') {
       if (!store.media) {send(res,503,customerPage(store,rules,app,secret,"We can't take files on this page yet, so we did not get yours. Please message us on WhatsApp."),true);return true;}
@@ -560,7 +560,7 @@ export async function applicationRequest(req: IncomingMessage, res: ServerRespon
           // and says what is missing, so a collection is never recorded
           // without the fee accepted and somewhere to go.
           if(address.length<5 || form.get('collection_fee')!=='accept') {
-            send(res,400,customerPage(store,rules,app,secret,address.length<5 ? 'For collection, please give your address in Windhoek.' : `For collection, please tick to accept the ${formatAmount(rules.playbook.collectionService.feeCents)} fee — or choose to bring it to our office.`,draft),true);
+            send(res,400,customerPage(store,rules,app,secret,address.length<5 ? 'For collection, please give your address in Windhoek.' : `For collection, please tick to accept the ${formatAmount(rules.playbook.collectionService.feeCents)} fee. Or choose to bring it to our shop.`,draft),true);
             return true;
           }
           fee=rules.playbook.collectionService.feeCents;

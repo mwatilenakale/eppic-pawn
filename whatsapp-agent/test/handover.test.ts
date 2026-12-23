@@ -101,7 +101,7 @@ describe('stepping back', () => {
     await midIntake();
     await router.handle(from(CUSTOMER, 'can you do 6000?'));
 
-    assert.match(transport.to(CUSTOMER).at(-1)!, /for a member of our team to decide/i);
+    assert.match(transport.to(CUSTOMER).at(-1)!, /Someone from our team needs to decide that/i);
     assert.doesNotMatch(transport.to(CUSTOMER).at(-1)!, /manager|owner|Lukas/i);
     assert.doesNotMatch(transport.to(CUSTOMER).join('\n'), /N\$\s?\d/, 'and still no figure');
   });

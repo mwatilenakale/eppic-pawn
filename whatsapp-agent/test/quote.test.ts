@@ -85,8 +85,8 @@ describe('the estimate the customer sees', () => {
 
     assert.equal(status, 200);
     assert.doesNotMatch(html, /N\$\s?\d/, 'no figure at all');
-    assert.match(html, /Our team will value this one for you — free/);
-    assert.match(html, /tested for accuracy on items like yours/);
+    assert.match(html, /Our team will value this one for you\. It(?:'|&#39;)s free/);
+    assert.match(html, /For items like yours, a person sets the estimate/);
     // Kept for the shop: it sizes the proof of purchase asked for.
     const stored = store.db.prepare('SELECT quote_market_cents, quote_loan_cents FROM prechecks ORDER BY rowid DESC LIMIT 1').get() as { quote_market_cents: number; quote_loan_cents: number | null };
     assert.equal(stored.quote_market_cents, 1_044_000, 'lowest estimate, kept internally');

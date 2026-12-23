@@ -411,7 +411,7 @@ export class AgentRouter {
     this.#store.recordInbound({ conversationId: conversation.id, providerMessageId: event.messageId, body: event.text ?? '', at: metaTimestampToIso(event.timestamp) });
     for (const entry of waiting) {
       if (entry.status === 'pending') {
-        await this.#safeSend(event.from, `Thanks — our team is still checking your figure (value check ${entry.reference}). I'll send it here as soon as it has been reviewed. You can also see it on the website: ${this.#reviews.link(entry)}`);
+        await this.#safeSend(event.from, `Thanks. Our team is still checking your figure (value check ${entry.reference}). I'll send it here as soon as they're done. You can also see it on the website: ${this.#reviews.link(entry)}`);
         continue;
       }
       if (entry.sent_at) {
@@ -458,7 +458,7 @@ export class AgentRouter {
       finally { if (this.#customerQueues.get(event.from) === current) this.#customerQueues.delete(event.from); }
     } catch (error) {
       this.#onError(error, event);
-      await this.#safeSend(event.from, 'Sorry — something went wrong on our side. Please send that again in a moment.');
+      await this.#safeSend(event.from, 'Sorry, something went wrong on our side. Please send that again in a moment.');
     }
   }
 
@@ -940,7 +940,7 @@ export class AgentRouter {
   async #sayWeAreBack(customer: Customer, conversationId: string): Promise<void> {
     const next = this.#intake.resumePrompt(customer.phone);
     const first = customer.name ? customer.name.split(/\s+/)[0] : null;
-    const line = `Thanks for waiting${first ? `, ${first}` : ''} — I can carry on helping you here now.${next ? `\n\n${next}` : ''}`;
+    const line = `Thanks for waiting${first ? `, ${first}` : ''}. I can carry on helping you here now.${next ? `\n\n${next}` : ''}`;
     await this.#safeSend(customer.phone, line);
     this.#store.recordOutbound({ conversationId, body: line });
   }
@@ -987,7 +987,7 @@ export class AgentRouter {
     await this.#transport.sendText({ to: this.#ownerPhone, body: message, about: conversation.id, kind: 'handover' });
 
     const line =
-      "I'm not following you properly, sorry — rather than keep guessing I've asked a member of our team to help. " +
+      "Sorry, I'm not following you properly. Rather than keep guessing, I've asked someone from our team to help. " +
       "They'll reply here on this number, and I'll pass on anything you send in the meantime.";
     await this.#transport.sendText({ to: phone, body: line });
     this.#store.recordOutbound({ conversationId: conversation.id, body: line });
@@ -1606,15 +1606,15 @@ function holdingLine(handover: Handover): string {
   // "A member of our team", never the manager or the owner: who decides what
   // inside the shop is not something the customer needs to know.
   if (handover.reason === 'negotiating') {
-    return "That's for a member of our team to decide, not me — I've passed it across and you'll hear back here.";
+    return "Someone from our team needs to decide that, not me. I've passed it on, and you'll hear back here.";
   }
   if (handover.reason === 'existing-loan') {
     return "That's about a loan you already have, so I've asked a member of our team to answer it. You'll hear back here.";
   }
   if (handover.reason === 'ownership') {
-    return "I'm not going to answer that one myself — I've passed it straight to a member of our team and they'll be in touch.";
+    return "I won't answer that one myself. I've passed it straight to someone from our team, and they'll be in touch.";
   }
-  return "Of course — I've asked a member of our team to pick this up with you. You'll get a reply here on this number.";
+  return "Of course. I've asked someone from our team to help you. You'll get a reply here on this number.";
 }
 
 /** The AI's reason for a person, in the desk's terms. */
@@ -1633,4 +1633,4 @@ function fromAi(need: { reason: string; why: string }): Handover {
 /** Enough to see the item and its evidence screens; not a flood on his phone. */
 const MOST_APPROVAL_PHOTOS = 6;
 
-const HELD_ACK ="Thanks — I've passed that on to the team member helping you. They'll reply here.";
+const HELD_ACK ="Thanks. I've passed that on to the person helping you. They'll reply here.";

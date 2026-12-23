@@ -183,21 +183,21 @@ export const visitCopy = {
       'The offer remains subject to final checks and approval.\n\nOutside Windhoek? Contact us to discuss availability and make arrangements.'
     : "Your item has passed preliminary screening, and you've accepted our preliminary offer. You can now bring it to our office for final checks. " +
       'The offer remains subject to final checks and approval.',
-  whichPlace: 'Which would you prefer — bring it in, or we come to you?',
+  whichPlace: 'Which would you prefer: bring it in, or we come to you?',
   collectionFee: (fee: string, largest: string) =>
     `Collection within Windhoek is ${fee}. We do the final checks with you there and bring the item back to the office. ` +
     `(The largest we can carry: ${largest.replace(/\.$/, '')}.)\n\nShall we go ahead at ${fee}? Reply *YES* or *NO*.`,
-  collectionDeclined: "No problem — you're welcome to bring it to our office instead.",
+  collectionDeclined: "No problem. You're welcome to bring it to our shop instead.",
   /** The office takes walk-ins: no appointment, no time asked (playbook section 12). */
   walkIn: (input: { address: string; hours: string; reference: string; bring: string[] }) =>
-    `Come in whenever suits you while we're open — no appointment needed.\n\n` +
+    `Come in whenever suits you while we're open. You don't need an appointment.\n\n` +
     `Where: ${input.address} — ${mapLink(input.address)}\nOpen: ${input.hours}.\n\n` +
     (input.bring.length ? `Bring:\n${input.bring.map((line) => `• ${line}`).join('\n')}\n\n` : '') +
     `Give our team your name or your reference, *${input.reference}*, when you arrive. ` +
     'Everything can be done the same day once the final checks and approval are complete.',
   /** The offer to come to them only where we would: never for a vehicle. */
   walkInAgain: (address: string, hours: string, reference: string, collectable: boolean) =>
-    `You're welcome any time we're open: ${hours}, at ${address}. No appointment needed — just give your name or reference *${reference}*.` +
+    `You're welcome any time we're open: ${hours}, at ${address}. You don't need an appointment. Just give your name or reference *${reference}*.` +
     (collectable ? ' Would you rather we came to you within Windhoek? Just say "come to me".' : ''),
   askAddress: 'Where should we come? Please send your street address in Windhoek, or share your location.',
   askDay: (labels: string[], place: VisitPlace) => {
@@ -206,7 +206,7 @@ export const visitCopy = {
       ? `${sameDay}When should we come: ${labels.join(', or ')}?`
       : `${sameDay}When would you like to come in: ${labels.join(', or ')}?`;
   },
-  askDayAgain: (labels: string[]) => `Which day suits you — ${labels.join(' or ')}?`,
+  askDayAgain: (labels: string[]) => `Which day suits you: ${labels.join(' or ')}?`,
   askTime: (when: string, hours: string, place: VisitPlace) =>
     `What time ${when}? ${place === 'collection' ? 'We can come between' : "We're open"} ${hours}. Just reply with a time, like 10 or 2pm.`,
   outsideHours: (when: string, hours: string) => `We're open ${hours} ${when}. What time in those hours suits you?`,
@@ -218,7 +218,7 @@ export const visitCopy = {
     'The offer remains subject to final checks and approval. ' +
     "I'll check in with you before you come. If anything changes, just reply here.",
   collectionConfirmation: (input: { when: string; time: string; bring: string[]; address: string; fee: string; reference: string }) =>
-    `Perfect — we'll come to you ${input.when} at about ${input.time}, at ${input.address}.\n\n` +
+    `Perfect. We'll come to you ${input.when} at about ${input.time}, at ${input.address}.\n\n` +
     `Collection fee: ${input.fee}, as agreed.\n\n` +
     (input.bring.length ? `Please have ready:\n${input.bring.map((line) => `• ${line}`).join('\n')}\n\n` : '') +
     `Your reference: *${input.reference}*.\n\n` +
@@ -228,14 +228,14 @@ export const visitCopy = {
     ? `We're coming to you on ${day} at about ${time}. Please have your ID and the item ready. Reply if anything changes.`
     : `Looking forward to seeing you on ${day} at about ${time}. Remember your ID and the item. Reply if anything changes.`,
   stillComing: (day: string, time: string, place: VisitPlace) => place === 'collection'
-    ? `We're coming to you on ${day} at ${time} — is that still good? Reply YES, or tell me a better time.`
-    : `Looking forward to seeing you on ${day} — are you still coming at ${time}? Reply YES, or tell me a better time.`,
+    ? `We're coming to you on ${day} at ${time}. Is that still good? Reply YES, or tell me a better time.`
+    : `Looking forward to seeing you on ${day}. Are you still coming at ${time}? Reply YES, or tell me a better time.`,
   hourBefore: (time: string, place: VisitPlace) => place === 'collection'
-    ? `Hi! We'll be with you at about ${time} — is that still good? Reply YES, or tell me a better time and I'll move it.`
+    ? `Hi! We'll be with you at about ${time}. Is that still good? Reply YES, or tell me a better time and I'll move it.`
     : `Hi! Are you still on your way for ${time}? Reply YES, or tell me a better time and I'll move it.`,
   missed: (place: VisitPlace) => place === 'collection'
-    ? "We couldn't meet you today — no problem. Would another time suit you?"
-    : 'We missed you today — no problem. Would another time suit you?',
+    ? "We couldn't meet you today. No problem. Would another time suit you?"
+    : 'We missed you today. No problem. Would another time suit you?',
   onTheWay: 'Great, see you soon.',
   stillBooked: (when: string, time: string) => `You're booked ${when} at about ${time}. If that changes, just reply with a better day or time.`,
 };

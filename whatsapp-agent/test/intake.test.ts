@@ -329,7 +329,7 @@ describe('intake conversation', () => {
     // A bare yes is not a choice between pawn and sell.
     assert.match(agent.handle(CUSTOMER, { text: 'yes' }).replies.join('\n'), /pawn\* it.*sell\* it/s);
     const reply = agent.handle(CUSTOMER, { text: 'pawn' }).replies.join('\n');
-    assert.match(reply, /we'll pawn it\. A few last details now/);
+    assert.match(reply, /We'll pawn it\. A few last details now/);
     assert.doesNotMatch(reply, /still about/i);
   });
 
@@ -432,7 +432,7 @@ describe('intake conversation', () => {
     const { replies } = agent.handle(CUSTOMER, { text: "I don't have it yet" });
 
     assert.match(replies.join('\n'), /bring it with you/i);
-    assert.match(replies.join('\n'), /still needed/i, 'the requirement does not move');
+    assert.match(replies.join('\n'), /still need it/i, 'the requirement does not move');
     assert.doesNotMatch(replies.join('\n'), /still need that as a photo/i, 'it moved on');
   });
 
@@ -786,7 +786,7 @@ describe('proof of ownership, and the declaration behind it', () => {
     for (let turn = 0; turn < 40; turn += 1) {
       const conversation = store.activeConversation(store.customerByPhone(CUSTOMER)!.id)!;
       const last = store.messages(conversation.id).filter((m) => m.direction === 'out').at(-1)!.body;
-      if (/proof of ownership/i.test(last)) return;
+      if (/proof that the item is yours/i.test(last)) return;
       const outcome = /photo|screenshot/i.test(last) ? agent.handle(CUSTOMER, { media: { content: photo() } })
         : /exactly what you have/i.test(last) ? agent.handle(CUSTOMER, { text: 'iPhone 15, 128GB, good condition' })
           : /how much are you hoping/i.test(last) ? agent.handle(CUSTOMER, { text: '3000' })
@@ -825,7 +825,7 @@ describe('proof of ownership, and the declaration behind it', () => {
   test('it is asked second, not first', () => {
     upToDocuments();
     const said = everythingSaid();
-    const ownership = said.search(/photo of your proof of ownership/i);
+    const ownership = said.search(/photo of your proof that the item is yours/i);
     const declaration = said.search(/Please send a photo of the police declaration/i);
 
     assert.ok(ownership >= 0, 'proof of ownership is asked');
@@ -836,7 +836,7 @@ describe('proof of ownership, and the declaration behind it', () => {
     upToDocuments();
     const asked = everythingSaid()
       .split('\n')
-      .filter((line) => /proof of ownership|if you do not have any of those/i.test(line))
+      .filter((line) => /proof that the item is yours|if you do not have any of those/i.test(line))
       .join('\n');
 
     assert.match(asked, /receipt/i);

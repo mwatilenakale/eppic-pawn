@@ -85,7 +85,7 @@ async function goAhead(): Promise<void> {
   await router.handle(fromCustomer('Pawn it'));
   for (let turn = 0; turn < 40; turn += 1) {
     const last = transport.to(CUSTOMER).at(-1) ?? '';
-    if (/no appointment needed/i.test(last)) return;
+    if (/You don't need an appointment/i.test(last)) return;
     if (/Which would you prefer/.test(last)) { await router.handle(fromCustomer("I'll bring it in")); continue; }
     if (/When would you like to come in/.test(last)) { await router.handle(fromCustomer('the second one')); continue; }
     if (/What time/.test(last)) { await router.handle(fromCustomer('11am')); continue; }
@@ -154,7 +154,7 @@ describe('end to end: message to decision', () => {
     await goAhead();
     assert.ok(store.photos(approval.item_id).some((photo) => photo.kind === 'id'), 'the ID came after the figure');
     const confirmation = transport.to(CUSTOMER).at(-1)!;
-    assert.match(confirmation, /no appointment needed/);
+    assert.match(confirmation, /You don't need an appointment/);
     assert.match(confirmation, /Bring:/);
     assert.match(confirmation, new RegExp(rules.playbook.shop.address));
     assert.match(confirmation, /maps\.google\.com/);

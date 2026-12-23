@@ -230,8 +230,8 @@ export function evaluatePrecheck(rules: Rules, submission: PrecheckSubmission): 
         ? submission.quote
           ? 'Here is your estimate'
           : submission.withheld
-            ? 'Our team will value this one for you — free.'
-            : 'Your item needs a manual estimate — you can still apply.'
+            ? "Our team will value this one for you. It's free."
+            : 'A person needs to value your item. You can still apply.'
         : `There is something to sort out first, but you can still ask ${owner}.`,
     notes,
     answers,
@@ -242,7 +242,7 @@ export function evaluatePrecheck(rules: Rules, submission: PrecheckSubmission): 
           // unanchored match appended the suffix to it as well, which read as
           // nonsense.
           /^proof of ownership\b/i.test(requirement)
-            ? `${requirement} — at this value, the original receipt or a settlement letter`
+            ? `${requirement}. At this value: the original receipt or a settlement letter`
             : requirement,
         )
       : rules.playbook.requirements,

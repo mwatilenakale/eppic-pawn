@@ -155,7 +155,7 @@ const DOCUMENT_REQUESTS: { pattern: RegExp; photoKind: string; ask: string; unle
     pattern: /proof of ownership|declaration of ownership/i,
     photoKind: 'ownership',
     ask:
-      'Please send a photo of your proof of ownership — the receipt, invoice, proof of payment, ' +
+      'Please send a photo of your proof that the item is yours: the receipt, invoice, proof of payment, ' +
       'or the box if the serial matches.\n\nIf you do not have any of those, say so and I will ask for a police declaration instead.',
   },
 ];
@@ -224,7 +224,7 @@ export function buildQuestionPlan(
       kind: 'text',
       // The website's own words for each category (`exampleFor`), so a car is
       // not asked for its "storage/size" and both channels ask alike.
-      ask: `Tell me exactly what you have — ${lowerFirst(exampleFor(category?.slug).hint)}`,
+      ask: `Tell me exactly what you have. ${lowerFirst(exampleFor(category?.slug).hint)}`,
       source: 'item',
       optional: false,
     },
@@ -409,7 +409,7 @@ export function buildQuestionPlan(
       id: `document-${request.photoKind}`,
       kind: 'photo',
       photoKind: request.photoKind,
-      ask: vehicle ? `${request.ask}\n\nFor a vehicle we also need a certified copy of your ID — bring it with you to the final checks.` : request.ask,
+      ask: vehicle ? `${request.ask}\n\nFor a vehicle we also need a certified copy of your ID. Please bring it when we check the vehicle.` : request.ask,
       source: 'documents',
       optional: false,
       ...(request.unlessPhoto ? { unlessPhoto: request.unlessPhoto } : {}),

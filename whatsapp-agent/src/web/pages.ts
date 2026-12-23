@@ -164,10 +164,10 @@ export function landingPage(rules: Rules, publicBaseUrl: string): string {
     </div>
 
     <div class="card">
-      <h3>Visit us—or request assistance at home.</h3>
+      <h3>Come to our shop, or we can come to you.</h3>
       <p>${escapeHtml(rules.playbook.website.homeAssistance)}</p>
       ${officeDetails(rules)}
-      <p class="muted">Walk in any time we're open — no appointment needed. Each step follows as soon as the one before is done, so it can all be finished the same day.</p>
+      <p class="muted">Walk in any time we're open. You don't need an appointment. Each step follows as soon as the one before is done, so it can all be finished the same day.</p>
       <a class="btn btn-secondary" href="/visit">Visit us</a><a class="btn btn-secondary" href="/collection">Collection in Windhoek</a>
     </div>`,
     rules.playbook.whatsapp, 1, heroStage(PAWN_MARK, 'What is your item worth?', 'Pawn. Shop. Discover.'),
@@ -208,7 +208,7 @@ export function visitPage(rules: Rules, home: boolean): string {
   // No <header><h1> of its own: the stage above carries the page's heading,
   // and two h1s saying the same words is a duplicate for a screen reader as
   // well as on the screen.
-  return page('Visit or collection — Eppic Pawn Shop', `<div class="card"><h2>Visit us—or request assistance at home.</h2><h3>Our office</h3>${officeDetails(rules)}<p>Walk in any time we're open — no appointment needed.</p><h3>Collection</h3><p>${escapeHtml(rules.playbook.website.homeAssistance)}</p><p><a href="tel:${escapeHtml(rules.playbook.whatsapp.replace(/[^+0-9]/g, ''))}">Call the shop: ${escapeHtml(rules.playbook.whatsapp)}</a>. WhatsApp is optional.</p></div><div class="card"><h2>Continue on this website</h2><p>Check your item's value and accept the preliminary offer. Then bring the item to our office, or request assessment and collection at your location within Windhoek in your private application. A request does not approve the item, loan or collection. Signing remains subject to receipt, inspection and release by ${escapeHtml(rules.playbook.ownerLabel)}.</p><a class="btn btn-primary" href="/value">Check my item’s value</a></div>
+  return page('Visit or collection | Eppic Pawn Shop', `<div class="card"><h2>Come to our shop, or we can come to you.</h2><h3>Our shop</h3>${officeDetails(rules)}<p>Walk in any time we're open. You don't need an appointment.</p><h3>Collection</h3><p>${escapeHtml(rules.playbook.website.homeAssistance)}</p><p><a href="tel:${escapeHtml(rules.playbook.whatsapp.replace(/[^+0-9]/g, ''))}">Call the shop: ${escapeHtml(rules.playbook.whatsapp)}</a>. WhatsApp is optional.</p></div><div class="card"><h2>Continue on this website</h2><p>Check your item's value and accept the preliminary offer. Then bring the item to our shop, or ask us to collect it anywhere in Windhoek. You can choose this in your application. Asking does not mean we accept the item, the loan or the collection. Signing remains subject to receipt, inspection and release by ${escapeHtml(rules.playbook.ownerLabel)}.</p><a class="btn btn-primary" href="/value">Check my item’s value</a></div>
     <p class="muted" style="text-align:center">Want the fee and the size limit for collection?
     <a href="/collection">See the collection service</a>.</p>`,
     rules.playbook.whatsapp, undefined,
@@ -219,7 +219,7 @@ export function visitPage(rules: Rules, home: boolean): string {
 export function chooseCategoryPage(rules: Rules, error?: string): string {
   const categories = rules.categories.map(categoryCard).join('');
 
-  return page('What do you have? — Eppic Pawn Shop', `
+  return page('What do you have? | Eppic Pawn Shop', `
     <header><h1>What do you have?</h1></header>
     ${error ? `<div class="verification-banner" role="alert"><strong>${escapeHtml(error)}</strong></div>` : ''}
     <div class="card"><ul class="category-grid stagger-children">${categories}</ul></div>
@@ -240,7 +240,7 @@ export function chooseCategoryPage(rules: Rules, error?: string): string {
 function askAboutIt(whatsapp: string, owner: string): string {
   const number = whatsapp.replace(/[^\d+]/g, '');
   return `<a href="https://wa.me/${encodeURIComponent(number.replace(/^\+/, ''))}">Message us on WhatsApp</a>
-    and we'll ask ${escapeHtml(owner)} — we do take other things when they're worth it.`;
+    and we'll ask ${escapeHtml(owner)}. We do take other things when they're worth it.`;
 }
 
 export function questionsPage(
@@ -269,7 +269,7 @@ export function questionsPage(
       )
       .join('');
 
-    return page(`${category.label} — Eppic Pawn Shop`, `
+    return page(`${category.label} | Eppic Pawn Shop`, `
       <header><h2>${escapeHtml(shortLabel(category.label))}</h2></header>
       <div class="card">
         <h2>Which one is it?</h2>
@@ -315,7 +315,7 @@ export function questionsPage(
     )
     .join('');
 
-  return page(`${category.label} — Eppic Pawn Shop`, `
+  return page(`${category.label} | Eppic Pawn Shop`, `
     <header>
       <h2>${escapeHtml(shortLabel(category.label))}</h2>
       <p class="lead">${escapeHtml(guidance[category.slug] ?? 'Tell us the model, specifications and general condition.')} Detailed checks come after you choose to continue.</p>
@@ -352,7 +352,7 @@ export function outcomePage(
   const link = whatsappLink(whatsapp, outcome.whatsappText);
 
   if (outcome.status === 'not-accepted') {
-    return page('We cannot take that — Eppic Pawn Shop', `
+    return page('We cannot take that | Eppic Pawn Shop', `
       <header><h1>${escapeHtml(outcome.headline)}</h1></header>
       <div class="verification-banner" role="alert">
         ${outcome.notes.map((note) => `<p>${escapeHtml(note)}</p>`).join('')}
@@ -360,7 +360,7 @@ export function outcomePage(
       <a class="btn btn-secondary" href="/value">Check something else</a>`, whatsapp, 1);
   }
 
-  return page('Your estimate — Eppic Pawn Shop', `
+  return page('Your estimate | Eppic Pawn Shop', `
     <header>
       <h1>${escapeHtml(outcome.headline)}</h1>
     </header>
@@ -449,7 +449,7 @@ export function signUpPage(
   phone?: string,
 ): string {
   const what = option === 'pawn' ? 'a loan against' : 'to sell';
-  return page('Your details — Eppic Pawn Shop', `
+  return page('Your details | Eppic Pawn Shop', `
     <header>
       <h1>Nearly there</h1>
       <p class="lead">You chose ${what} your ${escapeHtml(itemLabel)} ${amountCents > 0 ? `at about ${escapeHtml(formatAmount(amountCents))}` : 'with pricing pending'}. Add your contact details to continue on this website. This is still an estimate.</p>
@@ -509,7 +509,7 @@ export function whatsappHandoffPage(
   ownerLabel: string,
 ): string {
   const first = name.trim().split(/\s+/)[0] || name.trim();
-  return page('Thank you — Eppic Pawn Shop', `
+  return page('Thank you | Eppic Pawn Shop', `
     <header>
       <h2>Thanks, ${escapeHtml(first)}</h2>
       <p class="lead">We have your ${option === 'pawn' ? 'loan' : 'sale'} enquiry at about
@@ -565,7 +565,7 @@ export function shopPage(
     )
     .join('');
 
-  return page('Shop — Eppic Pawn Shop', `
+  return page('Shop | Eppic Pawn Shop', `
     ${
       items.length
         ? `<ul class="shop-grid">${listings}</ul>
@@ -603,7 +603,7 @@ export function collectionPage(rules: Rules): string {
   const whatsapp = rules.playbook.whatsapp;
   const text = `Hello, I would like to ask about collection. I have an item at home and cannot bring it in.`;
 
-  return page('Collection — Eppic Pawn Shop', `
+  return page('Collection | Eppic Pawn Shop', `
     <div class="card card-highlight">
       <span class="label">Collection fee</span>
       <div class="price-display price-large price-accent" style="margin:var(--space-2) 0">
@@ -684,7 +684,7 @@ function noQuoteCard(ownerLabel: string, withheld = false): string {
   // passed its accuracy test, or this item had too little recent evidence
   // (valuation roadmap, the public gate). Said plainly, without the figure.
   const why = withheld
-    ? 'We only show automatic estimates once they have been tested for accuracy on items like yours, so for now this one is valued personally — free, and without obligation.'
+    ? "For items like yours, a person sets the estimate. It's free, and you don't have to go ahead."
     : 'We could not price this one automatically.';
   return `<div class="card">
     <h2>${escapeHtml(capitalise(ownerLabel))} will work out your figure</h2>

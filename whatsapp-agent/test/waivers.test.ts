@@ -62,7 +62,7 @@ async function answerUntil(done: RegExp, proof: 'receipt' | 'declaration' | 'non
   for (let turn = 0; turn < 45; turn += 1) {
     const last = transport.to(CUSTOMER).at(-1) ?? '';
     if (done.test(last)) return;
-    if (/proof of ownership/i.test(last) && proof !== 'receipt') await say(CUSTOMER, "I don't have a receipt for it");
+    if (/proof of ownership|proof that the item is yours/i.test(last) && proof !== 'receipt') await say(CUSTOMER, "I don't have a receipt for it");
     else if (/police declaration/i.test(last) && proof === 'none') await say(CUSTOMER, 'I have not been to the police station yet');
     else if (/photo|screenshot/i.test(last)) await say(CUSTOMER, undefined, `md${++counter}`);
     else if (/how much are you hoping/i.test(last)) await say(CUSTOMER, 'not sure');

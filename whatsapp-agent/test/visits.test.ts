@@ -163,14 +163,14 @@ describe('after the figure, on WhatsApp', () => {
       if (/photo|screenshot/i.test(last())) await say();
       else await say('yes');
     }
-    assert.match(last(), /Which would you prefer — bring it in, or we come to you\?/);
+    assert.match(last(), /Which would you prefer: bring it in, or we come to you\?/);
   }
 
   /** The office: the same day is offered first. */
   /** The office is a walk-in: no day or time is asked (Lukas, 11 December 2026). */
   async function atTheOffice(): Promise<void> {
     await say("I'll bring it in");
-    assert.match(last(), /Come in whenever suits you while we're open — no appointment needed\./);
+    assert.match(last(), /Come in whenever suits you while we're open\. You don't need an appointment\./);
   }
 
   /** Collection keeps its booked time: the fee, the address, then a day and a time. */
@@ -227,7 +227,7 @@ describe('after the figure, on WhatsApp', () => {
     assert.match(last(), /What time today\? We can come between 08:00–17:00/);
     await say('2pm');
     const confirmation = last();
-    assert.match(confirmation, /we'll come to you today at about 14:00, at 12 Nelson Mandela Ave, Klein Windhoek/);
+    assert.match(confirmation, /We'll come to you today at about 14:00, at 12 Nelson Mandela Ave, Klein Windhoek/);
     assert.match(confirmation, /Collection fee: N\$70\.00, as agreed/);
     assert.match(confirmation, /subject to final checks and approval/);
     const row = store.db.prepare("SELECT place, address, fee_cents FROM visits WHERE status = 'booked'").get() as { place: string; address: string; fee_cents: number };
@@ -244,8 +244,8 @@ describe('after the figure, on WhatsApp', () => {
     await detailsIn();
     await say('Come to me');
     await say('no');
-    assert.match(transport.to(CUSTOMER).at(-2)!, /welcome to bring it to our office instead/);
-    assert.match(last(), /no appointment needed/);
+    assert.match(transport.to(CUSTOMER).at(-2)!, /welcome to bring it to our shop instead/);
+    assert.match(last(), /You don't need an appointment/);
     assert.equal(visit(), undefined);
   });
 
@@ -289,7 +289,7 @@ describe('after the figure, on WhatsApp', () => {
     await detailsIn();
     await collectionAt('today', '3pm');
     await say('can you do N$4500 instead');
-    assert.match(last(), /for a member of our team to decide/);
+    assert.match(last(), /Someone from our team needs to decide that/);
     assert.equal(visit()!.visit_at, windhoek('2026-12-14T15:00').toISOString(), 'the visit is unchanged');
   });
 
@@ -297,11 +297,11 @@ describe('after the figure, on WhatsApp', () => {
     await approved();
     await detailsIn();
     await collectionAt('today', '3pm');
-    assert.match(last(), /we'll come to you today at about 15:00/);
+    assert.match(last(), /We'll come to you today at about 15:00/);
 
     // A new time on the same day moves it, and the plan starts again.
     await say('can we make it 4pm');
-    assert.match(last(), /we'll come to you today at about 16:00/);
+    assert.match(last(), /We'll come to you today at about 16:00/);
     assert.equal(visit()!.visit_at, windhoek('2026-12-14T16:00').toISOString());
     assert.equal((store.db.prepare("SELECT COUNT(*) AS n FROM visits WHERE status = 'moved'").get() as { n: number }).n, 1);
 

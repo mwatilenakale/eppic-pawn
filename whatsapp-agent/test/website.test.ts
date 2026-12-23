@@ -94,7 +94,7 @@ describe('the landing page', () => {
   test('promotes collection with a quoted fee and no published amount', async () => {
     const {html}=await get('/');
     // Lukas's wording, 11 December 2026 (playbook section 12).
-    assert.match(html,/Visit us—or request assistance at home\./);
+    assert.match(html,/Come to our shop, or we can come to you\./);
     assert.match(html,/We can assess and collect your item in the comfort of your own home within Windhoek\. A collection fee applies and is confirmed before booking\. Outside Windhoek\? Contact us to discuss possible arrangements\./);
     assert.doesNotMatch(html,/N\$\s?\d/);
   });
@@ -109,7 +109,7 @@ describe('the landing page', () => {
       assert.doesNotMatch(html,/confirm the store address|Windhoek only/i);
     }
     assert.match((await get('/visit')).html,/Outside Windhoek\? Contact us to discuss possible arrangements/);
-    assert.match((await get('/visit')).html,/no appointment needed/, 'the office takes walk-ins');
+    assert.match((await get('/visit')).html,/You don(?:'|&#39;)t need an appointment/, 'the office takes walk-ins');
   });
   test('loads nothing from anywhere else', async () => {
     const { html } = await get('/');
@@ -186,7 +186,7 @@ describe('submitting the pre-check', () => {
   test('an unpriced item can continue on the website or optional WhatsApp', async () => {
     const {status,html}=await post('/apply',{category:'tvs',description:'Samsung 55 inch Smart TV'});
     assert.equal(status,200);
-    assert.match(html,/manual estimate/);
+    assert.match(html,/A person needs to value your item/);
     assert.match(html,/action="\/continue"/);
     assert.match(html,/WhatsApp is optional/);
     assert.doesNotMatch(html,/N\$\s?\d/);
@@ -419,7 +419,7 @@ describe('choosing a figure, then signing up', () => {
   test('a stale tab goes back to the start rather than breaking', async () => {
     const { status, html } = await post('/continue', { precheck: 'not-a-real-id', option: 'pawn' });
     assert.equal(status, 404);
-    assert.match(html, /expired/i);
+    assert.match(html, /too old/i);
     assert.match(html, /What do you have/i);
   });
 });

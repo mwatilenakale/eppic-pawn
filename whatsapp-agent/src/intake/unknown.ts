@@ -159,18 +159,18 @@ export class CategoryGate {
 function waiting(owner: string): string {
   return (
     "That's not one of the five things we normally take, so I can't start an application for it myself.\n\n" +
-    `What I can do is put it to ${owner} directly — these are decided one by one, and we do take things off ` +
+    `What I can do is ask ${owner} directly. These are decided one by one, and we do take things that aren't on ` +
     "the list when they're worth it. It has gone across now and I'll message you the moment I hear back."
   );
 }
 
 function waitingAgain(owner: string): string {
-  return `${capitalise(owner)} has it — yours has already gone across, and I'll come straight back to you with an answer.`;
+  return `${capitalise(owner)} has it already. I'll come straight back to you with an answer.`;
 }
 
 function accepted(owner: string): string {
   return (
-    `Good news — ${owner} says we can take a look at it 👍\n\n` +
+    `Good news! ${owner} says we can take a look at it 👍\n\n` +
     "Let's get the details down so it can be priced. Tell me exactly what you have: make, model, and its condition."
   );
 }

@@ -143,7 +143,7 @@ export async function valueCheckerRequest(req: IncomingMessage, res: ServerRespo
     return true;
   }
 
-  const notFound = () => send(res, 404, page('Not found', '<h1>That check has expired</h1><p><a href="/value">Check a value</a></p>', rules.playbook.whatsapp), true);
+  const notFound = () => send(res, 404, page('Not found', '<h1>That check is too old</h1><p><a href="/value">Check a value</a></p>', rules.playbook.whatsapp), true);
 
   const accept = /^\/value\/([a-z0-9]{12})\/accept$/.exec(url.pathname);
   // /go/pawn and /go/sell are the links of the page before this one; still answered for open tabs.
@@ -403,7 +403,7 @@ async function submit(req: IncomingMessage, res: ServerResponse, options: ValueC
     const content = Buffer.from(await photo.arrayBuffer());
     const format = evidenceFormat(content);
     if (photo.size > PHOTOS.bytes || !format || format.type !== 'image') {
-      send(res, 400, formPage(rules, category.slug, 'Photos must be JPEG, PNG or WebP pictures of up to 5 MB each. Your answers are still here — choose the photos again.', values, 'photos'));
+      send(res, 400, formPage(rules, category.slug, 'Photos must be JPEG, PNG or WebP, up to 5 MB each. Your answers are still here. Please choose the photos again.', values, 'photos'));
       return;
     }
     photos.push({ content, format });
@@ -414,7 +414,7 @@ async function submit(req: IncomingMessage, res: ServerResponse, options: ValueC
   const hourAgo = new Date(now.getTime() - 3_600_000).toISOString();
   const mine = (store.db.prepare('SELECT COUNT(*) AS n FROM value_checks WHERE client_hash = ? AND at >= ?').get(client, hourAgo) as { n: number }).n;
   if (mine >= PUBLIC_LIMITS.checksPerHour) {
-    send(res, 429, page('Slow down', `<h1>That's a lot of checks</h1><p class="lead">You've checked ${mine} items in the last hour. Please try again a little later — or ask our team on WhatsApp.</p>`, rules.playbook.whatsapp));
+    send(res, 429, page('Slow down', `<h1>That's a lot of checks</h1><p class="lead">You've checked ${mine} items in the last hour. Please try again in an hour, or message us on WhatsApp.</p>`, rules.playbook.whatsapp));
     return;
   }
   const site = (store.db.prepare('SELECT COUNT(*) AS n FROM value_checks WHERE at >= ?').get(hourAgo) as { n: number }).n;
@@ -434,7 +434,7 @@ async function submit(req: IncomingMessage, res: ServerResponse, options: ValueC
       productKey = answer.product.key;
     } catch {
       // Their answers are kept: the same form comes back, filled in.
-      send(res, 503, formPage(rules, category.slug, 'Something went wrong on our side while checking. Your answers are still here — please try again.', values));
+      send(res, 503, formPage(rules, category.slug, 'Sorry, something went wrong on our side. Your answers are still here. Please try again.', values));
       return;
     }
   }
@@ -660,7 +660,7 @@ ${refresh ? '<p class="muted" data-paused hidden>We\'ve stopped updating this pa
   // answer to a POST, and a plain reload would send that form again. Without
   // scripts, the browser's own refresh does it.
   const head = refresh ? `<noscript><meta http-equiv="refresh" content="${refresh};url=/value/${check.id}"></noscript>` : '';
-  return page(`${label} — value`, `${head}${body}`, rules.playbook.whatsapp, 2, ESTIMATE_STAGE);
+  return page(`${label} | value`, `${head}${body}`, rules.playbook.whatsapp, 2, ESTIMATE_STAGE);
 }
 
 /**
@@ -693,7 +693,7 @@ function waitingCard(options: ValueCheckerOptions, check: CheckRow, review: Revi
       <p class="lead">We haven't valued this exact item recently, so a member of our team is checking it now. This page updates by itself.</p>`);
   } else {
     lines.push(`<h3>Your estimate will follow once reviewed</h3>
-      <p class="lead">Our team hasn't finished reviewing it yet. ${review.phone ? "We'll send it on WhatsApp, and it will appear here," : 'It will appear here'} as soon as it has been — there's no need to keep this page open.</p>`);
+      <p class="lead">Our team is still looking at it. As soon as they're done, ${review.phone ? "we'll send it on WhatsApp and show it here" : 'it will show here'}. You don't need to keep this page open.</p>`);
   }
   if (offerWhatsApp) lines.push(review.phone ? whatsappStep(rules, review, 4) : phoneForm(check, phoneProblem, phoneTyped));
   lines.push(`<p class="muted">Your result stays on this page: <a href="/value/${check.id}">${esc(link)}</a>. Save the link to come back to it — WhatsApp is optional.</p>`);
@@ -810,7 +810,7 @@ function rangeCard(answer: ValuationAnswer): string {
 
 function tooSmall(rules: Rules): string {
   return `<div class="card"><h3>This one is too small for us</h3>
-    <p class="lead">We don't take on loans under ${esc(formatAmount(rules.playbook.loanSizing.minimumLoanCents))} — a small loan is the same work as a big one. If you have something worth more, we'd gladly look at it.</p>
+    <p class="lead">We don't give loans under ${esc(formatAmount(rules.playbook.loanSizing.minimumLoanCents))}. A small loan is as much work as a big one. If you have something worth more, we'd be glad to look at it.</p>
     <a class="btn btn-secondary" href="/value">Check another item</a></div>`;
 }
 

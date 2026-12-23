@@ -91,7 +91,7 @@ test('gaps remain outstanding after submission; remote intake creates no loan or
   const app=await application();
   assert.equal((await post(app.path,{intent:'submit',csrf:app.csrf},app.cookie)).status,303);
   const pending=await fetch(base+app.path,{headers:{cookie:app.cookie}});
-  assert.match(await pending.text(),/Anything still missing is still needed/);
+  assert.match(await pending.text(),/Sent to our team\. If something is still missing, please add it/);
   const plan=buildQuestionPlan(loadRules(),'phones','iphone');
   const answers:Record<string,string>={csrf:app.csrf,intent:'save',visit:'home',collection_fee:'accept',collection_address:'5 Nelson Mandela Ave, Klein Windhoek'};
   for(const q of plan.questions) {
@@ -126,7 +126,7 @@ test('collection is saved only with the fee accepted and an address in Windhoek'
 test('a vehicle is offered the office only, and a forged collection request is refused',async()=>{
   const app=await application();store.db.prepare("UPDATE prechecks SET category_slug='cars', variant=NULL WHERE id=?").run(app.id);
   const form=await (await fetch(base+app.path,{headers:{cookie:app.cookie}})).text();
-  assert.doesNotMatch(form,/value="home"/);assert.match(form,/we don't collect vehicles/);
+  assert.doesNotMatch(form,/value="home"/);assert.match(form,/We don(?:'|&#39;)t collect vehicles/);
   assert.equal((await post(app.path,{csrf:app.csrf,intent:'save',visit:'home',collection_fee:'accept',collection_address:'5 Nelson Mandela Ave'},app.cookie)).status,400);
 });
 test('high-value ownership rules cannot be satisfied by declaration alone',async()=>{
@@ -354,7 +354,7 @@ test('while the price is pending the page never says an offer was accepted', asy
   const id = app.path.split('/').pop()!;
   const read = async () => (await (await fetch(base + app.path, { headers: { cookie: app.cookie } })).text());
   store.db.prepare('UPDATE web_applications SET amount_cents=300000 WHERE id=?').run(id);
-  assert.match(await read(), /Offer accepted and email verified/);
+  assert.match(await read(), /Offer accepted and email confirmed/);
   store.db.prepare('UPDATE web_applications SET amount_cents=0 WHERE id=?').run(id);
   const pending = await read();
   assert.match(pending, /Your price is still pending/);

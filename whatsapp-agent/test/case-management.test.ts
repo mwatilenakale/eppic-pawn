@@ -189,7 +189,7 @@ describe('coming back after days', () => {
     await say('something new');
     assert.equal(items()[0]!.status, 'withdrawn');
     assert.equal(state().categorySlug, null);
-    assert.match(last(), /fresh start/);
+    assert.match(last(), /start again/);
   });
 
   test('a clear new item after the gap needs no question', async () => {
@@ -278,7 +278,7 @@ describe('telling the customer the truth about what is outstanding', () => {
     const details = transport.to(CUSTOMER).at(-3)!;
     assert.doesNotMatch(details, /that's everything/);
     assert.match(details, /Still needed before anything can be agreed/);
-    assert.match(details, /proof of ownership \(receipt, invoice or proof of payment\) — or, only if you have none, a police declaration/);
+    assert.match(details, /proof that the item is yours \(receipt, invoice or proof of payment\)\. Only if you have none: a police declaration/);
   });
 });
 

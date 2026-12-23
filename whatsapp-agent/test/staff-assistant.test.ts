@@ -285,7 +285,7 @@ describe('while a person has the conversation', () => {
     const owner = transport.to(OWNER).length;
     await say(NDAPEWA, 'let me talk to a real person');
     assert.equal(transport.to(OWNER).slice(owner).filter((message) => /Someone needs you/.test(message)).length, 0);
-    assert.doesNotMatch(lastTo(NDAPEWA), /I've asked a member of our team to pick this up/);
+    assert.doesNotMatch(lastTo(NDAPEWA), /I've asked someone from our team to help you/);
   });
 });
 

@@ -119,7 +119,7 @@ export function recordReceipt(
       `${command.reference}* and the agreement goes to the customer to sign.`,
     customerPhone: customer?.phone,
     customerMessage: customer
-      ? `Thank you — we have your ${before.description || 'item'} here with us.\n\n` +
+      ? `Thank you. We have your ${before.description || 'item'} here with us.\n\n` +
         `We will check it over now. ${capitalise(options.ownerLabel)} will come back to you once that is done, and ` +
         'your agreement to sign comes after that.'
       : undefined,

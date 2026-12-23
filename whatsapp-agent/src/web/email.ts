@@ -15,7 +15,7 @@ export function verificationMailer(config: Config, send: typeof fetch = fetch): 
       method: 'POST', signal: AbortSignal.timeout(15000),
       headers: {authorization:`Bearer ${settings.apiKey}`,'content-type':'application/json','idempotency-key':requestId},
       body: JSON.stringify({from:settings.from,to:[to],subject:'Open your private Eppic application',
-        text:`You requested an Eppic item application. Open this one-time link within 30 minutes to verify your email and continue:\n\n${url}\n\nDo not forward this link. Verification does not approve a loan or verify item ownership. If you did not request this, ignore this email.`}),
+        text:`You asked Eppic Pawn Shop for an application. Open this link within 30 minutes to carry on:\n\n${url}\n\nPlease don't send this link to anyone. Opening it does not mean we accept the item or the loan. If you didn't ask for this, you can ignore this email.`}),
     });
     if (!response.ok) throw new Error('Verification email delivery failed');
   };

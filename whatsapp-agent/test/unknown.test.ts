@@ -109,7 +109,7 @@ describe('asking Lukas', () => {
   test('then he is asked, and the customer is told so', async () => {
     await askAboutTheWatch();
 
-    assert.match(transport.to(CUSTOMER).at(-1)!, /put it to our team/i);
+    assert.match(transport.to(CUSTOMER).at(-1)!, /ask our team directly/i);
     assert.match(transport.to(OWNER).at(-1)!, /Can we take this\?/);
     assert.match(transport.to(OWNER).at(-1)!, /Apple Watch/);
     assert.match(transport.to(OWNER).at(-1)!, /ACCEPT|REFUSE/);
@@ -136,7 +136,7 @@ describe('asking Lukas', () => {
     await router.handle(from(CUSTOMER, 'hello?'));
 
     assert.equal(transport.to(OWNER).length, asked, 'he is asked once, not once per nudge');
-    assert.match(transport.to(CUSTOMER).at(-1)!, /our team has it|still waiting on our team/i);
+    assert.match(transport.to(CUSTOMER).at(-1)!, /our team has it|still waiting for our team/i);
     assert.equal(store.pendingCategoryRequests().length, 1);
   });
 

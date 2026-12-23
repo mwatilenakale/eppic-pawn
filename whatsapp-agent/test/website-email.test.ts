@@ -16,7 +16,7 @@ test('email integration sends only an access link and rejects delivery errors',a
   };
   await verificationMailer(config,send)!({to:'customer@example.test',url:'https://example.test/application/access/fixture',requestId:'fixture-id'});
   assert.deepEqual(payload?.to,['customer@example.test']);
-  assert.match(String(payload?.text),/one-time link within 30 minutes/);
+  assert.match(String(payload?.text),/Open this link within 30 minutes to carry on/);
   assert.doesNotMatch(String(payload?.text),/fixture-key/);
   await assert.rejects(verificationMailer(config,async()=>new Response('',{status:503}))!({to:'customer@example.test',url:'https://example.test',requestId:'fixture'}),/delivery failed/);
 });
