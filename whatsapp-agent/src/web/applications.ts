@@ -134,7 +134,7 @@ function collectable(store: Store, rules: Rules, app: Application): boolean {
  */
 function visitChoice(store: Store, rules: Rules, app: Application, draft?: FormDraft): string {
   const fee = formatAmount(rules.playbook.collectionService.feeCents);
-  const office = `<option value="shop">Bring it to our office for final checks</option>`;
+  const office = `<option value="shop">Bring it to our shop so we can check it</option>`;
   if (!collectable(store, rules, app)) {
     return `<label class="input-label" for="visit">How would you like to do the final checks?</label><select class="input" name="visit" id="visit">${office}</select><p>We check vehicles at our shop. We don't collect vehicles.</p>`;
   }

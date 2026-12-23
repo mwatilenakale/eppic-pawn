@@ -377,7 +377,7 @@ describe('the public Value Checker', () => {
     assert.match(page, /Our team is checking your figure|Our team will review this when we're open/);
     assert.doesNotMatch(page, /Estimated current market value/, 'no figure before Lukas');
     assert.doesNotMatch(page, /N\$\d/);
-    assert.match(page, /Save the link to come back to it — WhatsApp is optional\./);
+    assert.match(page, /Save the link to come back to it\. You don(?:'|&#39;)t have to use WhatsApp\./);
     assert.equal(calls.n, 1);
 
     // Lukas has it: the proposal, the commands, the buttons.

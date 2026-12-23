@@ -372,7 +372,7 @@ async function submit(req: IncomingMessage, res: ServerResponse, options: ValueC
   }
   const posted = await readPosted(req);
   if (posted === 'bad-type') { send(res, 403, page('Not allowed', '<h1>Please use the form on our website</h1><p><a href="/value">Value Checker</a></p>', rules.playbook.whatsapp)); return; }
-  if (posted === 'too-large') { send(res, 413, page('Too large', `<h1>Those photos are too large</h1><p class="lead">Please send up to ${PHOTOS.most} photos of up to 5 MB each. Use your browser's Back button — your answers are still in the form.</p>`, rules.playbook.whatsapp)); return; }
+  if (posted === 'too-large') { send(res, 413, page('Too large', `<h1>Those photos are too large</h1><p class="lead">Please send up to ${PHOTOS.most} photos of up to 5 MB each. Go back one page. Your answers are still there.</p>`, rules.playbook.whatsapp)); return; }
   const form = posted.fields;
 
   const category = rules.category(form.get('category') ?? '');
@@ -696,7 +696,7 @@ function waitingCard(options: ValueCheckerOptions, check: CheckRow, review: Revi
       <p class="lead">Our team is still looking at it. As soon as they're done, ${review.phone ? "we'll send it on WhatsApp and show it here" : 'it will show here'}. You don't need to keep this page open.</p>`);
   }
   if (offerWhatsApp) lines.push(review.phone ? whatsappStep(rules, review, 4) : phoneForm(check, phoneProblem, phoneTyped));
-  lines.push(`<p class="muted">Your result stays on this page: <a href="/value/${check.id}">${esc(link)}</a>. Save the link to come back to it — WhatsApp is optional.</p>`);
+  lines.push(`<p class="muted">Your result stays on this page: <a href="/value/${check.id}">${esc(link)}</a>. Save the link to come back to it. You don't have to use WhatsApp.</p>`);
   if (stage === 'closed') lines.push(`<h4>Our hours</h4>${officeDetails(rules)}`);
   return `<div class="card">${lines.join('\n')}</div>`;
 }
