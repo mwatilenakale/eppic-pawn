@@ -22,7 +22,7 @@ export function mediaKeyFromEnv(env: NodeJS.ProcessEnv = process.env): Buffer {
   const hex = env['EPPIC_MEDIA_KEY'];
   if (!hex) {
     throw new MediaKeyError(
-      'EPPIC_MEDIA_KEY is not set. Generate one with `openssl rand -hex 32` — customer ID photos are not stored unencrypted.',
+      'EPPIC_MEDIA_KEY is not set. Generate one with `openssl rand -hex 32`. Customer ID photos are not stored unencrypted.',
     );
   }
   if (!/^[0-9a-f]{64}$/i.test(hex)) {

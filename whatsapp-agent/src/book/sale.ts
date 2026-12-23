@@ -118,10 +118,10 @@ export class Sales {
       : `The loan status is "${status}", not forfeited.`);
     findings.push(gracePassed
       ? `Grace ended on ${graceEnds}; today is ${today}.`
-      : `Grace ${graceEnds ? `ends ${graceEnds}` : 'has no recorded end date'} — not yet passed (today is ${today}).`);
+      : `Grace ${graceEnds ? `ends ${graceEnds}` : 'has no recorded end date'}. Not yet passed (today is ${today}).`);
     findings.push(unpaid
       ? 'The loan is not recorded as paid.'
-      : 'The loan is recorded as PAID — this item belongs to the customer.');
+      : 'The loan is recorded as PAID. This item belongs to the customer.');
 
     return { forfeited, gracePassed, unpaid, findings, sellable: forfeited && gracePassed && unpaid };
   }
@@ -185,7 +185,7 @@ export class Sales {
       basis.sellable
         ? `Reply *SELL OK ${reference}* to authorise the sale, or *SELL NO ${reference}* to keep it.`
         : '*The records do not support a sale yet.* Nothing has been authorised. '
-          + `If you believe they are wrong, reply *SELL OK ${reference}* and say why — it will be recorded as your call.`,
+          + `If you believe they are wrong, reply *SELL OK ${reference}* and say why. It will be recorded as your call.`,
       '',
       'Authorising does not list it. It creates a job for staff to photograph the item first.',
     ].join('\n');

@@ -85,7 +85,7 @@ const THEME_SERVED = THEME
   .trim();
 
 export function page(title: string, body: string, whatsapp: string, step?: number, hero = '', structuredData = ''): string {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(title)}</title><meta name="description" content="Eppic Pawn Shop, Windhoek — cash against cars, phones, laptops, TVs and consoles."><meta name="color-scheme" content="dark">${structuredData}<style>${THEME_SERVED}</style></head><body><div class="container page-enter">${siteNav()}${hero}${step ? stepBar(step) : ''}${body}<footer>${escapeHtml(BUSINESS.name)} t/a ${escapeHtml(BUSINESS.tradingAs)} · ${escapeHtml(BUSINESS.place)}<br>WhatsApp ${escapeHtml(whatsapp)}<br><a href="/application/login">Return to application</a><br><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/data-deletion">Delete my data</a></footer></div></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(title)}</title><meta name="description" content="Eppic Pawn Shop, Windhoek. Cash against cars, phones, laptops, TVs and consoles."><meta name="color-scheme" content="dark">${structuredData}<style>${THEME_SERVED}</style></head><body><div class="container page-enter">${siteNav()}${hero}${step ? stepBar(step) : ''}${body}<footer>${escapeHtml(BUSINESS.name)} t/a ${escapeHtml(BUSINESS.tradingAs)} · ${escapeHtml(BUSINESS.place)}<br>WhatsApp ${escapeHtml(whatsapp)}<br><a href="/application/login">Return to application</a><br><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/data-deletion">Delete my data</a></footer></div></body></html>`;
 }
 
 /**
@@ -125,7 +125,7 @@ function categoryCard(category: Rules['categories'][number]): string {
 export function landingPage(rules: Rules, publicBaseUrl: string): string {
   const categories = rules.categories.map(categoryCard).join('');
 
-  return page(`${BUSINESS.tradingAs} — what is your item worth?`, `
+  return page(`${BUSINESS.tradingAs} | What is your item worth?`, `
     <header>
       ${/* The stage above carries the page's h1: "What is your item worth?" */ ''}
       <span class="label">${escapeHtml(BUSINESS.tradingAs)} &middot; ${escapeHtml(BUSINESS.place)}</span>
@@ -144,11 +144,11 @@ export function landingPage(rules: Rules, publicBaseUrl: string): string {
     <div class="card">
       <h2>What you'll see</h2>
       <ul class="plain">
-        <li><strong>Estimated current market value</strong> — what it's worth second-hand.</li>
-        <li><strong>Estimated pawn loan</strong> — borrow against it, and keep it.</li>
-        <li><strong>Estimated purchase offer</strong> — sell it to us for more cash now.</li>
+        <li><strong>Estimated current market value</strong>: what it's worth second-hand.</li>
+        <li><strong>Estimated pawn loan</strong>: borrow against it, and keep it.</li>
+        <li><strong>Estimated purchase offer</strong>: sell it to us for more cash now.</li>
       </ul>
-      <p class="muted" style="margin-top:var(--space-4)">Where we haven't valued your item recently, ${escapeHtml(rules.playbook.ownerLabel)} checks the figure first —
+      <p class="muted" style="margin-top:var(--space-4)">Where we haven't valued your item recently, ${escapeHtml(rules.playbook.ownerLabel)} checks the figure first,
       usually within minutes while we're open. Every figure is preliminary: the final amount follows the inspection and approval.</p>
       <a class="btn btn-primary" href="/value">Check my item’s value</a>
     </div>
@@ -156,10 +156,10 @@ export function landingPage(rules: Rules, publicBaseUrl: string): string {
     <div class="card">
       <h2>How it works</h2>
       <ul class="plain">
-        <li>Check your item’s value — free, with no ID or documents.</li>
+        <li>Check your item’s value. It's free, and you don't need ID or documents.</li>
         <li>Accept the preliminary offer, then add your ID and proof of ownership on this website.</li>
         <li>Bring the item in during opening hours, or we come to you within Windhoek. Staff check ownership and inspect it before ${escapeHtml(rules.playbook.ownerLabel)} approves the final amount.</li>
-        <li>Once it is checked and approved, you sign on your phone and take the cash — the same day if everything is complete.</li>
+        <li>Once it is checked and approved, you sign on your phone and take the cash. That can be the same day if everything is complete.</li>
       </ul>
     </div>
 
@@ -430,7 +430,7 @@ function chooseOrMessage(
   return `<div class="card" id="choose">
       <h2>Which would you like?</h2>
       <p class="muted" style="margin-bottom:var(--space-4)">Pick one to carry on. We will ask for your name,
-      phone number and email on the next screen — nothing before that. WhatsApp is optional.</p>
+      phone number and email on the next screen, not before. WhatsApp is optional.</p>
       ${option('pawn', 'Pawn it, keep it', 'A loan against the item. Pay it back with interest and the item is yours again.', quote?.loanCents ?? 0, 'btn-primary')}
       ${option('sell', 'Sell it to us', 'More cash now, and the item becomes ours.', quote?.buyNowCents ?? 0, 'btn-success')}
     </div>
@@ -609,7 +609,7 @@ export function collectionPage(rules: Rules): string {
       <div class="price-display price-large price-accent" style="margin:var(--space-2) 0">
         ${escapeHtml(formatAmount(service.feeCents))}
       </div>
-      <p class="muted">Within Windhoek. Quoted and confirmed with you before booking — never asked for at your door.</p>
+      <p class="muted">Within Windhoek. Quoted and confirmed with you before booking. We never ask for it at your door.</p>
       <p class="muted">${escapeHtml(rules.playbook.website.outsideWindhoek)}</p>
     </div>
 
@@ -618,7 +618,7 @@ export function collectionPage(rules: Rules): string {
       <ul class="plain">
         <li>${escapeHtml(service.largestItem)}</li>
         <li>Phones, laptops, consoles and smaller televisions are straightforward.</li>
-        ${service.vehiclesExcluded ? '<li class="warn">Vehicles cannot be collected — you bring those in yourself.</li>' : ''}
+        ${service.vehiclesExcluded ? `<li class="warn">We can't collect vehicles. Please bring those in yourself.</li>` : ''}
       </ul>
       <p class="muted" style="margin-top:var(--space-4)">We have no truck, so this is what fits in a car. If
       you are not sure whether yours does, ask before you pay for anything.</p>
@@ -674,8 +674,8 @@ function tooSmallCard(quote: PrecheckQuote): string {
       ${escapeHtml(formatAmount(quote.loanCents))}, and we don't take on loans under
       ${escapeHtml(formatAmount(quote.minimumLoanCents))}. A small loan is the same amount of work as a big
       one, so we would not be doing you any favours at that size.</p>
-    <p class="muted" style="margin-top:var(--space-4)">If you have something worth more — a car,
-      a laptop, a newer phone — we would be glad to look at that instead.</p>
+    <p class="muted" style="margin-top:var(--space-4)">If you have something worth more, like a car,
+      a laptop or a newer phone, we would be glad to look at that instead.</p>
   </div>`;
 }
 

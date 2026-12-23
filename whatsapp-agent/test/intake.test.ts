@@ -1196,8 +1196,8 @@ describe('a document added to the playbook is actually asked for', () => {
   const withRequirements = (extraDocument: string, extraConfirmation?: string) => {
     const source = readFileSync(defaultRulesPaths().playbook, 'utf8');
     let edited = source.replace(
-      '- Police declaration of ownership — only if there is no proof of ownership',
-      `- Police declaration of ownership — only if there is no proof of ownership\n- ${extraDocument}`,
+      '- Police declaration of ownership: only if there is no proof of ownership',
+      `- Police declaration of ownership: only if there is no proof of ownership\n- ${extraDocument}`,
     );
     if (extraConfirmation) {
       edited = edited.replace(
@@ -1211,7 +1211,7 @@ describe('a document added to the playbook is actually asked for', () => {
   };
 
   test('a new document gets its own photo request and its own kind', () => {
-    const edited = withRequirements('Proof of address — a utility bill or a bank statement, under three months old');
+    const edited = withRequirements('Proof of address: a utility bill or a bank statement, under three months old');
     const photos = buildQuestionPlan(edited, 'phones', 'iphone').questions.filter((q) => q.kind === 'photo');
 
     const asked = photos.find((question) => question.photoKind === 'proof-of-address');
@@ -1221,9 +1221,9 @@ describe('a document added to the playbook is actually asked for', () => {
     assert.equal(asked.optional, false, 'a document he listed is required, like the others');
   });
 
-  test('the kind survives him rewording the explanation after the dash', () => {
+  test('the kind survives him rewording the explanation after the colon (or the old dash)', () => {
     // Otherwise photos already stored under the old kind would be orphaned.
-    const first = withRequirements('Proof of address — a utility bill, under three months old');
+    const first = withRequirements('Proof of address: a utility bill, under three months old');
     const second = withRequirements('Proof of address — a bank statement or a municipal bill, recent');
     const kindOf = (rules: ReturnType<typeof loadRules>) =>
       buildQuestionPlan(rules, 'phones', 'iphone').questions.find((q) => /address/i.test(q.ask))?.photoKind;

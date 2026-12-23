@@ -237,7 +237,7 @@ describe('his figure, worked out for a different item', () => {
     const unstated = (await ask('MacBook Pro i5 8GB RAM 256GB good'))!;
     assert.ok(unstated.valuation.verifiedOn);
     assert.ok(unstated.valuation.workings.some((line) => /Verified for: MacBook Pro i5 8GB RAM 256GB 2020/.test(line)));
-    assert.ok(unstated.valuation.workings.some((line) => /Year not stated — the verified one was 2020/.test(line)));
+    assert.ok(unstated.valuation.workings.some((line) => /Year not stated\. The verified one was 2020/.test(line)));
   });
 
   test('a charger never multiplies the loan, and nothing is offered above the value', () => {

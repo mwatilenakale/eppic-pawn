@@ -208,7 +208,7 @@ export function valueCheckerSection(rules: Rules): string {
     <span class="label">Free value check</span>
     <h2>What would you like to value?</h2>
     <p class="lead">Choose your item. You'll see its estimated current market value, what you could borrow against it,
-    and our estimated purchase offer — free, and without obligation. No ID or documents are needed for an estimate.</p>
+    and our estimated purchase offer. It's free, and you don't have to go ahead. No ID or documents are needed for an estimate.</p>
     <ul class="category-grid" style="margin-top:var(--space-4)">${cards}</ul>
   </div>`;
 }
@@ -236,7 +236,7 @@ const SUBMIT_SCRIPT_HASH = `'sha256-${createHash('sha256').update(SUBMIT_SCRIPT)
 
 /** "as new — no marks" → "As new: no marks". The letter is ours; a customer picks words. */
 const plainGrade = (grade: Grade) => {
-  const label = GRADE_LABELS[grade].replace(' — ', ': ');
+  const label = GRADE_LABELS[grade];
   return label.charAt(0).toUpperCase() + label.slice(1);
 };
 
@@ -261,7 +261,7 @@ ${mark(`${fields}
 <input class="input" id="photos" name="photos" type="file" accept="image/jpeg,image/png,image/webp" multiple>`)}
 <p class="muted">Photos help our team check your figure. Never photograph an ID, a password or a code for this.</p>
 <button class="btn btn-primary" type="submit" data-busy="Checking your item…">${values['model'] || values['make'] ? 'Check again' : 'Check my item’s value'}</button>
-<p class="muted" data-status hidden role="status">Checking your item — this can take up to a minute. Please keep this page open.</p>
+<p class="muted" data-status hidden role="status">Checking your item. This can take up to a minute. Please keep this page open.</p>
 <p class="muted">Free and non-binding. No ID, documents or contact details are needed for an estimate.</p>
 </form>`;
 }
@@ -627,7 +627,7 @@ async function resultPage(options: ValueCheckerOptions, check: CheckRow, phonePr
   if (source.kind === 'researching') {
     refresh = 4;
     main = `<div class="card"><h3>Checking current prices…</h3>
-      <p class="lead">We haven't valued this exact item recently, so we're looking up recent second-hand prices now. This usually takes about 30 seconds — this page updates by itself.</p></div>`;
+      <p class="lead">We haven't valued this exact item recently, so we're looking up recent second-hand prices now. This usually takes about 30 seconds. This page updates by itself.</p></div>`;
   } else if (source.kind === 'verified') {
     main = source.figures.loanCents < minimum ? tooSmall(rules) : figuresCard(source.figures, 'Worked out from a recent valuation verified by our team, for the condition and accessories you gave.') + acceptCard(check, rules);
   } else if (source.kind === 'range') {
@@ -822,11 +822,11 @@ function acceptCard(check: CheckRow, rules: Rules): string {
   return `<form class="card" method="get" action="/value/${check.id}/accept">
     <h3>Happy with this?</h3>
     <fieldset><legend>How would you like to go ahead?</legend>
-      <label class="choice"><input type="radio" name="option" value="pawn" required checked> Pawn it — borrow against it and keep ownership</label>
-      <label class="choice"><input type="radio" name="option" value="sell" required> Sell it to us — more cash now</label>
+      <label class="choice"><input type="radio" name="option" value="pawn" required checked> Pawn it: borrow against it and keep ownership</label>
+      <label class="choice"><input type="radio" name="option" value="sell" required> Sell it to us: more cash now</label>
     </fieldset>
     <button class="btn btn-primary" type="submit">Accept preliminary offer</button>
-    <p class="muted">Next we ask for your name, phone and email, then your ID and proof of ownership. Accepting does not guarantee the final amount or approve the transaction — the item still has its final inspection and ${esc(rules.playbook.ownerLabel)}'s approval.</p>
+    <p class="muted">Next we ask for your name, phone and email, then your ID and proof of ownership. Accepting does not guarantee the final amount or approve the transaction. The item still has its final inspection and ${esc(rules.playbook.ownerLabel)}'s approval.</p>
   </form>`;
 }
 

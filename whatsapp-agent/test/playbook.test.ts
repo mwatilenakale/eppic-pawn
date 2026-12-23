@@ -65,7 +65,7 @@ describe('playbook loader', () => {
   test('reads the documents required on every loan', () => {
     const requirements = rules.playbook.requirements.join(' | ').toLowerCase();
     // Clear photos for ordinary items; a certified copy for a vehicle (11 December 2026).
-    assert.match(requirements, /^id — clear photos of it are enough; for a vehicle, a certified copy/);
+    assert.match(requirements, /^id: clear photos of it are enough\. for a vehicle, a certified copy/);
     assert.match(requirements, /proof of ownership/);
     assert.match(requirements, /signed agreement/);
     assert.match(requirements, /police declaration/);

@@ -121,7 +121,7 @@ test('the worksheet lists what to verify for this item: no and not sure answers,
   assert.match(html, /What to verify for this item/);
   assert.match(html, /the customer said <strong>not sure<\/strong>/);
   assert.match(html, /the customer said <strong>no<\/strong>/);
-  assert.match(html, /copy of ID — still to come/);
+  assert.match(html, /copy of ID: still to come/);
   assert.ok(html.indexOf('What to verify') < html.indexOf('<fieldset>'), 'above the checks, where it is read first');
   blind(html);
 });

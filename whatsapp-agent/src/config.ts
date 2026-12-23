@@ -44,7 +44,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 
   const mediaKeyHex = required(
     'EPPIC_MEDIA_KEY',
-    'Generate one with `openssl rand -hex 32` and keep it out of the repository — it decrypts customer ID photos.',
+    'Generate one with `openssl rand -hex 32` and keep it out of the repository. It decrypts customer ID photos.',
   );
   if (!/^[0-9a-f]{64}$/i.test(mediaKeyHex)) {
     throw new ConfigError('EPPIC_MEDIA_KEY must be 64 hex characters (32 bytes).');
@@ -88,7 +88,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     whatsapp: {
       token: metaRequired('WHATSAPP_TOKEN', 'This is the permanent access token from the Meta app.'),
       phoneNumberId: metaRequired('WHATSAPP_PHONE_NUMBER_ID', 'Found under WhatsApp > API Setup in the Meta dashboard.'),
-      appSecret: metaRequired('WHATSAPP_APP_SECRET', 'Meta app secret — used to verify that webhooks really come from Meta.'),
+      appSecret: metaRequired('WHATSAPP_APP_SECRET', 'Meta app secret. Used to verify that webhooks really come from Meta.'),
       verifyToken: metaRequired('WHATSAPP_VERIFY_TOKEN', 'Any string you choose; paste the same one into the Meta webhook setup.'),
     },
     ownerPhone: normalizePhone(required('OWNER_PHONE', "Lukas's WhatsApp number, e.g. 081 555 0100.")),

@@ -178,7 +178,7 @@ export function signingPage(contract: Contract, options: { error?: string } = {}
       <p class="meta">${escapeHtml(BUSINESS.tradingAs)} · Contract ${escapeHtml(contract.number)}</p>
       ${summary}
       <p class="notice">Signing does not hand over your item. Bring the item and your documents to
-      ${escapeHtml(BUSINESS.place.split(',')[0]!)} — the loan starts when you hand it over.</p>
+      ${escapeHtml(BUSINESS.place.split(',')[0]!)}. The loan starts when you hand it over.</p>
     </div>
 
     <div class="card">${contract.body_html}</div>
@@ -209,7 +209,7 @@ export function signingPage(contract: Contract, options: { error?: string } = {}
 export function signedPage(contract: Contract, whatsapp: string): string {
   return page(`Contract ${contract.number} signed`, `
     <div class="card">
-      <h1>Signed — thank you</h1>
+      <h1>Signed. Thank you</h1>
       <p class="meta">${escapeHtml(BUSINESS.tradingAs)} · Contract ${escapeHtml(contract.number)}</p>
       <p class="done">Signed by ${escapeHtml(contract.signed_name ?? '')} on
       ${escapeHtml((contract.signed_at ?? '').slice(0, 10))}.</p>

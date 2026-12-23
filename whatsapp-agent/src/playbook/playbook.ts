@@ -545,7 +545,7 @@ function readHowToCheck(path: string, block: string): { phrase: string; advice: 
 
 export class PlaybookError extends Error {
   constructor(path: string, detail: string) {
-    super(`Cannot read business rules from ${path}: ${detail}. Fix the document — rules are never defaulted in code.`);
+    super(`Cannot read business rules from ${path}: ${detail}. Fix the document. Rules are never defaulted in code.`);
     this.name = 'PlaybookError';
   }
 }

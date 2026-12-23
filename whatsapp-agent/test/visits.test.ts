@@ -258,7 +258,7 @@ describe('after the figure, on WhatsApp', () => {
     await detailsIn('Sell it');
     assert.match(transport.to(OWNER).join('\n'), new RegExp(`${reference}: the customer chose to \\*sell\\* it`));
     await atTheOffice();
-    assert.match(transport.to(OWNER).join('\n'), new RegExp(`${reference}: .* will bring it to the office during opening hours to \\*sell\\* it — a walk-in, no appointment`));
+    assert.match(transport.to(OWNER).join('\n'), new RegExp(`${reference}: .* will bring it to the office during opening hours to \\*sell\\* it\\. A walk-in, no appointment`));
     assert.equal(visit(), undefined, 'a walk-in books nothing');
   });
 
@@ -267,7 +267,7 @@ describe('after the figure, on WhatsApp', () => {
     await detailsIn();
     await atTheOffice();
     const walkIn = last();
-    assert.match(walkIn, /Where: 11 Delius Street, Windhoek West, Windhoek — https:\/\/maps\.google\.com\/\?q=11%20Delius/);
+    assert.match(walkIn, /Where: 11 Delius Street, Windhoek West, Windhoek\. Map: https:\/\/maps\.google\.com\/\?q=11%20Delius/);
     assert.match(walkIn, /Open: Monday–Saturday 08:00–17:00; closed Sundays and public holidays\./);
     assert.match(walkIn, /Bring:\n• /);
     assert.match(walkIn, new RegExp(`\\*${reference}\\*`));

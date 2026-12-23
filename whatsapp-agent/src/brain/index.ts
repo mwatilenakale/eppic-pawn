@@ -457,7 +457,7 @@ export function createBrain(options: Omit<BrainOptions, 'apiKey'> & { apiKey: st
     return null;
   }
   if (!options.apiKey) {
-    log('ai.conversation', { enabled: false, why: 'OPENAI_API_KEY not set — replies are scripted' });
+    log('ai.conversation', { enabled: false, why: 'OPENAI_API_KEY not set, so replies are scripted' });
     return null;
   }
   const brain = new ConversationBrain({ ...options, apiKey: options.apiKey, model: options.model ?? process.env['OPENAI_CHAT_MODEL'] ?? undefined });

@@ -349,10 +349,10 @@ now said it himself, so the marker is gone.
 
 Documents to bring:
 
-- ID — clear photos of it are enough; for a vehicle, a certified copy
+- ID: clear photos of it are enough. For a vehicle, a certified copy
 - Proof of ownership
 - Signed agreement
-- Police declaration of ownership — only if there is no proof of ownership
+- Police declaration of ownership: only if there is no proof of ownership
 
 **When.** No ID or document is asked for to give an estimate or a
 preliminary offer — those come from the item photos and its specifications.
@@ -536,12 +536,12 @@ the same ask-twice-then-carry-the-gap rule applies as for any document.
   windscreen)
 
 **Phones (iPhone / Android)**
-- battery: a screenshot of the battery health screen — on an iPhone,
-  Settings > Battery > Battery Health; on Android, the battery section in
+- battery: a screenshot of the battery health screen. On an iPhone:
+  Settings > Battery > Battery Health. On Android: the battery section in
   Settings or the phone's own diagnostics
 - model-screen: a screenshot of the settings screen showing the exact model
   and the storage size
-- imei: a photo of the IMEI — dial `*#06#` and photograph what comes up
+- imei: a photo of the IMEI. Dial `*#06#` and photograph what comes up
 
 **TVs**
 - back-label: a photo of the back of the TV, close enough to read the model
@@ -550,7 +550,7 @@ the same ask-twice-then-carry-the-gap rule applies as for any document.
   straight on
 
 **Laptops**
-- specs-screen: a screenshot of the system information — model, processor,
+- specs-screen: a screenshot of the system information: model, processor,
   memory and storage
 - underside-label: a photo of the label underneath the laptop showing the
   model and serial number
@@ -666,7 +666,7 @@ simply gets no hint, which is the behaviour before this existed.
 - managed by your organisation: It shows as a notice in Settings, usually at
   the very top or under About phone. A work or school phone often has one.
 - under finance: Check whether you are still paying it off on an account or a
-  contract — a shop account, a network contract, or a bank plan. Your last
+  contract: a shop account, a network contract, or a bank plan. Your last
   statement or the shop you bought it from will say.
 - paid off: Check whether anything is still owed on it to a shop, a bank or a
   network.

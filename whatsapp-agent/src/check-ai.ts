@@ -49,13 +49,13 @@ async function main(): Promise<number> {
 
   if (!key) {
     console.log('  No OPENAI_API_KEY found.\n');
-    console.log('  This is not broken — the agent works without it. It asks you for the');
+    console.log('  This is not broken. The agent works without it. It asks you for the');
     console.log('  amount instead of suggesting one.\n');
     console.log('  To add it: put OPENAI_API_KEY=sk-... in whatsapp-agent/.env');
     console.log('  (that file is git-ignored), then run this again.\n');
     console.log('  If you did add it to .env and are seeing this, the likely cause is that');
-    console.log('  you ran `node src/check-ai.ts` directly instead of `npm run check-ai` —');
-    console.log('  only the npm script loads .env.\n');
+    console.log('  you ran `node src/check-ai.ts` directly instead of `npm run check-ai`.');
+    console.log('  Only the npm script loads .env.\n');
     return 1;
   }
 
@@ -74,7 +74,7 @@ async function main(): Promise<number> {
     return 1;
   }
   if (!key.startsWith('sk-')) {
-    console.log('\n  That does not look like an OpenAI key — they begin "sk-".\n');
+    console.log('\n  That does not look like an OpenAI key. They begin "sk-".\n');
     return 1;
   }
   if (key.length < 40) {
@@ -96,7 +96,7 @@ async function main(): Promise<number> {
     });
 
     if (response.status === 401) {
-      console.log('  401 Unauthorized — OpenAI does not recognise this key.\n');
+      console.log('  401 Unauthorized. OpenAI does not recognise this key.\n');
       console.log('  Usually: a character lost in copying, or the key was revoked or');
       console.log('  rotated. Make a fresh one at platform.openai.com/api-keys.\n');
       // Only bites inside a sandbox whose egress runs through a proxy, which
@@ -113,17 +113,17 @@ async function main(): Promise<number> {
     }
     if (response.status === 429) {
       const body = await response.text();
-      console.log('  429 — the key is valid but the account is rate limited or out of credit.\n');
+      console.log('  429: the key is valid but the account is rate limited or out of credit.\n');
       if (/insufficient_quota|billing/i.test(body)) {
         console.log('  This says insufficient quota. A new OpenAI account has no balance');
-        console.log('  until you add money — the key is correct and will start working as');
+        console.log('  until you add money. The key is correct and will start working as');
         console.log('  soon as you do. Add credit at platform.openai.com/settings/billing.\n');
         console.log('  Nothing in the code needs changing.\n');
       }
       return 1;
     }
     if (!response.ok) {
-      console.log(`  ${response.status} — ${(await response.text()).slice(0, 200)}\n`);
+      console.log(`  ${response.status}: ${(await response.text()).slice(0, 200)}\n`);
       return 1;
     }
 
@@ -192,13 +192,13 @@ async function main(): Promise<number> {
   console.log(`  Assessed value      ${formatAmount(valuation.assessedValueCents)}`);
   console.log(`  Pawn loan           ${formatAmount(valuation.suggestedLoanCents)}`);
   console.log(`  Buy outright        ${formatAmount(valuation.buyNowCents)}`);
-  if (valuation.belowMinimum) console.log('  (under the playbook minimum — the shop would decline)');
+  if (valuation.belowMinimum) console.log('  (under the playbook minimum, so the shop would decline)');
   console.log(`\n  Formula: ${valuation.formula}`);
   console.log('\n  Those figures come from the playbook\'s own arithmetic, in code, applied');
   console.log('  to the figures above. The model supplied evidence; it did not decide');
   console.log('  what the shop lends, and it cannot.');
 
-  heading('Working — and one thing to understand about those numbers');
+  heading('Working. One thing to understand about those numbers');
   console.log('  The valuation AI is live. The agent will now suggest an amount');
   console.log('  instead of asking you for one, and every figure still waits for');
   console.log('  your approval before it reaches a customer.\n');
@@ -209,7 +209,7 @@ async function main(): Promise<number> {
   if (cited.length) {
     console.log('  Note what the sources above say. Names like "Facebook Marketplace,');
     console.log('  Windhoek" are the model\'s description of the KIND of sale it has in');
-    console.log('  mind — not listings it looked up. Nothing here searched the web;');
+    console.log('  mind, not listings it looked up. Nothing here searched the web;');
     console.log('  there is no search tool in this system yet. These are informed');
     console.log('  guesses from training data, which is why the prompt tells it to be');
     console.log('  conservative and why the lowest one sizes the loan.\n');

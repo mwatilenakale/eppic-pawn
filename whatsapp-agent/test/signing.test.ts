@@ -243,7 +243,7 @@ describe('the signing page over HTTP', () => {
         body: new URLSearchParams({ name: 'Test Customer', idNumber: '90010100123', signature: SIGNATURE }).toString(),
       });
       assert.equal(signed.status, 200);
-      assert.match(await signed.text(), /Signed — thank you/);
+      assert.match(await signed.text(), /Signed\. Thank you/);
 
       const contract = httpStore.contractByToken(issued.contract.token)!;
       assert.equal(contract.status, 'signed');
@@ -251,7 +251,7 @@ describe('the signing page over HTTP', () => {
       assert.equal(httpStore.balance(contract.loan_id!), contract.total_due_cents);
 
       // Revisiting the link shows the signed copy, not the form.
-      assert.match(await (await fetch(url)).text(), /Signed — thank you/);
+      assert.match(await (await fetch(url)).text(), /Signed\. Thank you/);
 
       // Both parties heard about it over WhatsApp.
       await new Promise((resolve) => setTimeout(resolve, 50));

@@ -57,7 +57,7 @@ function shell(body: string): string {
   // cheap Android puts dark text in a dark note box. The hire fills this in on
   // a phone. `robots` matches the dashboard — the link is already
   // token-gated and sent with no-store, but a staff page should say so too.
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Inspections — Eppic</title><meta name="robots" content="noindex, nofollow"><meta name="color-scheme" content="dark"><style>${THEME}
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Inspections | Eppic</title><meta name="robots" content="noindex, nofollow"><meta name="color-scheme" content="dark"><style>${THEME}
   main{max-width:760px;margin:auto;padding:var(--space-6)} fieldset,.card{padding:var(--space-4);margin:var(--space-4) 0;border:1px solid var(--border-subtle);border-radius:var(--radius-md)} textarea{display:block;width:100%;min-height:72px} label{display:inline-block;margin:var(--space-2)} .error{color:var(--danger)} .how{margin:0 0 var(--space-3);color:var(--text-muted,#9aa0a6)}
   </style></head><body><main>${body}</main></body></html>`;
 }
@@ -69,7 +69,7 @@ export function inspectionQueuePage(root: string, token: string, name: string, w
       ? `<form method="post" action="${root}/claim">${hidden('csrf', token)}${hidden('jobId', job.id)}<button>Take this job</button></form>`
       : job.claimedBy && mine.some((entry) => entry.id === job.id) ? `<a href="${root}/job/${job.id}">Open worksheet</a>` : ''}</article>`;
   };
-  return shell(`<h1>Inspections</h1><p>${safe(name)} · This screen approves nothing. Lukas decides over WhatsApp.</p>${error ? `<p role="alert" class="error">${safe(error)}</p>` : ''}<h2>Waiting — oldest first</h2>${waiting.map(row).join('') || '<p>No jobs waiting.</p>'}<h2>My jobs</h2>${mine.map(row).join('') || '<p>No jobs in hand.</p>'}<h2>With someone else</h2>${others.map(row).join('') || '<p>None.</p>'}`);
+  return shell(`<h1>Inspections</h1><p>${safe(name)} · This screen approves nothing. Lukas decides over WhatsApp.</p>${error ? `<p role="alert" class="error">${safe(error)}</p>` : ''}<h2>Waiting, oldest first</h2>${waiting.map(row).join('') || '<p>No jobs waiting.</p>'}<h2>My jobs</h2>${mine.map(row).join('') || '<p>No jobs in hand.</p>'}<h2>With someone else</h2>${others.map(row).join('') || '<p>None.</p>'}`);
 }
 
 /**
@@ -81,12 +81,12 @@ export function inspectionQueuePage(root: string, token: string, name: string, w
 function verifyCard(verify: VerifyList | undefined): string {
   if (!verify) return '';
   const items = [
-    ...verify.doubtful.map((entry) => `${safe(entry.check)} — the customer said <strong>${entry.said}</strong>`),
-    ...verify.unanswered.map((question) => `${safe(question)} — not answered`),
-    ...verify.documents.map((document) => `${safe(document)} — still to come`),
-    ...verify.waived.map((what) => `${safe(what)} — approved without it by Lukas`),
+    ...verify.doubtful.map((entry) => `${safe(entry.check)}: the customer said <strong>${entry.said}</strong>`),
+    ...verify.unanswered.map((question) => `${safe(question)}: not answered`),
+    ...verify.documents.map((document) => `${safe(document)}: still to come`),
+    ...verify.waived.map((what) => `${safe(what)}: approved without it by Lukas`),
   ];
-  if (items.length === 0) return '<div class="card"><h2>What to verify for this item</h2><p>Nothing left open from the enquiry — the checks below as usual.</p></div>';
+  if (items.length === 0) return '<div class="card"><h2>What to verify for this item</h2><p>Nothing left open from the enquiry. Do the checks below as usual.</p></div>';
   return `<div class="card"><h2>What to verify for this item</h2><p class="how">Left open in the enquiry. Check these in particular, and say what you found in the notes.</p><ul>${items.map((item) => `<li>${item}</li>`).join('')}</ul></div>`;
 }
 

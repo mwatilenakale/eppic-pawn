@@ -305,7 +305,7 @@ export class InspectionQueue {
     }
 
     if (!input.findings.trim()) {
-      throw new InspectionError('Say what you found, in your own words — even one line.');
+      throw new InspectionError('Say what you found, in your own words. Even one line is fine.');
     }
 
     // Any failed check fails the inspection. Lukas can still choose to take the
@@ -350,7 +350,7 @@ export class InspectionQueue {
     if (!job) throw new InspectionError('That job no longer exists.');
     if (job.status === 'submitted') throw new InspectionError('That job has already been submitted.');
     if (job.claimedBy !== user.id) {
-      throw new InspectionError('Claim the job first — a job is worked by the person holding it.');
+      throw new InspectionError('Claim the job first. A job is worked by the person holding it.');
     }
     return job;
   }

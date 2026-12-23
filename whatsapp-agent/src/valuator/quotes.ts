@@ -118,7 +118,7 @@ export class QuoteService {
         belowMinimum: remembered.loanCents < minimumLoanCents,
         loanToEstimatePct: remembered.loanCents / market * 100, formula,
         workings: [`Recent owner correction: ${formatAmount(market)} market value`,
-          `${formatAmount(remembered.loanCents)} suggested loan — still needs approval`],
+          `${formatAmount(remembered.loanCents)} suggested loan. Still needs approval`],
       };
     } else if (this.#valuator instanceof EvidenceValuator) {
       // Phase 2: the one engine, with condition and mileage adjusted and every
@@ -176,22 +176,22 @@ export class QuoteService {
     if (found.attributes !== null) {
       const before = JSON.parse(found.attributes) as Partial<ItemAttributes>;
       // Named, so he can see whether it really is the same item.
-      workings.push(`Verified for: ${found.description} — ${describeAttributes(before) || 'condition not recorded'}${before.gradeStated === false ? ' (condition not stated)' : ''}`);
+      workings.push(`Verified for: ${found.description}, ${describeAttributes(before) || 'condition not recorded'}${before.gradeStated === false ? ' (condition not stated)' : ''}`);
       workings.push(`This one: ${describeAttributes(attributes)}${attributes.gradeStated ? '' : '. The customer has not told us its condition.'}`);
-      if (before.mileageKm !== undefined && attributes.mileageKm === undefined) workings.push(`Mileage not stated — kept at ${before.mileageKm.toLocaleString('en-US')} km, as on the verified one. Check the odometer`);
-      if (before.batteryPct !== undefined && attributes.batteryPct === undefined) workings.push(`Battery health not stated — kept at ${before.batteryPct}%, as on the verified one`);
+      if (before.mileageKm !== undefined && attributes.mileageKm === undefined) workings.push(`Mileage not stated. Kept at ${before.mileageKm.toLocaleString('en-US')} km, as on the verified one. Check the odometer`);
+      if (before.batteryPct !== undefined && attributes.batteryPct === undefined) workings.push(`Battery health not stated. Kept at ${before.batteryPct}%, as on the verified one`);
       const yearBefore = readAttributes(found.description).year;
       if (input.categorySlug === 'laptops' && yearBefore !== attributes.year) {
-        workings.push(yearBefore === undefined ? `The verified one had no year recorded; this one is ${attributes.year}` : `Year not stated — the verified one was ${yearBefore}`);
+        workings.push(yearBefore === undefined ? `The verified one had no year recorded; this one is ${attributes.year}` : `Year not stated. The verified one was ${yearBefore}`);
       }
       // Silence keeps what the verified one had (verified.ts); said so, as the
       // battery and mileage lines above are, so he can see nothing was assumed.
-      if (before.missingBox !== undefined && attributes.missingBox === undefined) workings.push(`Box not mentioned — kept as on the verified one: ${before.missingBox ? 'no box' : 'with box'}`);
-      if (before.missingCharger !== undefined && attributes.missingCharger === undefined) workings.push(`Charger not mentioned — kept as on the verified one: ${before.missingCharger ? 'no charger' : 'with charger'}`);
-      if (!attributes.gradeStated && before.grade !== undefined) workings.push(`Condition not stated — kept at grade ${before.grade}, as on the verified one`);
+      if (before.missingBox !== undefined && attributes.missingBox === undefined) workings.push(`Box not mentioned. Kept as on the verified one: ${before.missingBox ? 'no box' : 'with box'}`);
+      if (before.missingCharger !== undefined && attributes.missingCharger === undefined) workings.push(`Charger not mentioned. Kept as on the verified one: ${before.missingCharger ? 'no charger' : 'with charger'}`);
+      if (!attributes.gradeStated && before.grade !== undefined) workings.push(`Condition not stated. Kept at grade ${before.grade}, as on the verified one`);
       if (market !== complete.marketValueCents) workings.push(`Adjusted for the difference: market value ${formatAmount(market)}`);
     }
-    workings.push(`${formatAmount(figures.loanCents)} suggested loan, ${formatAmount(figures.buyNowCents)} to buy — still needs your approval`);
+    workings.push(`${formatAmount(figures.loanCents)} suggested loan, ${formatAmount(figures.buyNowCents)} to buy. Still needs your approval`);
 
     const basis = { source: `your figure, verified ${date}`, amountCents: market, buyNowCents: figures.buyNowCents };
     return {

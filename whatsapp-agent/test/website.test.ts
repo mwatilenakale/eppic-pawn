@@ -658,6 +658,6 @@ describe('the collection service', () => {
 
   test('does not offer to collect a vehicle', async () => {
     const { html } = await get('/collection');
-    assert.match(html, /Vehicles cannot be collected/);
+    assert.match(html, /We can(?:'|&#39;)t collect vehicles/);
   });
 });

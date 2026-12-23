@@ -181,10 +181,11 @@ const DOCUMENT_REQUESTS: { pattern: RegExp; photoKind: string; ask: string; unle
  * fact that it is skipped once proof of ownership is in.
  */
 function askFor(requirement: string): { photoKind: string; ask: string; unlessPhoto?: string } {
-  // "Proof of address — a utility bill, under three months old" keys on
-  // "proof-of-address", so the kind stays stable if he reworders the
-  // explanation after the dash. Photos already stored keep matching.
-  const [name = requirement] = requirement.split(/\s[—–]\s/);
+  // "Proof of address: a utility bill, under three months old" keys on
+  // "proof-of-address", so the kind stays stable if he rewords the
+  // explanation after the colon (a dash, as the playbook used before 23
+  // December 2026, still works). Photos already stored keep matching.
+  const [name = requirement] = requirement.split(/\s[—–]\s|:\s/);
   const spoken = requirement.charAt(0).toLowerCase() + requirement.slice(1);
   return {
     photoKind: slug(name) || 'document',

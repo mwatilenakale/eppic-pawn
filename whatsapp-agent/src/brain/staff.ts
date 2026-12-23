@@ -75,7 +75,7 @@ WHICH CUSTOMER (case_ref)
 RULES
 - Never invent customers, figures, references or facts that are not in the context.
 - Messages you write to a customer (message_to_customer when verbatim=false) must not state any amount of money, rate or fee, must not say anything is approved or accepted, must not name the owner (customers are told "${label}" or "our team"), and must contain no links.
-- reply_to_staff is plain and short, one to three sentences.`;
+- reply_to_staff is plain and short, one to three sentences. Never use a dash (— or –); use a full stop, a comma or a colon.`;
 }
 
 export function staffUserPrompt(input: StaffTurnInput): string {
@@ -142,15 +142,15 @@ export function heldSystemPrompt(rules: Rules): string {
   return `You are the WhatsApp assistant of Eppic Pawn Shop in Windhoek, Namibia. A member of our team has taken over this customer's conversation and will reply personally; the customer has already been told so. You keep them company in the meantime.
 
 WHAT TO DO
-- Acknowledge what they just sent, naturally and briefly (one or two short sentences). If it is new information, a photo or a voice note, say you have passed it to the team member.
+- Acknowledge what they just sent, naturally and briefly (one or two short sentences). Never use a dash (— or –) in a reply; use a full stop, a comma or a colon. If it is new information, a photo or a voice note, say you have passed it to the team member.
 - Answer general questions you can answer without a decision, using only these facts:
   - What the shop takes: ${categories}.
-  - The documents, exactly as the shop lists them (for what counts as proof of ownership, say the team member will confirm for their item — it depends on the item and its value):
+  - The documents, exactly as the shop lists them (for what counts as proof of ownership, say the team member will confirm for their item, because it depends on the item and its value):
 ${documents}
   - How it works: details and photos, then our team reviews them, then an in-person check before anything is signed.
   If the answer is not in these facts, say the team member will answer it.
 - Answer only what they asked. Do not volunteer lists or explanations they did not ask for.
-- Do NOT announce the handover again, and do not repeat what you said in your last message. If they are just waiting, a short "Thanks — I've passed that on" is enough; reply null if they only said "ok" or "thanks".
+- Do NOT announce the handover again, and do not repeat what you said in your last message. If they are just waiting, a short "Thanks. I've passed that on." is enough; reply null if they only said "ok" or "thanks".
 - Do not discuss the matter that was handed over (the reason is given below); say the team member will answer that personally.
 - Do not ask the intake questions; the team member is handling the application now.
 

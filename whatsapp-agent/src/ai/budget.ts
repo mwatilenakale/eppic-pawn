@@ -150,7 +150,7 @@ export class Budget {
         allowed: false,
         reason:
           `${lastHour} AI questions in the last hour, and the limit is ${budget.callsPerHour}. ` +
-          'Nothing is broken — amounts are being asked of you instead of suggested. ' +
+          'Nothing is broken. Amounts are being asked of you instead of suggested. ' +
           'If this was not expected, something is looping.',
       };
     }
@@ -171,7 +171,7 @@ export class Budget {
         allowed: false,
         reason:
           `This month's AI budget of ${dollars(budget.monthlyMicroUsd)} is spent (${dollars(month)}). ` +
-          'Raise it in the playbook, section 9, or leave it — amounts are being asked of you instead.',
+          'Raise it in the playbook, section 9, or leave it. Amounts are being asked of you instead.',
       };
     }
 
@@ -227,8 +227,8 @@ export class Budget {
       const byPurpose = this.spendByPurpose().map((row) => `${row.purpose} ${dollars(row.microUsd)} (${row.calls})`).join(', ');
       this.onAlert(
         pct >= 100
-          ? `*AI budget for today is used up* — ${dollars(today)} of ${dollars(budget.dailyMicroUsd)}. Until midnight the agent answers without the AI and asks you for amounts. Spent on: ${byPurpose}. The ceiling is in the playbook, section 9.`
-          : `*AI spend today: ${pct}% of the daily budget* — ${dollars(today)} of ${dollars(budget.dailyMicroUsd)}. Spent on: ${byPurpose}.`,
+          ? `*AI budget for today is used up:* ${dollars(today)} of ${dollars(budget.dailyMicroUsd)}. Until midnight the agent answers without the AI and asks you for amounts. Spent on: ${byPurpose}. The ceiling is in the playbook, section 9.`
+          : `*AI spend today: ${pct}% of the daily budget:* ${dollars(today)} of ${dollars(budget.dailyMicroUsd)}. Spent on: ${byPurpose}.`,
       );
       return;
     }

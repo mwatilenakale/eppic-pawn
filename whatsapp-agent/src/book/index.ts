@@ -246,7 +246,7 @@ function daysBetween(from: string, to: string): number {
 
 export function renderSummary(summary: BookSummary, today: string): string {
   return [
-    `*The book — ${today}*`,
+    `*The book: ${today}*`,
     '',
     `Out on loan: *${formatAmount(summary.outOnLoanCents)}*`,
     `Active loans: ${summary.activeLoans} (${summary.activeCustomers} customer${summary.activeCustomers === 1 ? '' : 's'})`,
@@ -267,10 +267,10 @@ export function renderDue(lines: LoanLine[], today: string): string {
   const rows = lines.slice(0, MAX_ROWS).map((line) => {
     const days = daysBetween(today, line.loan.due_date);
     const when = days === 0 ? 'today' : days === 1 ? 'tomorrow' : `in ${days} days`;
-    return `• ${nameOf(line)} — ${formatAmount(line.owedCents)}, due ${when} (${line.loan.due_date})`;
+    return `• ${nameOf(line)}: ${formatAmount(line.owedCents)}, due ${when} (${line.loan.due_date})`;
   });
 
-  return [`*Due in the next ${DUE_WINDOW_DAYS} days — ${lines.length}*`, '', ...rows, ...more(lines)].join('\n');
+  return [`*Due in the next ${DUE_WINDOW_DAYS} days: ${lines.length}*`, '', ...rows, ...more(lines)].join('\n');
 }
 
 export function renderOverdue(lines: LoanLine[], inGrace: LoanLine[]): string {
@@ -279,21 +279,21 @@ export function renderOverdue(lines: LoanLine[], inGrace: LoanLine[]): string {
   const parts: string[] = [];
 
   if (inGrace.length > 0) {
-    parts.push(`*In grace — ${inGrace.length}*`, '');
+    parts.push(`*In grace: ${inGrace.length}*`, '');
     for (const line of inGrace.slice(0, MAX_ROWS)) {
-      parts.push(`• ${nameOf(line)} — ${formatAmount(line.owedCents)}, grace ends ${line.loan.grace_ends_date}`);
+      parts.push(`• ${nameOf(line)}: ${formatAmount(line.owedCents)}, grace ends ${line.loan.grace_ends_date}`);
     }
     parts.push(...more(inGrace), '');
   }
 
   if (lines.length > 0) {
     const total = lines.reduce((sum, line) => sum + line.owedCents, 0);
-    parts.push(`*Past grace — ${lines.length}, ${formatAmount(total)} owed*`, '');
+    parts.push(`*Past grace: ${lines.length}, ${formatAmount(total)} owed*`, '');
     for (const line of lines.slice(0, MAX_ROWS)) {
       // With a reference, because the only thing he can do from here is
       // decide about one of them, and SELL needs something to name.
       parts.push(
-        `• ${referenceFor(line.loan.id)} — ${nameOf(line)}, ${formatAmount(line.owedCents)}, ` +
+        `• ${referenceFor(line.loan.id)}: ${nameOf(line)}, ${formatAmount(line.owedCents)}, ` +
           `${line.daysPastGrace} days past grace`,
       );
     }
@@ -304,9 +304,9 @@ export function renderOverdue(lines: LoanLine[], inGrace: LoanLine[]): string {
       // between extending a month and selling. The check needs the item's
       // assessed value against its market value today — figures the workbook
       // never held, so this prompts the step rather than pretending to do it.
-      '_Playbook section 8: reach out first. Before selling anything, run the margin check — assessed value plus interest owed against what it would fetch today._',
+      '_Playbook section 8: reach out first. Before selling anything, run the margin check: assessed value plus interest owed against what it would fetch today._',
       '',
-      'Send *SELL <ref>* to put one on the market — it tells you the margin and the customer can still redeem until it goes.',
+      'Send *SELL <ref>* to put one on the market. It tells you the margin, and the customer can still redeem until it goes.',
     );
   }
 
@@ -317,7 +317,7 @@ export function renderHistory(history: CustomerHistory): string {
   const { customer } = history;
   const lines = [
     `*${customer.name ?? 'Name not recorded'}*`,
-    customer.phone.startsWith('workbook:') ? '_No phone number — imported from the workbook._' : customer.phone,
+    customer.phone.startsWith('workbook:') ? '_No phone number. Imported from the workbook._' : customer.phone,
     '',
     `Times borrowed: ${history.timesBorrowed}${history.firstBorrowed ? ` since ${history.firstBorrowed}` : ''}`,
     `Ever issued: ${formatAmount(history.everIssuedCents)}`,
@@ -330,7 +330,7 @@ export function renderHistory(history: CustomerHistory): string {
     lines.push('', `*Outstanding: ${formatAmount(history.outstandingCents)}*`);
     for (const line of history.activeLoans.slice(0, MAX_ROWS)) {
       const state = line.daysPastGrace > 0 ? `${line.daysPastGrace} days past grace` : `due ${line.loan.due_date}`;
-      lines.push(`• ${formatAmount(line.owedCents)} — ${state}`);
+      lines.push(`• ${formatAmount(line.owedCents)}: ${state}`);
     }
   }
 
@@ -350,9 +350,9 @@ export function renderHistory(history: CustomerHistory): string {
 export function renderCustomerChoices(matches: Customer[], query: string): string {
   if (matches.length === 0) return `Nobody matching "${query}". Try part of a name, or the phone number.`;
   return [
-    `${matches.length} people match "${query}" — send *CUSTOMER* with the number:`,
+    `${matches.length} people match "${query}". Send *CUSTOMER* with the number:`,
     '',
-    ...matches.slice(0, MAX_ROWS).map((customer) => `• ${customer.name ?? 'name not recorded'} — ${customer.phone}`),
+    ...matches.slice(0, MAX_ROWS).map((customer) => `• ${customer.name ?? 'name not recorded'}: ${customer.phone}`),
     ...(matches.length > MAX_ROWS ? ['', `_…and ${matches.length - MAX_ROWS} more._`] : []),
   ].join('\n');
 }

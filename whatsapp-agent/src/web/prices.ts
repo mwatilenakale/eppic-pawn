@@ -219,7 +219,7 @@ function benchmarkCard(store: Store, rules: Rules, token: string, hidden: string
   const options = rules.categories.map((category) => `<option value="${esc(category.slug)}">${esc(category.label)}</option>`).join('');
   const count = (slug: string) => cases.filter((entry) => entry.categorySlug === slug).length;
   const verdictText = { pass: 'passed', fail: 'not yet', insufficient: 'too few prices' } as const;
-  const pct = (value: number | null) => value === null ? '—' : `${value}%`;
+  const pct = (value: number | null) => value === null ? 'none' : `${value}%`;
 
   const table = latest ? `<p class="muted">Last run ${esc(latest.at.slice(0, 16).replace('T', ' '))} UTC.${acceptedAsSuggested ? ` ${acceptedAsSuggested} approval${acceptedAsSuggested === 1 ? '' : 's'} left out because the suggested figure was taken unchanged (it would test the engine against itself).` : ''}</p>
 <div class="table-box" tabindex="0" aria-label="Accuracy test results"><table class="bench-table"><thead><tr><th>Category</th><th>Real prices</th><th>Median error</th><th>Over by 20%+</th><th>Coverage</th><th>Result</th></tr></thead><tbody>
@@ -233,7 +233,7 @@ ${latest.categories.map((row) => `<tr><td>${esc(row.label)}</td><td>${row.eligib
   const entered = store.db.prepare('SELECT id, category_slug, description, real_cents, happened_on, kind FROM benchmark_cases WHERE withdrawn_at IS NULL ORDER BY created_at DESC LIMIT 15').all() as { id: string; category_slug: string; description: string; real_cents: number; happened_on: string; kind: string }[];
 
   return `<div class="card" id="benchmark"><h2>Accuracy test</h2>
-<p>Before a category shows figures to the public, the engine is tested blind against prices that really happened: our own sales, your loan decisions, and past sales you enter here. A category can be cleared only when its latest run passes. Running it is free — no search.</p>
+<p>Before a category shows figures to the public, the engine is tested blind against prices that really happened: our own sales, your loan decisions, and past sales you enter here. A category can be cleared only when its latest run passes. Running it is free. It doesn't search.</p>
 ${table}
 <p class="muted">Real prices on file: ${rules.categories.map((category) => `${esc(category.label.replace(/\s*\(.*\)$/, ''))} ${count(category.slug)}`).join(' · ')}.</p>
 <form method="post" action="/staff/${esc(token)}/prices/benchmark">${hidden}<input type="hidden" name="action" value="run"><button class="btn btn-primary">Run the accuracy test now</button></form>

@@ -148,7 +148,7 @@ export class Forfeiture {
     // be the first thing he reads, not buried under a confirmation.
     const disagrees =
       margin.playbookSays === 'extend'
-        ? `⚠️ *Section 8 says extend, not sell* — about ${Math.round(margin.marginPct!)}% of the assessed value is still clear.\n\n`
+        ? `⚠️ *Section 8 says extend, not sell.* About ${Math.round(margin.marginPct!)}% of the assessed value is still clear.\n\n`
         : '';
 
     return {
@@ -164,7 +164,7 @@ export class Forfeiture {
         ? `Your loan with Eppic Pawn Shop is now ${line.daysPastGrace} days past the grace period, and ` +
           `${formatAmount(line.owedCents)} is owed.\n\n` +
           `Your ${item?.description || 'item'} is being prepared for sale. You can still collect it by paying ` +
-          `${formatAmount(line.owedCents)} in full, up until it is actually sold — please come in or reply here ` +
+          `${formatAmount(line.owedCents)} in full, up until it is actually sold. Please come in or reply here ` +
           'if you want to arrange that.'
         : undefined,
     };
@@ -190,9 +190,9 @@ export class Forfeiture {
     if (!reference) {
       if (lines.length === 1) return lines[0]!;
       return (
-        `${lines.length} are past grace — say which:\n` +
+        `${lines.length} are past grace. Tell me which one:\n` +
         lines
-          .map((line) => `• ${referenceFor(line.loan.id)} — ${nameOf(line)}, ${formatAmount(line.owedCents)}`)
+          .map((line) => `• ${referenceFor(line.loan.id)}: ${nameOf(line)}, ${formatAmount(line.owedCents)}`)
           .join('\n')
       );
     }
@@ -205,7 +205,7 @@ export class Forfeiture {
 /** The margin check as a sentence, with its limitation stated. */
 export function marginLine(margin: MarginCheck): string {
   if (margin.assessedValueCents === null) {
-    return 'No valuation on record for this one, so the playbook margin check cannot be run — check a current price yourself before selling.';
+    return 'No valuation on record for this one, so the playbook margin check cannot be run. Check a current price yourself before selling.';
   }
 
   const left = Math.round(margin.marginPct!);
@@ -215,7 +215,7 @@ export function marginLine(margin: MarginCheck): string {
       : `only about ${left}% is clear, under the ${margin.thresholdPct}% line, so section 8 says sell`;
 
   return (
-    `Assessed at ${formatAmount(margin.assessedValueCents)} when it came in — ${verdict}. ` +
+    `Assessed at ${formatAmount(margin.assessedValueCents)} when it came in: ${verdict}. ` +
     'That is against the intake valuation, not a fresh market price: check what it would actually fetch today.'
   );
 }

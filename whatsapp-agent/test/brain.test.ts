@@ -252,7 +252,7 @@ describe('photographs are looked at', () => {
     }
     const answer = state().answers['photo-odometer']!;
     assert.equal(answer.confirmed, null, 'flagged, not confirmed');
-    assert.match(answer.response, /the AI read it as: a dog/);
+    assert.match(answer.response, /The AI read it as: a dog/);
   });
 
   test('a photo caption is heard', () => {

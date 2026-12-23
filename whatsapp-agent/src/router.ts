@@ -904,7 +904,7 @@ export class AgentRouter {
         'Send *BOOK* for the totals, *DUE* for this week, *OVERDUE* for who is late, ' +
         'or *CUSTOMER <name or number>* to look someone up.\n\n' +
         'For a customer thread: *WAITING*, *TAKE <number>*, *SAY <number> <message>*, *BACK <number>*.\n\n' +
-        'Pricing and approvals are Lukas\'s — those come from his phone.',
+        'Pricing and approvals are Lukas\'s. Those come from his phone.',
     });
   }
 
@@ -1145,7 +1145,7 @@ export class AgentRouter {
       note = `[photo] ${reading.photo.shows}${text ? `. Caption: ${text}` : ''}`;
       if (storedPhotoId) this.#store.notePhotoReading(storedPhotoId, reading.photo.shows);
     }
-    const body = note && text && !note.includes(text) ? `${note} — ${text}` : note || text;
+    const body = note && text && !note.includes(text) ? `${note}. ${text}` : note || text;
     const recorded = this.#store.recordInbound({
       conversationId: conversation.id, providerMessageId: event.messageId, body, at: metaTimestampToIso(event.timestamp),
     });

@@ -831,7 +831,7 @@ export class Store {
    * itself may be deleted once the enquiry ends (playbook section 9).
    */
   addPhoto(photo: { itemId: string; kind: string; content: Buffer; extension?: string; readAs?: string }): { id: string; path: string } {
-    if (!this.media) throw new Error('Store was created without a media directory — cannot store photos');
+    if (!this.media) throw new Error('Store was created without a media directory, so it cannot store photos');
     const stored = this.media.put(photo.content, photo.extension ?? 'jpg');
     const id = randomUUID();
     this.db
@@ -1059,7 +1059,7 @@ export class Store {
       loanId: extension.loanId,
       entryType: 'interest.extension',
       amountCents: extension.interestCents,
-      memo: `extended to ${extension.dueDate}${extension.note ? ` — ${extension.note}` : ''}`,
+      memo: `extended to ${extension.dueDate}${extension.note ? `: ${extension.note}` : ''}`,
       actor: extension.actor,
       at,
     });
@@ -1104,7 +1104,7 @@ export class Store {
     if (loan.status === 'paid') throw new Error(`Loan ${payment.loanId} is already paid`);
 
     const at = this.#now();
-    const memo = payment.note ? `payment — ${payment.note}` : 'payment';
+    const memo = payment.note ? `payment: ${payment.note}` : 'payment';
 
     // Interest first. The book reports "interest collected" from these rows,
     // and a payment that came off principal first would make a month of real
@@ -1416,7 +1416,7 @@ export class Store {
   reverseLedgerEntry(reversal: { entryId: string; actor: string; reason: string }): LedgerEntry {
     const original = this.ledgerEntry(reversal.entryId);
     if (!original) throw new LedgerError(`No such ledger entry: ${reversal.entryId}`);
-    if (original.reverses_entry_id) throw new LedgerError('A reversal cannot itself be reversed — post a fresh entry instead');
+    if (original.reverses_entry_id) throw new LedgerError('A reversal cannot itself be reversed. Post a fresh entry instead');
 
     const already = this.db.prepare('SELECT id FROM ledger_entries WHERE reverses_entry_id = ?').get(reversal.entryId);
     if (already) throw new LedgerError(`Entry ${reversal.entryId} has already been reversed`);

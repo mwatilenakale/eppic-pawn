@@ -65,7 +65,7 @@ export function bullets(block: string): string[] {
     const continuation = /^\s{2,}(\S.*)$/.exec(line);
     const last = out.length - 1;
     if (nested && last >= 0) {
-      out[last] = `${out[last]} — ${nested[1]!.trim()}`;
+      out[last] = `${out[last]}: ${nested[1]!.trim()}`;
     } else if (continuation && last >= 0) {
       out[last] = `${out[last]} ${continuation[1]!.trim()}`;
     }

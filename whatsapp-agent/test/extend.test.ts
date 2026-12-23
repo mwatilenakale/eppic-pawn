@@ -313,7 +313,7 @@ describe('who may extend, and when', () => {
     store.postLedgerEntry({ loanId: loan.id, entryType: 'principal', amountCents: 200_000, actor: lukas.id });
 
     await say(OWNER, 'EXTEND');
-    assert.match(transport.to(OWNER).at(-1)!, /could be extended — say which/);
+    assert.match(transport.to(OWNER).at(-1)!, /could be extended\. Tell me which one/);
   });
 });
 

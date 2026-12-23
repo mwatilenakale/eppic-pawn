@@ -250,7 +250,7 @@ const copy = {
    * with a camera — but said as his decision, not the agent's.
    */
   refusedBefore: (owner: string, reason: string, categories: string[]) =>
-    `${capitalise(owner)} has looked at one of those before and we don't take them${reason ? ` — ${reason}` : ''}.\n\n` +
+    `${capitalise(owner)} has looked at one of those before and we don't take them${reason ? `: ${reason}` : ''}.\n\n` +
     `What we do take:\n${categories.map((label) => `• ${label}`).join('\n')}\n\nHave you got any of those?`,
   /**
    * The description was too thin to value. Asked a different way the second
@@ -279,7 +279,7 @@ const copy = {
     `I'm still waiting for ${owner} on that one. I'll message you as soon as I hear back.\n\n` +
     'If you have a phone, laptop, TV, console or a car as well, I can get started on that in the meantime.',
   notAccepted: (input: string, categories: string[]) =>
-    `Sorry — we don't take ${input.trim()} at the moment. We only take:\n${categories
+    `Sorry, we don't take ${input.trim()} at the moment. We only take:\n${categories
       .map((label) => `• ${label}`)
       .join('\n')}\n\nWhich of those do you have?`,
   askVariant: (labels: string[]) => `Is it ${labels.join(' or ')}?`,
@@ -457,7 +457,7 @@ export class IntakeAgent {
         ownerMessages.push(
           `*${customer.name ?? fromPhone}* now wants to pawn something else instead of the item already sent to you:\n` +
             `• Sent: ${old.description || old.category_slug}\n• Now: ${incoming.understanding?.itemDescription ?? 'a different item'}\n\n` +
-            'The first application is unchanged — DECLINE it if they have withdrawn it.',
+            'The first application is unchanged. DECLINE it if they have withdrawn it.',
         );
       }
       this.#store.closeConversation(conversation.id);
@@ -1525,7 +1525,7 @@ export class IntakeAgent {
       asks[current.id] = (asks[current.id] ?? 0) + 1;
       if (asks[current.id]! >= 3) {
         this.#storePhoto(customer, conversationId, state, current, media, reading.shows);
-        this.#record(state, current, `[photo received — the AI read it as: ${reading.shows}]`, null);
+        this.#record(state, current, `[photo received. The AI read it as: ${reading.shows}]`, null);
         return { replies: [copy.photoReceived, ...this.#nextPrompt(customer, conversationId, state)] };
       }
     }
@@ -1709,10 +1709,10 @@ export class IntakeAgent {
       `*Item:* ${item.description || item.category_slug}`,
       `*Customer:* ${customer.name ?? 'name not given'} (${customer.phone})`,
     ];
-    if (flagged.length) lines.push('', '*Look at these first:*', ...flagged.map((answer) => `• ${answer.question.split('\n')[0]} — ${answer.response}`));
+    if (flagged.length) lines.push('', '*Look at these first:*', ...flagged.map((answer) => `• ${answer.question.split('\n')[0]}: ${answer.response}`));
     if (missing.length) lines.push('', `*Still to come:* ${missing.map((question) => question.photoKind ?? question.id).join(', ')}`);
     lines.push('', this.#draftAgreement(item.id));
-    lines.push('', 'They are choosing the final checks now — at the office, or collection. Nothing is released until the item is checked.');
+    lines.push('', 'They are choosing the final checks now: at the office, or collection. Nothing is released until the item is checked.');
     outcome.ownerMessages = [...(outcome.ownerMessages ?? []), lines.join('\n')];
   }
 
@@ -1868,7 +1868,7 @@ export class IntakeAgent {
     }
     return {
       replies: [...lead, visitCopy.walkIn({ address: shop.address, hours: openingHoursText(shop), reference, bring })],
-      ownerMessages: [`${reference}: ${customer?.name ?? 'the customer'} will bring it to the office during opening hours to *${state.choice ?? 'pawn'}* it — a walk-in, no appointment. *RECEIVED ${reference}* when it arrives.`],
+      ownerMessages: [`${reference}: ${customer?.name ?? 'the customer'} will bring it to the office during opening hours to *${state.choice ?? 'pawn'}* it. A walk-in, no appointment. *RECEIVED ${reference}* when it arrives.`],
     };
   }
 
@@ -2017,7 +2017,7 @@ export class IntakeAgent {
           when: visit.when, time: visit.time, address: state.collectionAddress ?? 'your address', fee: formatAmount(feeCents), reference, bring,
         })],
         ownerMessages: [
-          `${reference}: *collection* — ${who} wants us to come ${visit.when} at about ${visit.time} to *${state.choice ?? 'pawn'}* it.\n` +
+          `${reference}: *collection*. ${who} wants us to come ${visit.when} at about ${visit.time} to *${state.choice ?? 'pawn'}* it.\n` +
           `*Where:* ${state.collectionAddress ?? 'not given'}\n*Fee:* ${formatAmount(feeCents)}, quoted and confirmed by the customer.\n` +
           `Final checks there; the item comes back to be received. Reminders go out on their own; *RECEIVED ${reference}* stops them.`,
         ],

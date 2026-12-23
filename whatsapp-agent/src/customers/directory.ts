@@ -130,7 +130,7 @@ export class CustomerDirectory {
     if (status === 'different') {
       return {
         flag: decided,
-        ownerMessage: `Noted — ${describe(survivor)} and ${describe(duplicate)} are different people. I won't ask again.`,
+        ownerMessage: `Noted. ${describe(survivor)} and ${describe(duplicate)} are different people. I won't ask again.`,
       };
     }
 
@@ -165,8 +165,8 @@ function composeFlagMessage(raised: RaisedFlag[]): string {
   for (const entry of raised) {
     const [first, second] = entry.records;
     lines.push(`Reference *${entry.reference}*`);
-    lines.push(`  • ${describe(first!)}${first!.idNumber ? ` — ID ${first!.idNumber}` : ''}`);
-    lines.push(`  • ${describe(second!)}${second!.idNumber ? ` — ID ${second!.idNumber}` : ''}`);
+    lines.push(`  • ${describe(first!)}${first!.idNumber ? `, ID ${first!.idNumber}` : ''}`);
+    lines.push(`  • ${describe(second!)}${second!.idNumber ? `, ID ${second!.idNumber}` : ''}`);
     lines.push(`  Why: ${entry.reasons.join('; ')}`);
     lines.push('');
   }

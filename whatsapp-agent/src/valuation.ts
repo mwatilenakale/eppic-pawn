@@ -86,7 +86,7 @@ export function suggestValuation(estimates: MarketEstimate[], rules: Rules): Val
       `/ ${divisor} = ${formatAmount(suggestedLoanCents)} suggested loan`,
       `+ ${buyNowMarkupPct}% = ${formatAmount(buyNowCents)} to buy it outright`,
       ...(suggestedLoanCents < minimumLoanCents
-        ? [`below the ${formatAmount(minimumLoanCents)} minimum — the playbook declines this`]
+        ? [`below the ${formatAmount(minimumLoanCents)} minimum. The playbook declines this`]
         : []),
     ],
   };
@@ -136,7 +136,7 @@ export function loanTerms({ principalCents, referral = false }: LoanTermsInput, 
   const rule = qualifiesAsLarge ? large! : referral && referralRule ? referralRule : standard!;
   if (!rule || rule.ratePct === null || rule.termDays === null) {
     throw new ValuationError(
-      `The playbook's "${rule?.scenario ?? 'selected'}" row has no fixed rate — this loan is negotiated and needs Lukas to set the terms`,
+      `The playbook's "${rule?.scenario ?? 'selected'}" row has no fixed rate. This loan is negotiated and needs Lukas to set the terms`,
     );
   }
 
@@ -214,7 +214,7 @@ export function applyPartialPayment(
       foldedIntoPrincipalCents: 0,
       principalReducedCents,
       newPrincipalCents: principalCents - principalReducedCents,
-      note: 'Interest shortfall written off — the playbook no longer compounds it',
+      note: 'Interest shortfall written off. The playbook no longer compounds it',
     };
   }
 
@@ -227,7 +227,7 @@ export function applyPartialPayment(
     newPrincipalCents,
     note:
       shortfallCents > 0
-        ? `${formatAmount(shortfallCents)} unpaid interest folds into principal — new base ${formatAmount(newPrincipalCents)}`
+        ? `${formatAmount(shortfallCents)} unpaid interest folds into principal. New base ${formatAmount(newPrincipalCents)}`
         : `Interest settled; principal now ${formatAmount(newPrincipalCents)}`,
   };
 }
@@ -267,8 +267,8 @@ export function marginCheck(
     decision,
     explanation:
       decision === 'extend'
-        ? `${formatAmount(owedCents)} owed against ${formatAmount(expectedSaleCents)} sale value — ${marginPct.toFixed(1)}% margin left, at or above the ${thresholdPct}% threshold, so extending a month is still safe`
-        : `${formatAmount(owedCents)} owed against ${formatAmount(expectedSaleCents)} sale value — ${marginPct.toFixed(1)}% margin left, under the ${thresholdPct}% threshold, so sell`,
+        ? `${formatAmount(owedCents)} owed against ${formatAmount(expectedSaleCents)} sale value: ${marginPct.toFixed(1)}% margin left, at or above the ${thresholdPct}% threshold, so extending a month is still safe`
+        : `${formatAmount(owedCents)} owed against ${formatAmount(expectedSaleCents)} sale value: ${marginPct.toFixed(1)}% margin left, under the ${thresholdPct}% threshold, so sell`,
   };
 }
 

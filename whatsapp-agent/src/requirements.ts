@@ -251,7 +251,7 @@ export function proofOfPurchaseFor(rules: Rules, marketValueCents: number | null
     thresholdCents,
     marketValueCents,
     instruction: required
-      ? `Over ${money(thresholdCents)}, so the proof of ownership has to be the original receipt — or a ` +
+      ? `Over ${money(thresholdCents)}, so the proof of ownership has to be the original receipt, or a ` +
         'settlement letter if it was bought on credit. A written declaration is not enough at this value, ' +
         'and neither is the box: a matching serial shows possession, not that a debt was settled.'
       : null,

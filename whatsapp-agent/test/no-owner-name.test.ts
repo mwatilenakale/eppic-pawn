@@ -218,7 +218,7 @@ describe('the website and the contract', () => {
     const source = await import('node:fs').then((fs) =>
       fs.readFileSync(new URL('../src/contract/index.ts', import.meta.url), 'utf8'),
     );
-    const expired = /has expired[^`']*/.exec(source)![0];
+    const expired = /is too old[^`']*/.exec(source)![0];
 
     assertUnnamed(expired, 'the expired-link message');
     assertUnnamed(contractErrorPage(`The signing link ${expired}`, rules.playbook.whatsapp), 'the expired-link page');

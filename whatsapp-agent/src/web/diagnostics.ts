@@ -112,7 +112,7 @@ export async function runChecks(
     detail:
       `${config.dbPath} · first seen ${storage.firstSeenAt} · ${storage.boots} boot${storage.boots === 1 ? '' : 's'} · ` +
       `${storage.rows.customers} customers, ${storage.rows.loans} loans, ${storage.rows.prechecks} estimates, ${storage.rows.staff} staff · ` +
-      `separate disk: ${mounted === null ? 'cannot tell' : mounted ? 'yes' : 'NO — same filesystem as the container'}`,
+      `separate disk: ${mounted === null ? 'cannot tell' : mounted ? 'yes' : 'NO, same filesystem as the container'}`,
     fix:
       storage.verdict === 'first-boot' || mounted === false
         ? 'If the boot count is back to 1 after a restart, nothing is being kept. In Render: the service → Disks → add a disk mounted at the folder above, then redeploy. Do not change EPPIC_MEDIA_KEY; it decrypts what is already stored.'
@@ -154,7 +154,7 @@ export async function runChecks(
     state: config.verificationEmail ? 'ok' : 'unknown',
     detail: config.verificationEmail
       ? `sending as ${config.verificationEmail.from}`
-      : 'not configured — customers are handed to WhatsApp instead of a private application. Nothing is broken; uploads and the private page are simply unavailable.',
+      : 'not configured. Customers are handed to WhatsApp instead of a private application. Nothing is broken; uploads and the private page are simply unavailable.',
     fix: config.verificationEmail
       ? undefined
       : 'To turn on private applications with document uploads, set RESEND_API_KEY and APPLICATION_EMAIL_FROM in Render, with the sender verified on a domain the business owns.',
@@ -180,7 +180,7 @@ async function checkMetaToken(config: Config, fetchImpl: typeof globalThis.fetch
     if (!response.ok || body?.error) {
       return { name: 'WhatsApp access token', state: 'bad',
         detail: `Meta refused it: ${body?.error?.message ?? `HTTP ${response.status}`}`,
-        fix: 'The token is wrong or expired. Generate a System User token in Meta Business Settings and update WHATSAPP_TOKEN. The temporary token on the API Setup page dies after 24 hours — that is the usual cause of the agent going quiet overnight.' };
+        fix: 'The token is wrong or expired. Generate a System User token in Meta Business Settings and update WHATSAPP_TOKEN. The temporary token on the API Setup page dies after 24 hours. That is the usual cause of the agent going quiet overnight.' };
     }
 
     const data = body?.data ?? {};
@@ -210,7 +210,7 @@ async function checkMetaToken(config: Config, fetchImpl: typeof globalThis.fetch
 async function checkPhoneNumber(config: Config, fetchImpl: typeof globalThis.fetch): Promise<Check> {
   if (!config.whatsapp.phoneNumberId || !config.whatsapp.token) {
     return { name: 'WhatsApp number', state: 'bad', detail: 'phone number ID not set',
-      fix: 'Set WHATSAPP_PHONE_NUMBER_ID to the ID from the API Setup page — the long number, not the phone number itself.' };
+      fix: 'Set WHATSAPP_PHONE_NUMBER_ID to the ID from the API Setup page: the long number, not the phone number itself.' };
   }
   try {
     const response = await fetchImpl(
@@ -269,7 +269,7 @@ async function checkSubscription(config: Config, fetchImpl: typeof globalThis.fe
     if (!subscribed.ok || body?.error) {
       return { name: 'Webhook subscription', state: 'unknown',
         detail: `could not list subscribed apps: ${body?.error?.message ?? `HTTP ${subscribed.status}`}`,
-        fix: 'The token may lack whatsapp_business_management permission. That does not mean the subscription is missing — check it by hand.' };
+        fix: 'The token may lack whatsapp_business_management permission. That does not mean the subscription is missing. Check it by hand.' };
     }
 
     const apps = body?.data ?? [];
@@ -326,7 +326,7 @@ function aiCheck(config: Config, store: Store, rules: Rules): Check {
   const key = config.openaiApiKey ?? config.anthropicApiKey;
   if (!key) {
     return { name: 'Valuation model', state: 'bad',
-      detail: 'no API key — the website shows no figures and asks the owner instead',
+      detail: 'no API key. The website shows no figures and asks the owner instead',
       fix: 'Set OPENAI_API_KEY (or ANTHROPIC_API_KEY) in Render.' };
   }
   const budget = new Budget(store, rules);
@@ -339,7 +339,7 @@ function aiCheck(config: Config, store: Store, rules: Rules): Check {
     detail: `${config.openaiApiKey ? 'openai' : 'anthropic'} · ${describeSecret(key)} · ${verdict.reason} · today ${dollars(report.todayMicroUsd)} of ${dollars(report.dailyCeilingMicroUsd)}, month ${dollars(report.monthMicroUsd)} of ${dollars(report.monthlyCeilingMicroUsd)} · spent on: ${spent}`,
     fix: verdict.allowed
       ? undefined
-      : 'The spending guard is refusing calls, so no figures appear. The ceilings are in docs/playbook.md section 9 — raise them there, or wait for the window to pass.',
+      : 'The spending guard is refusing calls, so no figures appear. The ceilings are in docs/playbook.md section 9. Raise them there, or wait for the window to pass.',
   };
 }
 
@@ -354,7 +354,7 @@ export function conversationCheck(config: Config, store: Store, now: Date = new 
   if (!config.openaiApiKey || off) {
     return {
       name: 'Conversation AI', state: 'bad',
-      detail: off ? 'switched off with CONVERSATION_AI=off — every reply is scripted' : 'no OPENAI_API_KEY — every reply is scripted, photos are not read, voice notes are refused',
+      detail: off ? 'switched off with CONVERSATION_AI=off. Every reply is scripted' : 'no OPENAI_API_KEY. Every reply is scripted, photos are not read, voice notes are refused',
       fix: off ? 'Remove CONVERSATION_AI from Render to turn it back on.' : 'Set OPENAI_API_KEY in Render.',
     };
   }
@@ -422,7 +422,7 @@ export function diagnosticsPage(checks: Check[], startedAt: Date): string {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Diagnostics — Eppic Pawn Shop</title>
+<title>Diagnostics | Eppic Pawn Shop</title>
 <meta name="robots" content="noindex, nofollow">
 <meta name="color-scheme" content="dark">
 <style>${THEME}
@@ -437,7 +437,7 @@ export function diagnosticsPage(checks: Check[], startedAt: Date): string {
   <header>
     <span class="label">Eppic Pawn Shop</span>
     <h1>${broken === 0 ? 'Everything checks out' : `${broken} thing${broken === 1 ? '' : 's'} need attention`}</h1>
-    <p class="lead">Checked just now. This page is live — it asks Meta about the token each time it loads.</p>
+    <p class="lead">Checked just now. This page is live. It asks Meta about the token each time it loads.</p>
   </header>
   ${rows}
   <p class="muted" style="text-align:center">Running since ${escapeHtml(startedAt.toISOString())}.

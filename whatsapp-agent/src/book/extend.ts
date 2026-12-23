@@ -154,9 +154,9 @@ export class Extensions {
       if (!command.reference) {
         return {
           ownerMessage:
-            `${candidates.length} could be extended — say which:\n` +
+            `${candidates.length} could be extended. Tell me which one:\n` +
             candidates
-              .map((entry) => `• ${referenceFor(entry.loan.id)} — ${nameOf(entry)}, ${formatAmount(entry.owedCents)}`)
+              .map((entry) => `• ${referenceFor(entry.loan.id)}: ${nameOf(entry)}, ${formatAmount(entry.owedCents)}`)
               .join('\n'),
         };
       }
@@ -228,7 +228,7 @@ export class Extensions {
 
     return {
       ownerMessage:
-        `Extended ${referenceFor(line.loan.id)} — ${nameOf(line)}, ${item?.description || 'item'}.\n\n` +
+        `Extended ${referenceFor(line.loan.id)}: ${nameOf(line)}, ${item?.description || 'item'}.\n\n` +
         `Was ${formatAmount(line.owedCents)}, now ${formatAmount(nowOwed)} ` +
         `(a further ${formatAmount(test.nextInterestCents)} at ${line.loan.rate_pct}%).\n` +
         `Due ${extended.due_date}, grace to ${extended.grace_ends_date}.\n\n` +
@@ -255,7 +255,7 @@ export function testLine(test: ExtensionTest): string {
   const pct = Math.round((test.wouldOweCents / test.marketValueCents) * 100);
   return (
     `Section 8: ${formatAmount(test.wouldOweCents)} owed after this month against ` +
-    `${formatAmount(test.marketValueCents)} market value — about ${pct}%, ` +
+    `${formatAmount(test.marketValueCents)} market value. That is about ${pct}%, ` +
     `${test.allowed ? 'inside' : 'past'} the ${test.ceilingPct}% line.\n` +
     '_That market value is an estimate made just now, not a sale price. Sanity-check it against what the thing would actually fetch._'
   );
@@ -266,11 +266,11 @@ function refusedMessage(store: Store, rules: Rules, line: LoanLine, test: Extens
   return (
     `*Section 8 does not allow another month on ${referenceFor(line.loan.id)}.*\n\n` +
     `${nameOf(line)} would owe ${formatAmount(test.wouldOweCents)} against a market value of ` +
-    `${formatAmount(test.marketValueCents!)} — past the ${test.ceilingPct}% line ` +
+    `${formatAmount(test.marketValueCents!)}. That is past the ${test.ceilingPct}% line ` +
     `(${formatAmount(test.ceilingCents!)}).\n\n` +
     `${marginLine(margin)}\n\n` +
     `The playbook sends it to market instead: *SELL ${referenceFor(line.loan.id)}*. ` +
-    'If you want to extend it anyway, that is a change to section 8, not an override here — edit the document.'
+    'If you want to extend it anyway, that is a change to section 8, not an override here. Edit the document.'
   );
 }
 
@@ -307,7 +307,7 @@ function refusedCustomerMessage(rules: Rules, line: LoanLine): string {
 
 function cannotTellMessage(line: LoanLine, test: ExtensionTest): string {
   return (
-    `I can't run the section 8 extension test on ${referenceFor(line.loan.id)} — no current market value.\n\n` +
+    `I can't run the section 8 extension test on ${referenceFor(line.loan.id)}. There is no current market value.\n\n` +
     `${nameOf(line)} owes ${formatAmount(test.owedCents)} and another month would add ` +
     `${formatAmount(test.nextInterestCents)}, so ${formatAmount(test.wouldOweCents)}.\n` +
     `That has to come in at or below ${test.ceilingPct}% of what the item is worth today. ` +

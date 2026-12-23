@@ -215,7 +215,7 @@ describe('the signing link', () => {
     assert.throws(() => contracts.openForSigning('not-a-real-token'), /No contract matches/);
 
     const later = new ContractService(store, rules, { baseUrl: BASE_URL, clock: () => new Date('2026-03-01T09:00:00Z') });
-    assert.throws(() => later.openForSigning(issued.contract.token), /expired/i);
+    assert.throws(() => later.openForSigning(issued.contract.token), /too old/i);
   });
 });
 

@@ -97,7 +97,7 @@ describe('a recent verified figure starts the WhatsApp suggestion', () => {
   test('a box the customer has not mentioned is kept as the verified one was, and said', async () => {
     verify(3);
     const quote = (await onWhatsApp())!;
-    assert.ok(quote.valuation.workings.some((line) => /Box not mentioned — kept as on the verified one: with (the )?box/.test(line)));
+    assert.ok(quote.valuation.workings.some((line) => /Box not mentioned\. Kept as on the verified one: with (the )?box/.test(line)));
   });
 
   test('silence keeps the verified box, charger and grade — and never lowers one that had them', async () => {
@@ -153,7 +153,7 @@ describe('a recent verified figure starts the WhatsApp suggestion', () => {
     });
     const quote = (await onWhatsApp())!;
     assert.equal(quote.marketValueCents, 970_000, 'stays at the verified N$9,700, not back to N$10,000');
-    assert.ok(quote.valuation.workings.some((line) => /Box not mentioned — kept as on the verified one: no box/.test(line)));
+    assert.ok(quote.valuation.workings.some((line) => /Box not mentioned\. Kept as on the verified one: no box/.test(line)));
     assert.ok(!quote.valuation.workings.some((line) => /taken as included|condition not stated, assumed/.test(line)), 'no workings line may claim the silent box was taken as included');
   });
 
@@ -176,7 +176,7 @@ describe('a recent verified figure starts the WhatsApp suggestion', () => {
     verify(3, { grade: 'D', gradeStated: true, missingBox: false });
     const quote = (await onWhatsApp('', 'my iphone 14, 128 gb, battery 91%'))!;
     assert.equal(quote.marketValueCents, 1_000_000, 'kept at the verified grade D, not assumed B');
-    assert.ok(quote.valuation.workings.some((line) => /Condition not stated — kept at grade D, as on the verified one/.test(line)));
+    assert.ok(quote.valuation.workings.some((line) => /Condition not stated\. Kept at grade D, as on the verified one/.test(line)));
     assert.ok(!quote.valuation.workings.some((line) => /condition not stated, assumed/.test(line)));
   });
 

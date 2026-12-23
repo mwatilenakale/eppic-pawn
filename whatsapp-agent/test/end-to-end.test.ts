@@ -162,7 +162,7 @@ describe('end to end: message to decision', () => {
     const toOwner = transport.to(OWNER).join('\n');
     assert.match(toOwner, /chose to \*pawn\* it/);
     assert.match(toOwner, /the remaining details are in/);
-    assert.match(toOwner, /will bring it to the office during opening hours to \*pawn\* it — a walk-in, no appointment/);
+    assert.match(toOwner, /will bring it to the office during opening hours to \*pawn\* it\. A walk-in, no appointment/);
     assert.equal(store.db.prepare('SELECT 1 FROM visits WHERE item_id = ?').get(approval.item_id), undefined, 'a walk-in books nothing');
     // The thread stays open until they arrive; RECEIVED at the counter finishes it.
     assert.equal(conversationRow().status, 'active');

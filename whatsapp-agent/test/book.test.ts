@@ -158,8 +158,8 @@ describe('what needs chasing', () => {
     await router.handle(fromLukas('OVERDUE'));
 
     const reply = transport.to(OWNER).at(-1)!;
-    assert.match(reply, /Past grace — 1/);
-    assert.match(reply, /In grace — 1/);
+    assert.match(reply, /Past grace: 1/);
+    assert.match(reply, /In grace: 1/);
     // The check needs the item's assessed value against today's market value —
     // figures the imported book never held.
     assert.match(reply, /run the margin check/i);
@@ -220,7 +220,7 @@ describe('one customer', () => {
     await router.handle(fromLukas('CUSTOMER Landuleni'));
     const reply = transport.to(OWNER).at(-1)!;
 
-    assert.match(reply, /No phone number — imported from the workbook/);
+    assert.match(reply, /No phone number\. Imported from the workbook/);
     assert.doesNotMatch(reply, /\+264/);
   });
 

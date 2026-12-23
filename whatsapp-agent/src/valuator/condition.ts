@@ -27,10 +27,10 @@ export interface ItemAttributes {
 }
 
 export const GRADE_LABELS: Record<Grade, string> = {
-  A: 'as new — no marks',
-  B: 'light wear — small marks only',
-  C: 'visible wear — scratches, scuffs or dents',
-  D: 'damaged but working — cracks or faults',
+  A: 'as new: no marks',
+  B: 'light wear: small marks only',
+  C: 'visible wear: scratches, scuffs or dents',
+  D: 'damaged but working: cracks or faults',
 };
 
 /** An item's condition and accessories in one line, for Lukas's messages. */
@@ -88,7 +88,7 @@ export function adjustmentsFor(categorySlug: string, item: ItemAttributes, today
   let grade = item.grade;
   if (item.batteryPct !== undefined && item.batteryPct < 80 && (grade === 'A' || grade === 'B')) grade = 'C';
   if (grade !== 'B') out.push({ factor: CONDITION.grade[grade], reason: `grade ${grade} (${GRADE_LABELS[grade]})${grade !== item.grade ? ', battery under 80%' : ''}` });
-  if (!item.gradeStated) out.push({ factor: 1, reason: 'condition not stated — assumed grade B until inspected' });
+  if (!item.gradeStated) out.push({ factor: 1, reason: 'condition not stated, so grade B is assumed until inspected' });
 
   if (categorySlug === 'phones' || categorySlug === 'laptops') {
     if (item.batteryPct !== undefined && item.batteryPct < CONDITION.batteryThresholdPct) {

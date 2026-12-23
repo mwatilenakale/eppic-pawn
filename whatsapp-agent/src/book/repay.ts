@@ -149,9 +149,9 @@ export class Repayments {
       if (!command.reference) {
         return {
           ownerMessage:
-            `${candidates.length} loans are outstanding — say which:\n` +
+            `${candidates.length} loans are outstanding. Tell me which one:\n` +
             candidates
-              .map((entry) => `• ${referenceFor(entry.loan.id)} — ${nameOf(entry)}, ${formatAmount(entry.owedCents)}`)
+              .map((entry) => `• ${referenceFor(entry.loan.id)}: ${nameOf(entry)}, ${formatAmount(entry.owedCents)}`)
               .join('\n'),
         };
       }
@@ -195,14 +195,14 @@ export class Repayments {
     if (split.settles) {
       return {
         ownerMessage:
-          `${nameOf(line)} is square — ${formatAmount(payingCents)} received` +
+          `${nameOf(line)} is square. ${formatAmount(payingCents)} received` +
           (split.toInterestCents > 0 ? `, ${formatAmount(split.toInterestCents)} of it interest` : '') +
           '.\n' +
           `${what} is theirs to collect; it is off the book.` +
-          (settled.status === 'paid' ? '' : `\n\n(Loan still reads ${settled.status} — that is a bug, tell Claude.)`),
+          (settled.status === 'paid' ? '' : `\n\n(Loan still reads ${settled.status}. That is a bug, tell Claude.)`),
         customerPhone: line.customer?.phone,
         customerMessage: line.customer
-          ? `Received, thank you — ${formatAmount(payingCents)}, and your loan is settled in full.\n\n` +
+          ? `Received, thank you: ${formatAmount(payingCents)}. Your loan is settled in full.\n\n` +
             `Your ${what} is ready to collect. Bring your ID and we will hand it over.`
           : undefined,
       };
@@ -210,14 +210,14 @@ export class Repayments {
 
     return {
       ownerMessage:
-        `${formatAmount(payingCents)} from ${nameOf(line)} — ` +
+        `${formatAmount(payingCents)} from ${nameOf(line)}: ` +
         (split.toInterestCents > 0 ? `${formatAmount(split.toInterestCents)} interest, ` : '') +
         `${formatAmount(split.toPrincipalCents)} principal.\n` +
         `${formatAmount(split.remainingCents)} still owing${this.#compounds() ? '' : ', and no further interest is added for a part payment'}.\n` +
         `Due ${line.loan.due_date}.`,
       customerPhone: line.customer?.phone,
       customerMessage: line.customer
-        ? `Received, thank you — ${formatAmount(payingCents)} off your ${what}.\n\n` +
+        ? `Received, thank you: ${formatAmount(payingCents)} off your ${what}.\n\n` +
           `${formatAmount(split.remainingCents)} is still owing, due ${line.loan.due_date}. ` +
           'The item stays with us until it is settled in full.'
         : undefined,

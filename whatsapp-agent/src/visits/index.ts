@@ -191,7 +191,7 @@ export const visitCopy = {
   /** The office takes walk-ins: no appointment, no time asked (playbook section 12). */
   walkIn: (input: { address: string; hours: string; reference: string; bring: string[] }) =>
     `Come in whenever suits you while we're open. You don't need an appointment.\n\n` +
-    `Where: ${input.address} — ${mapLink(input.address)}\nOpen: ${input.hours}.\n\n` +
+    `Where: ${input.address}. Map: ${mapLink(input.address)}\nOpen: ${input.hours}.\n\n` +
     (input.bring.length ? `Bring:\n${input.bring.map((line) => `• ${line}`).join('\n')}\n\n` : '') +
     `Give our team your name or your reference, *${input.reference}*, when you arrive. ` +
     'Everything can be done the same day once the final checks and approval are complete.',
@@ -211,9 +211,9 @@ export const visitCopy = {
     `What time ${when}? ${place === 'collection' ? 'We can come between' : "We're open"} ${hours}. Just reply with a time, like 10 or 2pm.`,
   outsideHours: (when: string, hours: string) => `We're open ${hours} ${when}. What time in those hours suits you?`,
   confirmation: (input: { when: string; time: string; bring: string[]; address: string; hours: string; reference: string }) =>
-    `Perfect — see you ${input.when} at about ${input.time}.\n\n` +
+    `Perfect. See you ${input.when} at about ${input.time}.\n\n` +
     (input.bring.length ? `Bring:\n${input.bring.map((line) => `• ${line}`).join('\n')}\n\n` : '') +
-    `Where: ${input.address} — ${mapLink(input.address)}\nWe're open ${input.hours} that day.\n` +
+    `Where: ${input.address}. Map: ${mapLink(input.address)}\nWe're open ${input.hours} that day.\n` +
     `Your reference: *${input.reference}*.\n\n` +
     'The offer remains subject to final checks and approval. ' +
     "I'll check in with you before you come. If anything changes, just reply here.",

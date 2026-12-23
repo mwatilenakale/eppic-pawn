@@ -145,7 +145,7 @@ export class ContractService {
       signingUrl,
       customerMessage: this.#customerMessage(document, signingUrl),
       ownerMessage:
-        `Contract ${number} is ready for ${customer.name ?? customer.phone} — ${formatAmount(document.terms.principalCents)} at ${document.terms.ratePct}% over ${document.terms.termDays} days.\n` +
+        `Contract ${number} is ready for ${customer.name ?? customer.phone}: ${formatAmount(document.terms.principalCents)} at ${document.terms.ratePct}% over ${document.terms.termDays} days.\n` +
         'They have been sent the signing link. The item is already with you and the check is done, so the loan ' +
         'starts the moment they sign.',
     };
@@ -164,7 +164,7 @@ export class ContractService {
     if (this.#options.clock().toISOString() > contract.expires_at) {
       // A customer reads this one, so it says the role (playbook header).
       throw new ContractError(
-        `The signing link for contract ${contract.number} has expired — message us on WhatsApp for a new one`,
+        `The signing link for contract ${contract.number} is too old. Please message us on WhatsApp for a new one`,
       );
     }
     return contract;
@@ -268,7 +268,7 @@ export class ContractService {
       loanId: loan.id,
       customerPhone,
       customerMessage:
-        `Contract ${contract.number} is signed — thank you, ${name}.\n\n` +
+        `Contract ${contract.number} is signed. Thank you, ${name}.\n\n` +
         `Collect ${formatAmount(contract.principal_cents)} from the counter. ` +
         `${formatAmount(contract.total_due_cents)} is due by ${contract.due_date}, with a grace period to ${contract.grace_ends_date}.`,
       ownerMessage:
@@ -280,7 +280,7 @@ export class ContractService {
 
   #customerMessage(document: ContractDocument, signingUrl: string): string {
     return [
-      `Your agreement is ready — contract ${document.number}.`,
+      `Your agreement is ready: contract ${document.number}.`,
       '',
       `Loan: ${formatAmount(document.terms.principalCents)}`,
       `To repay: ${formatAmount(document.terms.totalDueCents)} by ${document.schedule.dueDate} (${document.terms.ratePct}% over ${document.terms.termDays} days)`,
