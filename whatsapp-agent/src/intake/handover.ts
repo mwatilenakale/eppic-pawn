@@ -173,13 +173,13 @@ export class HandoverDesk {
       .join('\n');
 
     return (
-      `*Someone needs you — ${customerName ?? 'a new customer'}*\n` +
+      `*Someone needs you: ${customerName ?? 'a new customer'}*\n` +
       `${phone}\n\n` +
       `${trigger(handover)}\n\n` +
       `${recent}\n\n` +
       "I won't answer that part for you. I'll keep them company and send you anything new they say.\n\n" +
-      'Just reply in your own words — *carry on with them*, *ask them for…*, *tell them…*, or *what\'s happening?* ' +
-      `(*SAY ${phone} <message>* and *BACK ${phone}* still work).`
+      'Just reply in your own words: *carry on with them*, *ask them for…*, *tell them…*, or *what\'s happening?* ' +
+      `(*SAY ${phone} <message>* and *BACK ${phone}* still work.)`
     );
   }
 
@@ -237,7 +237,7 @@ export class HandoverDesk {
     // back
     if (!conversation.held_reason) return { ownerMessage: `I'm already handling ${who}.` };
     this.#store.releaseConversation(conversation.id, user.id);
-    return { ownerMessage: `Thanks — I'll carry on with ${who} from where we left off.` };
+    return { ownerMessage: `Thanks. I'll carry on with ${who} from where we left off.` };
   }
 
   #waiting(): string {
@@ -245,12 +245,12 @@ export class HandoverDesk {
     if (held.length === 0) return 'Nobody is waiting on a person right now.';
 
     return (
-      `*Waiting on a person — ${held.length}*\n\n` +
+      `*Waiting on a person: ${held.length}*\n\n` +
       held
         .map((row) => {
           const holder = row.held_by ? this.#store.user(row.held_by) : null;
           const name = holder?.name ? ` · with ${holder.name.split(' ')[0]}` : ' · nobody yet';
-          return `• ${row.customer_name ?? row.customer_phone} (${row.customer_phone}) — ${row.held_reason}${name}`;
+          return `• ${row.customer_name ?? row.customer_phone} (${row.customer_phone}): ${row.held_reason}${name}`;
         })
         .join('\n') +
       '\n\nReply with *SAY <number> <message>*, or *BACK <number>* to hand one back to me.'

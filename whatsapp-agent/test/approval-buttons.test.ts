@@ -14,6 +14,7 @@ import { Store, generateMediaKey } from '../src/store/index.ts';
 import { AgentRouter, type Valuator } from '../src/router.ts';
 import { CloudApiTransport, MemoryTransport, REPLY_BUTTON_TITLE_LIMIT } from '../src/whatsapp/transport.ts';
 import { parseWebhookPayload } from '../src/whatsapp/webhook.ts';
+import { askAmount, askReason, referenceOfAsk } from '../src/approval/buttons.ts';
 import { referenceFor } from '../src/approval/index.ts';
 import { approvalButtons, parseApprovalButton, readsAsReason, isBareAmount } from '../src/approval/buttons.ts';
 
@@ -248,5 +249,14 @@ describe('webhook and transport', () => {
       messaging_product: 'whatsapp', recipient_type: 'individual', to: OWNER, type: 'interactive',
       interactive: { type: 'button', body: { text: 'ABCD — approve?' }, action: { buttons: [{ type: 'reply', reply: { id: 'approve:ABCD', title: 'Approve' } }] } },
     });
+  });
+});
+
+describe('the reference is read back from a question to Lukas', () => {
+  test('in the new wording, and in the old one still stored from before 23 December', () => {
+    assert.equal(referenceOfAsk(askAmount('ABCD')), 'ABCD');
+    assert.equal(referenceOfAsk(askReason('ABCD')), 'ABCD');
+    assert.equal(referenceOfAsk('ABCD — what figure should we offer? Reply with the amount only, e.g. 2800.'), 'ABCD');
+    assert.equal(referenceOfAsk('Which one? Nothing was changed.'), null);
   });
 });

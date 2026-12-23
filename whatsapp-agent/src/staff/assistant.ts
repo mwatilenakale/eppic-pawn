@@ -201,13 +201,13 @@ export class StaffAssistant {
         return {
           action,
           staffMessage: action === 'resume'
-            ? "Nobody is waiting on a person right now — I'm already replying to everyone."
+            ? "Nobody is waiting on a person right now. I'm already replying to everyone."
             : 'There are no open customer conversations right now.',
         };
       }
       return {
         action: 'clarify',
-        staffMessage: `Which customer do you mean?\n${candidates.slice(0, 8).map((entry) => `• ${this.#who(entry)} — ${this.#status(entry)}`).join('\n')}\n\nReply with their name.`,
+        staffMessage: `Which customer do you mean?\n${candidates.slice(0, 8).map((entry) => `• ${this.#who(entry)}: ${this.#status(entry)}`).join('\n')}\n\nReply with their name.`,
       };
     }
 
@@ -223,7 +223,7 @@ export class StaffAssistant {
       this.#deps.store.releaseConversation(about, user.id);
       const next = this.#deps.resumePrompt(chosen.phone);
       const first = chosen.name ? chosen.name.split(/\s+/)[0] : null;
-      const customerMessage = `Thanks for waiting${first ? `, ${first}` : ''} — I can carry on helping you here now.${next ? `\n\n${next}` : ''}`;
+      const customerMessage = `Thanks for waiting${first ? `, ${first}` : ''}. I can carry on helping you here now.${next ? `\n\n${next}` : ''}`;
       return {
         action, conversationId: about, customerPhone: chosen.phone, customerMessage,
         staffMessage: `Done — I'm back with ${who} and picked up where we left off${next ? ` (asking: "${firstLine(next)}")` : ''}.`,
@@ -344,8 +344,8 @@ export class StaffAssistant {
 
   #handoverList(cases: StaffCase[]): string {
     const held = cases.filter((entry) => entry.heldReason);
-    if (held.length === 0) return "Nobody is waiting on a person right now — I'm replying to everyone.";
-    return `*Waiting on a person — ${held.length}*\n\n${held.map((entry) => `• ${this.#who(entry)} — ${this.#status(entry)}`).join('\n')}\n\n` +
+    if (held.length === 0) return "Nobody is waiting on a person right now. I'm replying to everyone.";
+    return `*Waiting on a person: ${held.length}*\n\n${held.map((entry) => `• ${this.#who(entry)}: ${this.#status(entry)}`).join('\n')}\n\n` +
       'Tell me *carry on with <name>* to hand one back, or ask me what is happening with one.';
   }
 
@@ -355,9 +355,9 @@ export class StaffAssistant {
     const questions = cases.filter((entry) => entry.categoryQuestion);
     if (held.length + approvals.length + questions.length === 0) return 'Nothing is waiting on you right now.';
     const parts: string[] = [];
-    if (held.length) parts.push(`*Waiting on a person*\n${held.map((entry) => `• ${this.#who(entry)} — ${entry.heldReason}`).join('\n')}`);
+    if (held.length) parts.push(`*Waiting on a person*\n${held.map((entry) => `• ${this.#who(entry)}: ${entry.heldReason}`).join('\n')}`);
     if (approvals.length && can(user, 'approvals.decide')) {
-      parts.push(`*Applications to decide*\n${approvals.map((entry) => `• ${entry.approvalRef} — ${this.#who(entry)}: ${entry.item ?? 'item'}`).join('\n')}`);
+      parts.push(`*Applications to decide*\n${approvals.map((entry) => `• ${entry.approvalRef}: ${this.#who(entry)}, ${entry.item ?? 'item'}`).join('\n')}`);
     }
     if (questions.length && can(user, 'approvals.decide')) {
       parts.push(`*Do we take it?*\n${questions.map((entry) => `• ${this.#who(entry)}: ${entry.categoryQuestion}`).join('\n')}`);

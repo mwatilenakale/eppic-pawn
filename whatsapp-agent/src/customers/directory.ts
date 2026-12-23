@@ -141,7 +141,7 @@ export class CustomerDirectory {
       flag: decided,
       survivorId: survivor.id,
       ownerMessage:
-        `Linked — ${describe(duplicate)} now points at ${describe(survivor)}.\n` +
+        `Linked: ${describe(duplicate)} now points to ${describe(survivor)}.\n` +
         'Both records are kept; the older one is the person of record from now on.',
     };
   }

@@ -126,8 +126,8 @@ export class CategoryGate {
       if (!reply.reference && pending.length > 1) {
         return {
           ownerMessage:
-            `${pending.length} items are waiting on you — say which:\n` +
-            pending.map((entry) => `• ${referenceFor(entry.id)} — ${entry.description}`).join('\n'),
+            `${pending.length} items are waiting for you. Tell me which one:\n` +
+            pending.map((entry) => `• ${referenceFor(entry.id)}: ${entry.description}`).join('\n'),
         };
       }
       return { ownerMessage: `Nothing is waiting under reference ${reply.reference}.` };
@@ -146,8 +146,8 @@ export class CategoryGate {
       request: decided,
       ownerMessage:
         reply.action === 'accept'
-          ? `Noted — ${decided.description} is in. I've told ${firstName(customer?.name)} and I'm taking the details now.`
-          : `Noted — ${firstName(customer?.name)} has been told we can't take it${reply.reason ? `: ${reply.reason}` : ''}.`,
+          ? `Noted. ${capitalise(decided.description)} is in. I've told ${firstName(customer?.name)}, and I'm taking the details now.`
+          : `Noted. I've told ${firstName(customer?.name)} we can't take it${reply.reason ? `: ${reply.reason}` : ''}.`,
       customerMessage: reply.action === 'accept' ? accepted(label) : refused(label, reply.reason),
       customerPhone: customer?.phone,
     };
@@ -177,7 +177,7 @@ function accepted(owner: string): string {
 
 function refused(owner: string, reason: string): string {
   return (
-    `I've heard back from ${owner} and unfortunately we can't take that one${reason ? ` — ${reason}` : ''}.\n\n` +
+    `I've heard back from ${owner}, and unfortunately we can't take that one.${reason ? ` ${capitalise(reason)}${/[.!?]$/.test(reason) ? '' : '.'}` : ''}\n\n` +
     'If you have a phone, laptop, TV, console or a car, I can start an application for that right away.'
   );
 }
@@ -191,12 +191,12 @@ function question(request: CategoryRequest, customer: Customer, description: str
   const categories = rules.categories.map((category) => category.label).join(', ');
 
   return (
-    `*Can we take this? — ${reference}*\n\n` +
+    `*Can we take this? ${reference}*\n\n` +
     `*${description}*\n` +
     `From: ${customer.name ?? 'a new customer'} (${customer.phone})\n\n` +
     `Not one of: ${categories}.\n\n` +
-    `Reply *ACCEPT ${reference}* and I'll take the details, or *REFUSE ${reference} <reason>* and I'll let them down gently.\n` +
-    'They have been told you are deciding. Nothing else has been said.'
+    `Reply *ACCEPT ${reference}* and I'll take the details. Or reply *REFUSE ${reference} <reason>* and I'll tell them kindly.\n` +
+    "They know you're deciding. Nothing else has been said."
   );
 }
 

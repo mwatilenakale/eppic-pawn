@@ -153,13 +153,13 @@ export class ReleaseGate {
     if (command.action === 'hold') {
       return {
         ownerMessage:
-          `Held ${command.reference}${command.reason ? ` — ${command.reason}` : ''}.\n\n` +
+          `Held ${command.reference}${command.reason ? `: ${command.reason}` : ''}.\n\n` +
           'No agreement has been issued and nothing has been sent for signing. The customer has been told.',
         customerPhone: customer?.phone,
         customerMessage: customer
-          ? `We have looked at your ${item.description || 'item'} here at the shop, and we are not able to go ahead with it today.\n\n` +
+          ? `We've looked at your ${item.description || 'item'} here at the shop, and we can't go ahead with it today.\n\n` +
             (command.reason ? `${command.reason}\n\n` : '') +
-            `Please message here and ${this.#rules.playbook.ownerLabel} will explain and arrange for you to collect it.`
+            `Please message here. ${capitalise(this.#rules.playbook.ownerLabel)} will explain and arrange for you to collect it.`
           : undefined,
       };
     }
@@ -186,8 +186,8 @@ export class ReleaseGate {
       return {
         ownerMessage:
           `${command.reference} has not been inspected yet.\n\n` +
-          'The agreement is released after the physical check, not before — that is the whole point of ' +
-          'telling the customer it is subject to the in-person check. Nothing was issued.',
+          'The agreement is released after the check at the counter, not before. ' +
+          'That is why the customer was told it depends on the check. Nothing was issued.',
       };
     }
 
@@ -246,11 +246,11 @@ export class ReleaseGate {
             `After looking at it, the amount we can lend you is ${formatAmount(revised)}` +
             (was !== null ? `, instead of the ${formatAmount(was)} we talked about before.` : '.') +
             (command.reason ? `\n\n${command.reason}` : '') +
-            '\n\nThe agreement below is for that amount. Please read it before you sign, and message here if ' +
-            'you would rather not go ahead — you can collect your item instead.'
+            '\n\nThe agreement below is for that amount. Please read it before you sign. ' +
+            "If you'd rather not go ahead, message here and you can collect your item instead."
           : undefined,
       ownerMessage:
-        `Releasing ${command.reference} — ${item.description || 'item'}.\n\n` +
+        `Releasing ${command.reference}: ${item.description || 'item'}.\n\n` +
         (revised !== null
           ? `*Re-priced after the check:* ${was !== null ? `${formatAmount(was)} → ` : ''}${formatAmount(revised)}.\n` +
             'The customer has been told the new amount and why, before the agreement.\n\n'
@@ -277,4 +277,9 @@ export class ReleaseGate {
       .map((line) => line.text);
     return { outcome: job.outcome ?? 'unknown', inspector: job.claimedByName, failed };
   }
+}
+
+/** "the manager" → "The manager", for the start of a sentence. */
+function capitalise(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }

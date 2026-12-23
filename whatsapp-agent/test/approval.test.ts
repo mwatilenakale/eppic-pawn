@@ -64,7 +64,7 @@ describe('approval message to Lukas', () => {
     const submission = completeIntake();
     const { ownerMessage, reference, valuation } = approvals.request(submission, ESTIMATES);
 
-    assert.match(ownerMessage, /New pawn application — [A-Z0-9]{4}/);
+    assert.match(ownerMessage, /New pawn application: [A-Z0-9]{4}/);
     assert.match(ownerMessage, /iPhone 13 Pro/);
     assert.match(ownerMessage, new RegExp(CUSTOMER.replace('+', '\\+')));
     assert.match(ownerMessage, /Suggested loan \(your formula, not an offer\)/);
@@ -88,7 +88,7 @@ describe('approval message to Lukas', () => {
     const submission = completeIntake(CUSTOMER, (ask) => (/iCloud/i.test(ask) ? 'no' : 'yes'));
     const { ownerMessage } = approvals.request(submission, ESTIMATES);
 
-    assert.match(ownerMessage, /Flagged — not confirmed/);
+    assert.match(ownerMessage, /Flagged, not confirmed/);
     assert.match(ownerMessage, /iCloud/i);
   });
 
@@ -182,7 +182,7 @@ describe('decisions', () => {
     assert.equal(result.approval?.approved_loan_cents, 375_000);
     assert.match(result.customerMessage!, /N\$3,750\.00/);
     assert.match(result.customerMessage!, /29% over 30 days/);
-    assert.match(result.customerMessage!, /subject to the in-person check/i);
+    assert.match(result.customerMessage!, /only final once we've checked the item when you bring it in/i);
     assert.equal(result.customerPhone, CUSTOMER);
   });
 

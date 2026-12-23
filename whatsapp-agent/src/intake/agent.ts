@@ -1923,7 +1923,7 @@ export class IntakeAgent {
   #draftAgreement(itemId: string): string {
     const approval = this.#store.db.prepare("SELECT approved_loan_cents FROM approvals WHERE item_id = ? AND status = 'approved' ORDER BY rowid DESC LIMIT 1").get(itemId) as { approved_loan_cents: number | null } | undefined;
     const item = this.#store.item(itemId);
-    if (!approval?.approved_loan_cents || !item) return '*Draft agreement:* not prepared — there is no approved figure on this item.';
+    if (!approval?.approved_loan_cents || !item) return '*Draft agreement:* not prepared. There is no approved figure on this item.';
     try {
       const customer = this.#store.db.prepare('SELECT id, phone, name, id_number FROM customers WHERE id = ?').get(item.customer_id) as
         { id: string; phone: string; name: string | null; id_number: string | null };
@@ -1931,7 +1931,7 @@ export class IntakeAgent {
       return `*Draft agreement prepared:* ${formatAmount(draft.terms.principalCents)} at ${draft.terms.ratePct}% over ${draft.terms.termDays} days, ` +
         `${formatAmount(draft.terms.totalDueCents)} due. It is issued for signing only after *RECEIVED*, the final checks and your *RELEASE*.`;
     } catch (error) {
-      return `*Draft agreement:* could not be prepared — ${(error as Error).message}. It is still created at *RELEASE*.`;
+      return `*Draft agreement:* could not be prepared (${(error as Error).message}). It is still made at *RELEASE*.`;
     }
   }
 

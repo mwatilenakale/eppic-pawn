@@ -369,6 +369,6 @@ describe('no figure reaches a customer on WhatsApp before Lukas replies', () => 
 
     const after = transport.to(CUSTOMER).slice(beforeHisReply);
     assert.equal(after.filter((message) => /N\$\s?\d/.test(message)).length, 1, 'exactly one, and it is his');
-    assert.match(after.join('\n'), /passed preliminary screening/i);
+    assert.match(after.join('\n'), /passed our first check/i);
   });
 });

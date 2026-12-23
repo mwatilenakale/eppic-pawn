@@ -185,11 +185,11 @@ describe('after the figure, on WhatsApp', () => {
   test('step F: both figures, one question, the three choices — and no ID asked for the estimate', async () => {
     await approved();
     const offer = last();
-    assert.match(offer, /passed preliminary screening/);
+    assert.match(offer, /passed our first check/);
     assert.match(offer, /\*Pawn it:\* about N\$3,750\.00/);
     assert.match(offer, /\*Sell it:\* about N\$/);
-    assert.match(offer, /subject to final checks and approval/);
-    assert.match(offer, /completed the same day/);
+    assert.match(offer, /only final once we've checked the item and approved it/);
+    assert.match(offer, /done the same day/);
     assert.match(offer, /pawn it, sell it, or think about it\?$/);
     assert.doesNotMatch(offer, /Please bring|tomorrow/, 'the bring list comes with the visit; the next stage, not the next day');
     assert.doesNotMatch(transport.to(CUSTOMER).join('\n'), /photo of your ID/, 'no ID for an estimate');

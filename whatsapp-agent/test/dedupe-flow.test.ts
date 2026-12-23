@@ -87,7 +87,7 @@ describe('one person, two phone numbers', () => {
     const reference = directory.pending()[0]!.reference;
     await router.handle({ from: OWNER, messageId: 'wamid.same', type: 'text', text: `SAME ${reference}` });
 
-    assert.match(transport.to(OWNER).at(-1)!, /Linked —/);
+    assert.match(transport.to(OWNER).at(-1)!, /Linked:/);
     assert.equal(store.pendingDuplicateFlags().length, 0);
 
     const older = store.customerByPhone('+264811111111')!;

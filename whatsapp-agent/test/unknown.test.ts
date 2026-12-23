@@ -168,7 +168,7 @@ describe('his answer', () => {
 
     const said = transport.to(CUSTOMER).at(-1)!;
     assert.match(said, /can't take that one/i);
-    assert.match(said, /too hard to sell here/);
+    assert.match(said, /too hard to sell here/i);
     assert.match(said, /phone, laptop, TV, console or a car/i, 'the door is left open');
   });
 

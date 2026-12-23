@@ -116,8 +116,8 @@ describe('1. more than one open question: change nothing, ask which one', () => 
     assert.equal(reviews.get(b.id)!.status, 'pending');
     const reply = ownerTexts().at(-1)!;
     assert.match(reply, /^Which one\? Nothing was changed\./);
-    assert.match(reply, new RegExp(`• ${a.reference} — what figure should we offer\\? Reply \\*APPROVE ${a.reference} <amount>\\*\\.`));
-    assert.match(reply, new RegExp(`• ${b.reference} — what figure should we offer\\? Reply \\*APPROVE ${b.reference} <amount>\\*\\.`));
+    assert.match(reply, new RegExp(`• ${a.reference}: what figure should we offer\\? Reply \\*APPROVE ${a.reference} <amount>\\*\\.`));
+    assert.match(reply, new RegExp(`• ${b.reference}: what figure should we offer\\? Reply \\*APPROVE ${b.reference} <amount>\\*\\.`));
     assert.equal(before, ownerTexts().length - 1, 'exactly the Which one? reply was added');
     // And named, it goes through as before.
     await say(OWNER, `APPROVE ${b.reference} 3000`);
@@ -173,8 +173,8 @@ describe('1. more than one open question: change nothing, ask which one', () => 
     assert.equal(reviews.get(b.id)!.status, 'pending');
     const reply = ownerTexts().at(-1)!;
     assert.match(reply, /^Which one\? Nothing was changed\./);
-    assert.match(reply, new RegExp(`• ${a.reference} — what figure should we offer\\?`));
-    assert.match(reply, new RegExp(`• ${b.reference} — what is the reason\\? Reply \\*DECLINE ${b.reference} <reason>\\*\\.`));
+    assert.match(reply, new RegExp(`• ${a.reference}: what figure should we offer\\?`));
+    assert.match(reply, new RegExp(`• ${b.reference}: what is the reason\\? Reply \\*DECLINE ${b.reference} <reason>\\*\\.`));
     // A bare reason is equally homeless while both are open.
     await say(OWNER, 'Screen is too badly damaged');
     assert.equal(reviews.get(a.id)!.status, 'pending');
@@ -408,7 +408,7 @@ describe('4. found in review: an answered question is closed, and a double failu
     await say(OWNER, 'cancel');
     // The cancel-all reply is somewhere in what he was sent (after it, the
     // resend of the still-pending approvals follows, as it should).
-    const reply = ownerTexts().find((t) => /all open questions cancelled/.test(t))!;
+    const reply = ownerTexts().find((t) => /all open questions cancelled/i.test(t))!;
     assert.ok(reply, 'the cancel-all reply was sent');
     assert.match(reply, new RegExp(a.reference));
     assert.match(reply, new RegExp(b.reference));

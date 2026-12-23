@@ -311,7 +311,7 @@ describe('the second gate releases the agreement', () => {
     const toCustomer = transport.to(CUSTOMER).join('\n');
 
     assert.match(toCustomer, /we can offer N\$3,750\.00/, 'the figure still goes out');
-    assert.match(toCustomer, /subject to the in-person check/i);
+    assert.match(toCustomer, /only final once we've checked the item when you bring it in/i);
     assert.doesNotMatch(toCustomer, /https:\/\/eppic\.example\/c\//, 'but no signing link');
     assert.equal(store.contractsForApproval(approval.id).length, 0, 'and no agreement exists yet');
   });
@@ -389,7 +389,7 @@ describe('the second gate releases the agreement', () => {
 
     assert.match(transport.to(OWNER).at(-1)!, /Held [A-Z0-9]{4}/);
     const toCustomer = transport.to(CUSTOMER).join('\n');
-    assert.match(toCustomer, /not able to go ahead/i);
+    assert.match(toCustomer, /can't go ahead/i);
     assert.match(toCustomer, /back glass is cracked/);
     assert.doesNotMatch(toCustomer, /\/c\//, 'no link');
     assert.equal(store.contractsForApproval(approval.id).length, 0);

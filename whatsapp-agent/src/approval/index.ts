@@ -58,24 +58,24 @@ export interface DecisionResult {
 
 const HELP =
   'Reply with one of:\n' +
-  '• *APPROVE <ref>* — approve at the suggested amount\n' +
-  '• *APPROVE <ref> <amount>* — approve at your own amount\n' +
-  '• *DECLINE <ref> <reason>* — turn it down\n' +
-  '• *ADJUST <ref> <amount>* — change the loan and remember it\n' +
-  '• *ADJUST <ref> market 8000 buy 4500* — change any figure by name\n' +
-  '• *AGREED <ref> <amount>* — after approving, record the figure you settled with the customer\n\n' +
+  '• *APPROVE <ref>*: approve at the suggested amount\n' +
+  '• *APPROVE <ref> <amount>*: approve at your own amount\n' +
+  '• *DECLINE <ref> <reason>*: turn it down\n' +
+  '• *ADJUST <ref> <amount>*: change the loan and remember it\n' +
+  '• *ADJUST <ref> market 8000 buy 4500*: change any figure by name\n' +
+  '• *AGREED <ref> <amount>*: after approving, record the figure you settled with the customer\n\n' +
   'The reference is the code in the application message, e.g. APPROVE A1B2 3000.\n' +
   'Figures you can name: *market*, *assessed*, *loan*, *buy*.\n\n' +
   'To look at the book instead:\n' +
-  '• *BOOK* — what is out, what is coming in\n' +
-  '• *DUE* — falling due this week\n' +
-  '• *OVERDUE* — past grace, and what is in grace\n' +
-  '• *CUSTOMER <name or number>* — one person’s history\n\n' +
+  '• *BOOK*: what is out, what is coming in\n' +
+  '• *DUE*: falling due this week\n' +
+  '• *OVERDUE*: past grace, and what is in grace\n' +
+  '• *CUSTOMER <name or number>*: one person’s history\n\n' +
   'When money moves on a loan that already exists:\n' +
-  '• *PAID <ref>* — settled in full, item goes back\n' +
-  '• *PAID <ref> <amount>* — a part payment\n' +
-  '• *EXTEND <ref>* — another month, if section 8 allows it\n' +
-  '• *SELL <ref>* — past grace, send it to market (*KEEP <ref>* undoes it)';
+  '• *PAID <ref>*: settled in full, item goes back\n' +
+  '• *PAID <ref> <amount>*: a part payment\n' +
+  '• *EXTEND <ref>*: another month, if section 8 allows it\n' +
+  '• *SELL <ref>*: past grace, send it to market (*KEEP <ref>* undoes it)';
 
 export { referenceFor };
 
@@ -97,10 +97,10 @@ export const GO_AHEAD = '\n\nWould you like to pawn it, sell it, or think about 
  */
 export function offerText(input: { item: string; loanCents: number; sellCents: number; terms: { ratePct: number; termDays: number; totalDueCents: number; graceDays: number } }): string {
   const { terms } = input;
-  return `Good news — your ${input.item} has passed preliminary screening. Our preliminary offer:\n\n` +
+  return `Good news! Your ${input.item} passed our first check. Our offer:\n\n` +
     `*Pawn it:* about ${formatAmount(input.loanCents)}. ${terms.ratePct}% over ${terms.termDays} days, so ${formatAmount(terms.totalDueCents)} to collect it, with a ${terms.graceDays}-day grace period. It's kept safe and comes back to you when you repay.\n\n` +
     `*Sell it:* about ${formatAmount(input.sellCents)}.\n\n` +
-    'Both are subject to final checks and approval. If you go ahead, it can all be completed the same day once the checks and approval are done.' +
+    "Both are only final once we've checked the item and approved it. If you go ahead, it can all be done the same day." +
     GO_AHEAD;
 }
 
@@ -162,7 +162,7 @@ export class ApprovalWorkflow {
       return {
         ownerMessage:
           'Only Lukas can approve, adjust or decline an application. ' +
-          'Everything else here is open to you — the queue, a customer, replying to someone.',
+          'Everything else here is open to you: the queue, a customer, replying to someone.',
       };
     }
 
@@ -186,8 +186,8 @@ export class ApprovalWorkflow {
       if (!reply.reference && pending.length > 1) {
         return {
           ownerMessage:
-            `${pending.length} applications are waiting — tell me which one:\n` +
-            pending.map((entry) => `• ${referenceFor(entry.id)} — ${this.#describe(entry)}`).join('\n'),
+            `${pending.length} applications are waiting. Tell me which one:\n` +
+            pending.map((entry) => `• ${referenceFor(entry.id)}: ${this.#describe(entry)}`).join('\n'),
         };
       }
       return { ownerMessage: `I can't find a pending application with reference ${reply.reference}.` };
@@ -202,7 +202,7 @@ export class ApprovalWorkflow {
     if (amountCents === null) {
       return {
         ownerMessage:
-          `No suggested amount exists for ${referenceFor(approval.id)} — reply *APPROVE ${referenceFor(approval.id)} <amount>* with the figure you want to offer.`,
+          `There's no suggested amount for ${referenceFor(approval.id)}. Reply *APPROVE ${referenceFor(approval.id)} <amount>* with the figure you want to offer.`,
       };
     }
 
@@ -265,23 +265,23 @@ export class ApprovalWorkflow {
     const stillToCome = outstandingIds(this.#store, this.#rules, approval.item_id).length;
     const waivedNote =
       stillToCome > 0
-        ? `\n\n${stillToCome} thing${stillToCome === 1 ? '' : 's'} still outstanding — photos, documents and the ` +
-          'in-person checks. You see the full list at the inspection, before you release the agreement.'
+        ? `\n\n${stillToCome} thing${stillToCome === 1 ? '' : 's'} still to come: photos, documents and the checks at the counter. ` +
+          'You see the full list at the inspection, before you release the agreement.'
         : '';
 
     return {
       approval: decided,
       ownerMessage:
         `Approved ${referenceFor(approval.id)} at ${formatAmount(amountCents)}.\n` +
-        `Terms from the playbook: ${terms.ratePct}% over ${terms.termDays} days — ${formatAmount(terms.totalDueCents)} due, ${terms.graceDays}-day grace.\n` +
+        `Terms from the playbook: ${terms.ratePct}% over ${terms.termDays} days. ${formatAmount(terms.totalDueCents)} due, ${terms.graceDays}-day grace.\n` +
         'The customer has been told, and told it is subject to the check. Nothing has been sent to sign: ' +
         'they bring the item in, it gets checked, you *RELEASE* it, and then they sign.' +
         waivedNote,
       customerPhone: customer.phone,
       customerMessage:
-        `Good news — your application has been reviewed and we can offer ${formatAmount(amountCents)} on your ${item.description || 'item'}.\n\n` +
+        `Good news! We've looked at your application, and we can offer ${formatAmount(amountCents)} on your ${item.description || 'item'}.\n\n` +
         `Terms: ${terms.ratePct}% over ${terms.termDays} days, so ${formatAmount(terms.totalDueCents)} to collect it, with a ${terms.graceDays}-day grace period.\n\n` +
-        'This is subject to the in-person check when you bring the item in. Please bring:\n' +
+        "This is only final once we've checked the item when you bring it in. Please bring:\n" +
         whatToBring(this.#store, this.#rules, approval.item_id).map((line) => `• ${line}`).join('\n') +
         ARRANGE_A_TIME,
       offerMessage: offerText({
@@ -338,7 +338,7 @@ export class ApprovalWorkflow {
     const { whatsappVerifiedDays, adjustmentMemoryDays } = this.#rules.playbook;
     return {
       ownerMessage:
-        `Adjusted ${reference} — ${item.description || item.category_slug}\n\n` +
+        `Adjusted ${reference}: ${item.description || item.category_slug}\n\n` +
         `${describeFigures(adjusted, formatAmount)}\n\n` +
         `Remembered for ${whatsappVerifiedDays} days on WhatsApp${onWebsite ? ` and ${adjustmentMemoryDays} on the website` : ''}, so the next one like it starts here.\n` +
         `Still waiting on you: *APPROVE ${reference}* or adjust again.`,
@@ -427,12 +427,12 @@ export class ApprovalWorkflow {
 
     return {
       approval: decided,
-      ownerMessage: `Declined ${referenceFor(approval.id)}${reply.note ? ` — ${reply.note}` : ''}. The customer has been told.`,
+      ownerMessage: `Declined ${referenceFor(approval.id)}${reply.note ? `: ${reply.note}` : ''}. The customer has been told.`,
       customerPhone: customer.phone,
       customerMessage:
-        `Thank you for your application. Unfortunately ${this.#rules.playbook.ownerLabel} is not able to take this item on at the moment` +
+        `Thank you for your application. Unfortunately ${this.#rules.playbook.ownerLabel} can't take this item at the moment` +
         (reply.note ? `: ${reply.note}.` : '.') +
-        '\n\nYou are welcome to try again with something else — we take cars, phones, laptops, TVs and consoles.',
+        "\n\nYou're welcome to try again with something else. We take cars, phones, laptops, TVs and consoles.",
     };
   }
 
@@ -526,7 +526,7 @@ export function composeApprovalMessage(
   const { item, customer, plan, answers, flagged, missing, photoKinds, requestedAmountCents } = submission;
   const lines: string[] = [];
 
-  lines.push(`*New pawn application — ${reference}*`);
+  lines.push(`*New pawn application: ${reference}*`);
   lines.push('');
   lines.push(`*Item:* ${item.description || '(not described)'}`);
   lines.push(`*Category:* ${item.category_slug}${item.variant ? ` / ${item.variant}` : ''}`);
@@ -559,7 +559,7 @@ export function composeApprovalMessage(
       lines.push('');
       lines.push(
         `⚠️ *Under your ${formatAmount(rules.playbook.loanSizing.minimumLoanCents)} minimum.* ` +
-          'The playbook declines these — same work as a big loan, and the interest does not cover it.',
+          "The playbook declines these. It's the same work as a big loan, and the interest doesn't cover it.",
       );
     }
     // Every price behind the figure, with its link, so it can be checked —
@@ -567,10 +567,10 @@ export function composeApprovalMessage(
     if (valuation.estimates.length > 1 || /low end of/.test(valuation.basis.source)) {
       lines.push('');
       lines.push(`*Prices behind this (${valuation.estimates.length}):*`);
-      for (const estimate of valuation.estimates) lines.push(`  • ${formatAmount(estimate.amountCents)} — ${estimate.source}`);
+      for (const estimate of valuation.estimates) lines.push(`  • ${formatAmount(estimate.amountCents)}: ${estimate.source}`);
     }
   } else {
-    lines.push('*No market estimate yet* — no checkable prices were found. Reply with the amount you want to offer.');
+    lines.push('*No market estimate yet.* We found no prices we could check. Reply with the amount you want to offer.');
   }
 
   // What is known, and how well. Nothing here has been verified in person
@@ -578,11 +578,11 @@ export function composeApprovalMessage(
   const confirmed = answers.filter((answer) => answer.confirmed === true && answer.kind === 'confirm');
   lines.push('');
   lines.push(`*Customer says yes (their word, not yet verified):* ${confirmed.length} of ${answers.filter((a) => a.kind === 'confirm').length} checks`);
-  lines.push(`*Verified in person:* nothing yet — that happens at the counter.`);
+  lines.push(`*Checked in person:* nothing yet. That happens at the counter.`);
 
   if (flagged.length > 0) {
     lines.push('');
-    lines.push('*⚠️ Flagged — not confirmed:*');
+    lines.push('*⚠️ Flagged, not confirmed:*');
     for (const answer of flagged) lines.push(`  • ${shorten(answer.question)} → "${answer.response}"`);
   }
 
@@ -653,13 +653,13 @@ export function whatToBring(store: Store, rules: Rules, itemId: string): string[
   if (kinds.has('ownership')) {
     lines.push(highValue
       ? 'The original receipt (or settlement letter) you sent us a photo of'
-      : 'The original of the proof of ownership you sent us a photo of');
+      : 'The original of the proof you sent us a photo of');
   } else if (highValue) {
-    lines.push('The original receipt — or a settlement letter if it was bought on credit. At this value a police declaration is not enough on its own');
+    lines.push('The original receipt, or a settlement letter if you bought it on credit. At this value a police declaration is not enough on its own');
   } else if (kinds.has('police-declaration')) {
-    lines.push('The police declaration of ownership you sent us a photo of');
+    lines.push('The police declaration you sent us a photo of');
   } else {
-    lines.push('Proof of ownership — the receipt, invoice or proof of payment. Only if you have none of those, a police declaration of ownership instead');
+    lines.push('Proof that the item is yours: the receipt, invoice or proof of payment. Only if you have none of those: a police declaration');
   }
   return lines;
 }

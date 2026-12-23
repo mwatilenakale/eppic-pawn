@@ -105,7 +105,7 @@ describe("Lukas's own test", () => {
     assert.match(lastTo(OWNER), /back with Ndapewa/);
     assert.equal(held(NDAPEWA), false);
     // And the customer hears from the shop straight away, with the next thing it needed.
-    assert.match(lastTo(NDAPEWA), /Thanks for waiting, Ndapewa — I can carry on/);
+    assert.match(lastTo(NDAPEWA), /Thanks for waiting, Ndapewa\. I can carry on/);
     assert.match(lastTo(NDAPEWA), /exactly what you have|make|model/i);
   });
 
@@ -237,7 +237,7 @@ describe('asking about cases', () => {
   test('pending handovers, and what is happening with one', async () => {
     await handedOver(NDAPEWA, 'Ndapewa Shikongo');
     await say(OWNER, 'Show me all pending handovers');
-    assert.match(lastTo(OWNER), /Waiting on a person — 1/);
+    assert.match(lastTo(OWNER), /Waiting on a person: 1/);
     assert.match(lastTo(OWNER), /Ndapewa/);
 
     await say(OWNER, 'What is happening with this customer?');

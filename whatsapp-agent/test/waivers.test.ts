@@ -153,7 +153,7 @@ describe('the customer end never moves', () => {
     // enough on its own.
     const told = transport.to(CUSTOMER).at(-1)!;
     assert.match(told, /Your ID/);
-    assert.match(told, /original receipt — or a settlement letter/i);
+    assert.match(told, /original receipt, or a settlement letter/i);
     assert.match(told, /police declaration is not enough/i);
   });
 
@@ -187,7 +187,7 @@ describe('what they are told to bring after approval', () => {
 
   test('a customer who sent proof of ownership is not sent to the police', async () => {
     const told = await intake({ proof: 'receipt', marketCents: 400_000 });
-    assert.match(told, /original of the proof of ownership you sent/i);
+    assert.match(told, /original of the proof you sent/i);
     assert.doesNotMatch(told, /police/i);
   });
 
@@ -199,12 +199,12 @@ describe('what they are told to bring after approval', () => {
 
   test('a customer with no proof who sent a declaration brings the declaration', async () => {
     const told = await intake({ proof: 'declaration', marketCents: 400_000 });
-    assert.match(told, /police declaration of ownership you sent/i);
+    assert.match(told, /police declaration you sent/i);
   });
 
   test('a customer with neither is told the proof first, the declaration only as the fallback', async () => {
     const told = await intake({ proof: 'none', marketCents: 400_000 });
-    assert.match(told, /Proof of ownership — the receipt, invoice or proof of payment\. Only if you have none of those, a police declaration/i);
+    assert.match(told, /Proof that the item is yours: the receipt, invoice or proof of payment\. Only if you have none of those: a police declaration/i);
   });
 
   test('the ID is always on the list — and for a phone, no certified copy', async () => {
@@ -266,7 +266,7 @@ describe('his end', () => {
     assert.deepEqual(store.waivers(itemId()), [], 'nothing is waived at the first gate');
     const confirmation = transport.to(OWNER).at(-1)!;
     assert.doesNotMatch(confirmation, /approved this without/i);
-    assert.match(confirmation, /still outstanding/i, 'counted, as the normal state of an application');
+    assert.match(confirmation, /still to come/i, 'counted, as the normal state of an application');
     assert.match(confirmation, /before you release/i);
   });
 

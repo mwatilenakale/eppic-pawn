@@ -35,8 +35,8 @@ export function approvalButtons(reference: string, suggestedLoanCents: number | 
     { id: `decline:${reference}`, title: 'Decline' },
   ];
   const body = suggestedLoanCents
-    ? `${reference} — approve at ${formatAmount(suggestedLoanCents)}? Tap below, or type the commands above.`
-    : `${reference} — no suggested figure. Tap *Set figure* to give one, or type the commands above.`;
+    ? `${reference}: approve at ${formatAmount(suggestedLoanCents)}? Tap below, or type the commands above.`
+    : `${reference}: there's no suggested figure. Tap *Set figure* to give one, or type the commands above.`;
   return { body, buttons };
 }
 
@@ -48,19 +48,23 @@ export function parseApprovalButton(id: string): ButtonPress | null {
 
 /** The question sent after *Change figure*; its first word is the reference. */
 export function askAmount(reference: string): string {
-  return `${reference} — what figure should we offer? Reply with the amount only, e.g. 2800. ` +
+  return `${reference}: what figure should we offer? Reply with the amount only, e.g. 2800. ` +
     `It is approved at that figure, the same as typing *APPROVE ${reference} <amount>*.`;
 }
 
 /** The question sent after *Decline*; its first word is the reference. */
 export function askReason(reference: string): string {
-  return `${reference} — what is the reason? Your reply is sent to the customer with the decline, ` +
+  return `${reference}: what is the reason? Your reply is sent to the customer with the decline, ` +
     `the same as typing *DECLINE ${reference} <reason>*. Reply *CANCEL* to leave it pending.`;
 }
 
-/** The reference an ask-amount / ask-reason message was about. */
+/**
+ * The reference an ask-amount / ask-reason message was about: "A1B2: what
+ * figure…" since 23 December 2026, "A1B2 — what figure…" before it. Both
+ * are read, so a question asked before the change still closes.
+ */
 export function referenceOfAsk(body: string): string | null {
-  const first = /^(\S{4}) — /.exec(body)?.[1];
+  const first = /^(\S{4})(?::| —) /.exec(body)?.[1];
   return first && REFERENCE.test(first) ? first : null;
 }
 
@@ -105,9 +109,9 @@ export function askedWhichOne(body: string): boolean {
 /** Several questions open and a bare answer: change nothing, ask which one. */
 export function whichOneMessage(questions: readonly OpenAskQuestion[]): string {
   const lines = questions.map((question) => question.kind === 'amount'
-    ? `• ${question.reference} — what figure should we offer? Reply *APPROVE ${question.reference} <amount>*.`
-    : `• ${question.reference} — what is the reason? Reply *DECLINE ${question.reference} <reason>*.`);
-  return `${WHICH_ONE} — send it again with the reference:\n${lines.join('\n')}`;
+    ? `• ${question.reference}: what figure should we offer? Reply *APPROVE ${question.reference} <amount>*.`
+    : `• ${question.reference}: what is the reason? Reply *DECLINE ${question.reference} <reason>*.`);
+  return `${WHICH_ONE}. Please send it again with the reference:\n${lines.join('\n')}`;
 }
 
 /** "2800", "N$2,800", "2 800.00" — an amount and nothing else. */

@@ -96,7 +96,7 @@ export function recordReceipt(
 
   if (!approval) {
     return {
-      reply: `Nothing approved matches ${command.reference}. Check the reference against the approval message — only an approved application can have its item taken in.`,
+      reply: `Nothing approved matches ${command.reference}. Check the reference in the approval message. Only an approved application can have its item taken in.`,
     };
   }
 
@@ -114,14 +114,14 @@ export function recordReceipt(
 
   return {
     reply:
-      `Recorded: ${command.reference} — ${before.description || 'the item'} is in the shop, taken in by ${actor.name}.\n\n` +
+      `Recorded: ${before.description || 'the item'} (${command.reference}) is in the shop. ${actor.name} took it in.\n\n` +
       'It is on the inspection list now. Once the check is in, reply *RELEASE ' +
       `${command.reference}* and the agreement goes to the customer to sign.`,
     customerPhone: customer?.phone,
     customerMessage: customer
       ? `Thank you. We have your ${before.description || 'item'} here with us.\n\n` +
-        `We will check it over now. ${capitalise(options.ownerLabel)} will come back to you once that is done, and ` +
-        'your agreement to sign comes after that.'
+        `We'll check it now. ${capitalise(options.ownerLabel)} will get back to you when that's done. ` +
+        "After that, you'll get your agreement to sign."
       : undefined,
   };
 }

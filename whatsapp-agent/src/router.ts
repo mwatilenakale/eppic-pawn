@@ -329,7 +329,7 @@ export class AgentRouter {
         const content = this.#store.media.get(photo.media_path);
         const format = evidenceFormat(content);
         if (!format || format.type !== 'image') { photosSent = index + 1; continue; }
-        await this.#transport.sendImage({ to: this.#ownerPhone, content, mimeType: format.mimeType, caption: `${review.reference} — customer's photo` });
+        await this.#transport.sendImage({ to: this.#ownerPhone, content, mimeType: format.mimeType, caption: `${review.reference}: customer's photo` });
         photosSent = index + 1;
         this.#reviews.recordOwnerDelivery(review.id, { buttons: buttonsDone, photosSent });
       } catch (error) {
@@ -385,7 +385,7 @@ export class AgentRouter {
       if (!sameEnding) {
         await this.#safeSend(event.from, review.phone
           ? `Value check ${review.reference} was asked for from a different number, so I can't send it here. Please check the code, or open your result on our website, where it stays.`
-          : `Value check ${review.reference} has no WhatsApp number to send the result to yet. Please open your result on our website and leave your number there, and we'll send it here once it's reviewed.`);
+          : `Value check ${review.reference} has no WhatsApp number yet. Please open your result on our website and leave your number there. We'll send it here as soon as our team is done.`);
         return true;
       }
       this.#reviews.setPhone(review.id, phone);
@@ -524,7 +524,7 @@ export class AgentRouter {
       return;
     }
     if (media && reading?.understanding?.photo) {
-      note = `[photo] ${reading.understanding.photo.shows}${text ? ` — caption: ${text}` : ''}`;
+      note = `[photo] ${reading.understanding.photo.shows}${text ? `. Caption: ${text}` : ''}`;
       // Only evidence is read (conversation-design.md item 7). A picture of
       // the item, with nothing written under it, may say which photo it is
       // but may not add to the description or answer a check: anything the
@@ -706,8 +706,8 @@ export class AgentRouter {
   #askClosed(reference: string, askAt: string): boolean {
     const askMs = Date.parse(askAt);
     // A cancellation names the reference(s) it closed: a single cancel starts
-    // with its reference ("<REF> — cancelled. …"), a cancel-all lists them
-    // ("all open questions cancelled — REF1, REF2 …"). So match the reference
+    // with its reference ("<REF>: cancelled. …"), a cancel-all lists them
+    // ("All open questions cancelled. Nothing changed. REF1, REF2 …"). So match the reference
     // as a whole token anywhere in a cancellation recorded at/after the ask.
     // A later re-ask is after the cancellation, so it is not closed by it.
     const cancellations = this.#store.db.prepare(
@@ -790,7 +790,7 @@ export class AgentRouter {
         const references = open.map((question) => question.reference).join(', ');
         await this.#transport.sendText({
           to: this.#ownerPhone,
-          body: `Nothing changed: all open questions cancelled — ${references} are still waiting for you.`,
+          body: `All open questions cancelled. Nothing changed. ${references} are still waiting for you.`,
           kind: 'ask-cancelled',
         });
         return true;
@@ -803,7 +803,7 @@ export class AgentRouter {
     }
     const only = open[0]!;
     if (/^cancel[.!]?$/i.test(text)) {
-      await this.#transport.sendText({ to: this.#ownerPhone, body: `${only.reference} — cancelled. Nothing changed: ${only.reference} is still waiting for you.`, kind: 'ask-cancelled' });
+      await this.#transport.sendText({ to: this.#ownerPhone, body: `${only.reference}: cancelled. Nothing changed. ${only.reference} is still waiting for you.`, kind: 'ask-cancelled' });
       return true;
     }
     if (only.kind === 'amount') return isBareAmount(text) ? `APPROVE ${only.reference} ${text}` : null;
@@ -836,7 +836,7 @@ export class AgentRouter {
         if (!format || format.type !== 'image') continue;
         await this.#transport.sendImage({
           to: this.#ownerPhone, content, mimeType: format.mimeType, about: conversationId,
-          caption: `${reference} — ${photo.kind}${photo.read_as ? `: ${photo.read_as}` : ''}`,
+          caption: `${reference}: ${photo.kind}${photo.read_as ? `: ${photo.read_as}` : ''}`,
         });
         sent += 1;
       } catch (error) {
@@ -1109,7 +1109,7 @@ export class AgentRouter {
           if (heard.text) { text = heard.text; via = 'voice'; note = `[voice note] ${heard.text}`; }
         } catch { /* the note below says it could not be heard */ }
       }
-      note ||= '[voice note — could not be transcribed; listen to it in WhatsApp Business]';
+      note ||= "[voice note: couldn't be written out. Listen to it in WhatsApp Business]";
     } else if (event.mediaId && (event.type === 'image' || event.type === 'document')) {
       try {
         const media = validateDownloadedEvidence(event, await this.#transport.downloadMedia(event.mediaId));
@@ -1142,7 +1142,7 @@ export class AgentRouter {
       : null;
 
     if (image && reading?.photo) {
-      note = `[photo] ${reading.photo.shows}${text ? ` — caption: ${text}` : ''}`;
+      note = `[photo] ${reading.photo.shows}${text ? `. Caption: ${text}` : ''}`;
       if (storedPhotoId) this.#store.notePhotoReading(storedPhotoId, reading.photo.shows);
     }
     const body = note && text && !note.includes(text) ? `${note} — ${text}` : note || text;
@@ -1460,7 +1460,7 @@ export class AgentRouter {
       this.#onError(error, { from: customerPhone, messageId: '', type: 'text' });
       await this.#safeSend(
         this.#ownerPhone,
-        'Agreement generation or delivery failed. Check the agent logs before handover; do not assume the signing link reached the customer.',
+        "The agreement could not be made or sent. Don't assume the customer got the signing link. Check the logs before you hand anything over.",
       );
     }
   }
@@ -1512,16 +1512,16 @@ export class AgentRouter {
     const reference = approval ? referenceFor(approval.id) : null;
 
     const body =
-      `*Inspection in* — ${job.description || 'item'}${job.customerName ? `, ${job.customerName}` : ''}.\n` +
+      `*Inspection in:* ${job.description || 'item'}${job.customerName ? `, ${job.customerName}` : ''}.\n` +
       `Checked by ${job.claimedByName ?? 'staff'}. Outcome: *${job.outcome ?? 'unknown'}*.\n\n` +
       (failed.length > 0
-        ? `*Failed:*\n${failed.map((line) => `  • ${line.text}${line.note ? ` — ${line.note}` : ''}`).join('\n')}\n\n`
+        ? `*Failed:*\n${failed.map((line) => `  • ${line.text}${line.note ? `: ${line.note}` : ''}`).join('\n')}\n\n`
         : 'Every check passed.\n\n') +
       `*What they found:*\n${job.findings || '(nothing written)'}\n\n` +
       (reference
         ? `Reply *RELEASE ${reference}* to send the agreement, or *HOLD ${reference} <reason>*.\n` +
-          `If the check changed what it is worth, re-price it: *RELEASE ${reference} <amount> <reason>* — ` +
-          'the customer is told the new figure and why before the agreement reaches them.\n' +
+          `If the check changed what it's worth, re-price it: *RELEASE ${reference} <amount> <reason>*. ` +
+          'The customer is told the new figure and why before they get the agreement.\n' +
           'Nothing goes to the customer until you reply.'
         : 'No approved application is attached to this item, so there is nothing to release.');
 
@@ -1588,7 +1588,7 @@ export class AgentRouter {
     if (samePhone(message.to, this.#ownerPhone)) return;
     try {
       await this.#transport.sendText({ to: this.#ownerPhone,
-        body: `Message to ${message.to} was not confirmed. ${error.message} Check WhatsApp Manager and the logs before retrying; do not assume delivery.` });
+        body: `The message to ${message.to} was not confirmed. ${error.message} Don't assume it arrived. Check WhatsApp Manager and the logs before you try again.` });
     } catch (notificationError) {
       this.#onError(notificationError, { from: this.#ownerPhone, messageId: '', type: 'text' });
     }
@@ -1624,7 +1624,7 @@ function fromAi(need: { reason: string; why: string }): Handover {
     case 'existing-loan': return { reason: 'existing-loan', why: why || 'About a loan they already have' };
     case 'ownership': return { reason: 'ownership', why: why || 'Something about ownership or the police' };
     case 'negotiating': return { reason: 'negotiating', why: why || 'Negotiating a figure' };
-    case 'frustrated': return { reason: 'asked-for-a-person', why: `Upset — ${why || 'needs a person'}` };
+    case 'frustrated': return { reason: 'asked-for-a-person', why: `Upset: ${why || 'needs a person'}` };
     default: return { reason: 'asked-for-a-person', why: why || 'They asked for a person' };
   }
 }

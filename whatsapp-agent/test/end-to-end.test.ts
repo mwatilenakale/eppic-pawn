@@ -121,7 +121,7 @@ describe('end to end: message to decision', () => {
     const toCustomer = transport.to(CUSTOMER).at(-1)!;
     assert.match(toCustomer, /N\$3,750\.00/);
     assert.match(toCustomer, new RegExp(`${standard.ratePct}% over ${standard.termDays} days`));
-    assert.match(toCustomer, /subject to final checks and approval/i);
+    assert.match(toCustomer, /only final once we've checked the item and approved it/i);
     assert.doesNotMatch(toCustomer, /tomorrow|next day/i, 'the next stage, not the next day');
     // Step F: both figures, and pawn it, sell it, or think about it.
     assert.match(toCustomer, /\*Pawn it:\* about N\$3,750\.00/);
@@ -210,8 +210,8 @@ describe('end to end: message to decision', () => {
     assert.ok(transport.images.length >= 1);
     assert.ok(transport.images.length <= 6, 'not a flood');
     assert.ok(transport.images.every((image) => image.to === OWNER));
-    assert.ok(transport.images.every((image) => image.caption.startsWith(`${reference} — `)));
-    const kinds = transport.images.map((image) => image.caption.split(' — ')[1]!.split(':')[0]);
+    assert.ok(transport.images.every((image) => image.caption.startsWith(`${reference}: `)));
+    const kinds = transport.images.map((image) => image.caption.split(': ')[1]!.split(':')[0]);
     for (const document of ['id', 'ownership', 'police-declaration']) assert.ok(!kinds.includes(document), `${document} is not sent`);
     assert.ok(kinds.includes('battery'), kinds.join(', '));
     assert.equal(transport.images[0]!.mimeType, 'image/png');
