@@ -138,7 +138,7 @@ describe('the customer end never moves', () => {
 
     assert.match(said, /photo of the police declaration/i, 'it was asked');
     assert.match(said, /still needed/i, 'and never waived to their face');
-    assert.doesNotMatch(said, /you don'?t need/i);
+    assert.doesNotMatch(said, /you don'?t need(?! an appointment)/i);
     assert.doesNotMatch(said, /not required/i);
   });
 

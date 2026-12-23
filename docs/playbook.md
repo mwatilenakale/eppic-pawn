@@ -1078,18 +1078,16 @@ it is written as a rule, not after.
   the delay straight away. No delivery time is promised and no amount is
   invented. WhatsApp stays optional: the page keeps the pending request and
   the result.
-- Accepted offer: Your item has passed preliminary screening, and you've
-  accepted our preliminary offer. You can bring it to our office during
-  opening hours for final checks—no appointment needed—or request assessment
-  and collection at your location within Windhoek. We'll confirm the
-  collection fee before booking. The offer for your item remains preliminary
-  and may change after final inspection and approval.
-- Accepted offer, vehicles: Your vehicle has passed preliminary screening,
-  and you've accepted our preliminary offer. You can bring it to our office
-  during opening hours for final checks—no appointment needed. Please bring
-  the physical certified copy of your ID and the original vehicle papers. The
-  offer remains preliminary and may change after final inspection and
-  approval.
+- Accepted offer: Your item passed our first check, and you've accepted our
+  offer. You can now bring it to our shop so we can check it. You don't need
+  an appointment. Or we can come to you anywhere in Windhoek to check it and
+  collect it. There is a fee for that, and we'll tell you how much before we
+  book. The offer is only final once we've checked and approved the item.
+- Accepted offer, vehicles: Your vehicle passed our first check, and you've
+  accepted our offer. You can now bring it to our shop so we can check it.
+  You don't need an appointment. Please bring the certified copy of your ID
+  and the original vehicle papers. The offer is only final once we've checked
+  and approved the vehicle.
 
 Approved by Lukas in this chat: preliminary valuation first, then optional
 application. No identity documents, declarations or detailed inspection checks

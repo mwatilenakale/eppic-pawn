@@ -178,11 +178,11 @@ export const visitCopy = {
    * is only offered the office.
    */
   options: (collectable: boolean) => collectable
-    ? "Your item has passed preliminary screening, and you've accepted our preliminary offer. You can now bring it to our office for final checks, " +
-      'or request assessment and collection at your location within Windhoek. A fee applies for this service, which we\'ll confirm before booking. ' +
-      'The offer remains subject to final checks and approval.\n\nOutside Windhoek? Contact us to discuss availability and make arrangements.'
-    : "Your item has passed preliminary screening, and you've accepted our preliminary offer. You can now bring it to our office for final checks. " +
-      'The offer remains subject to final checks and approval.',
+    ? "Your item passed our first check, and you've accepted our offer. You can now bring it to our shop so we can check it. " +
+      "Or we can come to you anywhere in Windhoek to check it and collect it. There is a fee for that, and we'll tell you how much before we book. " +
+      "The offer is only final once we've checked and approved the item.\n\nOutside Windhoek? Message us and we'll see what we can arrange."
+    : "Your item passed our first check, and you've accepted our offer. You can now bring it to our shop so we can check it. " +
+      "The offer is only final once we've checked and approved the item.",
   whichPlace: 'Which would you prefer: bring it in, or we come to you?',
   collectionFee: (fee: string, largest: string) =>
     `Collection within Windhoek is ${fee}. We do the final checks with you there and bring the item back to the office. ` +

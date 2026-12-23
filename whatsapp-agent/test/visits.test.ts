@@ -206,7 +206,7 @@ describe('after the figure, on WhatsApp', () => {
     await detailsIn(null);
     const said = transport.to(CUSTOMER).join('\n');
     // Lukas's wording, read from playbook section 12.
-    assert.match(said, /Your item has passed preliminary screening, and you've accepted our preliminary offer\. You can bring it to our office during opening hours for final checks—no appointment needed—or request assessment and collection at your location within Windhoek\. We'll confirm the collection fee before booking\. The offer for your item remains preliminary and may change after final inspection and approval\./);
+    assert.match(said, /Your item passed our first check, and you've accepted our offer\. You can now bring it to our shop so we can check it\. You don't need an appointment\. Or we can come to you anywhere in Windhoek to check it and collect it\. There is a fee for that, and we'll tell you how much before we book\. The offer is only final once we've checked and approved the item\./);
     assert.match(transport.to(OWNER).join('\n'), new RegExp(`Draft agreement prepared:\\* N\\$3,750\\.00 at \\d+% over \\d+ days`));
     assert.match(transport.to(OWNER).join('\n'), /issued for signing only after \*RECEIVED\*, the final checks and your \*RELEASE\*/);
     assert.equal((store.db.prepare('SELECT COUNT(*) AS n FROM contracts').get() as { n: number }).n, 0, 'nothing signable exists before release');
