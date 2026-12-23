@@ -183,7 +183,7 @@ test('no on-screen declaration at or above the threshold, without a price, or wi
     if(!offered) {
       const said=await response.text();
       if(market===null) assert.match(said,/We can(?:'|&#39;)t use a signed statement for this item yet\. Please upload your receipt or other proof that the item is yours\./);
-      else assert.ok(said.includes(`For items worth more than ${formatAmount(threshold).replace(/\.00$/,'')} we need the original receipt or a settlement letter. Please upload one of these.`),`market ${market}`);
+      else assert.ok(said.includes(`For items worth ${formatAmount(threshold).replace(/\.00$/,'')} or more we need the original receipt or a settlement letter. Please upload one of these.`),`market ${market}`);
     }
   }
   const proven=await application();await upload(proven,'ownership');

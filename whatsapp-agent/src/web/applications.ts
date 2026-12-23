@@ -277,7 +277,7 @@ function declarableValue(store: Store, rules: Rules, app: Application, uploads: 
 export function noDeclarationReason(market: number | null, proofSent: boolean, thresholdCents: number): string {
   if (proofSent) return "You have already sent us proof that the item is yours. You don't need to sign this.";
   if (market === null) return "We can't use a signed statement for this item yet. Please upload your receipt or other proof that the item is yours.";
-  return `For items worth more than ${formatAmount(thresholdCents).replace(/\.00$/, '')} we need the original receipt or a settlement letter. Please upload one of these.`;
+  return `For items worth ${formatAmount(thresholdCents).replace(/\.00$/, '')} or more we need the original receipt or a settlement letter. Please upload one of these.`;
 }
 const signedWhen = (iso: string) => new Date(iso).toLocaleString('en-GB', { timeZone: 'Africa/Windhoek', dateStyle: 'long', timeStyle: 'short' });
 /**
