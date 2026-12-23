@@ -388,7 +388,7 @@ describe('choosing a figure, then signing up', () => {
     const { precheckId } = await priced();
     const { html } = await post('/continue', { precheck: precheckId!, option: 'pawn', step: 'details', name: 'Maria', phone: 'nope' });
 
-    assert.match(html, /does not look like a phone number/i);
+    assert.match(html, /doesn(?:'|&#39;)t look like a phone number\. Please type it like this/i);
     assert.match(html, /N\$1,800\.00/, 'still shows what they chose');
     assert.equal(store.leads().length, 0, 'and records nothing');
   });

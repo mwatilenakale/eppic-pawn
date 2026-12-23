@@ -139,7 +139,7 @@ describe('an unknown address, and a wrong method', () => {
     assert.equal(response.status, 404);
     const html = await response.text();
     assertHousePage(html, 'unknown address');
-    assert.match(html, /That page is not here/);
+    assert.match(html, /We can(?:'|&#39;)t find that page/);
     assert.match(html, /Eppic Pawn Shop/);
     assert.equal(find('server.trouble').some((l) => /status=404/.test(l) && /path=\/definitely-not-here/.test(l)), true, 'the log holds the reason');
   });

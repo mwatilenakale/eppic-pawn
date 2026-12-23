@@ -63,7 +63,7 @@ test('an invalid answer keeps the other typed answers', async () => {
   const refused = await post(app.path, { intent: 'save', csrf: app.csrf, visit: 'shop', 'item-description': long }, app.cookie);
   assert.equal(refused.status, 400);
   const html = await refused.text();
-  assert.match(html, /could not be saved/, 'plain words, no code');
+  assert.match(html, /We could not save one of your answers/, 'plain words, no code');
   assert.match(html, new RegExp(long), 'the typed text is handed back to shorten');
   assert.doesNotMatch(html, /Invalid answer/);
 });
@@ -73,7 +73,7 @@ test('wrong file types and a refused upload keep the kind and explain', async ()
   const wrong = await upload(app, 'id', Buffer.from('<svg onload="alert(1)">'), 'image/png');
   assert.equal(wrong.status, 415);
   const wrongHtml = await wrong.text();
-  assert.match(wrongHtml, /could not accept that file/);
+  assert.match(wrongHtml, /We can(?:'|&#39;)t take that file/);
   assert.match(wrongHtml, /JPEG, PNG, WebP or PDF/);
   assert.doesNotMatch(wrongHtml, /Unsupported file contents/);
   assert.equal((store.db.prepare('SELECT COUNT(*) n FROM web_application_uploads WHERE application_id=?').get(app.path.split('/').pop()!) as { n: number }).n, 0, 'nothing recorded');
@@ -107,7 +107,7 @@ test('pressing send twice records it once', async () => {
   assert.equal((await post(app.path, { intent: 'submit', csrf: app.csrf }, app.cookie)).status, 303);
   const second = await post(app.path, { intent: 'submit', csrf: app.csrf }, app.cookie);
   assert.equal(second.status, 200);
-  assert.match(await second.text(), /already sent for review/);
+  assert.match(await second.text(), /already received your application, so we haven(?:'|&#39;)t sent it twice/);
   assert.equal(count(app, 'web.application.submitted'), 1, 'submitted once');
 });
 
@@ -133,7 +133,7 @@ test('an old or wrong link explains what to do, with no blank page', async () =>
   const response = await fetch(base + bogusPath, { headers: { cookie: '__Host-eppic-' + '0'.repeat(36) + '=' + 'a'.repeat(64) } });
   assert.equal(response.status, 404);
   const html = await response.text();
-  assert.match(html, /cannot open that application/, 'plain words');
+  assert.match(html, /We can(?:'|&#39;)t open your application here/, 'plain words');
   assert.match(html, /new email link/, 'says what to do next');
   assert.doesNotMatch(html, /^Not found$/, 'never a bare technical page');
   assert.ok(html.includes('<html'), 'a real page');

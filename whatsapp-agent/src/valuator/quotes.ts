@@ -177,7 +177,7 @@ export class QuoteService {
       const before = JSON.parse(found.attributes) as Partial<ItemAttributes>;
       // Named, so he can see whether it really is the same item.
       workings.push(`Verified for: ${found.description} — ${describeAttributes(before) || 'condition not recorded'}${before.gradeStated === false ? ' (condition not stated)' : ''}`);
-      workings.push(`This one: ${describeAttributes(attributes)}${attributes.gradeStated ? '' : ' — condition not stated'}`);
+      workings.push(`This one: ${describeAttributes(attributes)}${attributes.gradeStated ? '' : '. The customer has not told us its condition.'}`);
       if (before.mileageKm !== undefined && attributes.mileageKm === undefined) workings.push(`Mileage not stated — kept at ${before.mileageKm.toLocaleString('en-US')} km, as on the verified one. Check the odometer`);
       if (before.batteryPct !== undefined && attributes.batteryPct === undefined) workings.push(`Battery health not stated — kept at ${before.batteryPct}%, as on the verified one`);
       const yearBefore = readAttributes(found.description).year;

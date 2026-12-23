@@ -143,12 +143,12 @@ function troublePage(rules: Rules, heading: string, detail: string): string {
 /** Says only what is certain: after a fault on our side we do not know what was saved. */
 function troubleForStatus(rules: Rules, status: number): string {
   switch (status) {
-    case 404: return troublePage(rules, 'That page is not here', 'The link may be old, or the address may have a typing mistake.');
-    case 405: return troublePage(rules, 'That page is not here', 'This address cannot be opened that way.');
-    case 408: return troublePage(rules, 'That took too long', 'What you sent did not reach us completely. Please go back and send it again.');
-    case 413: return troublePage(rules, 'That was too large', 'What you sent is bigger than we can take, so it did not reach us. Please go back and send something smaller.');
-    case 415: return troublePage(rules, 'That could not be read', 'Please go back and use the form on our website.');
-    default: return troublePage(rules, 'Something went wrong', 'Sorry, something went wrong on our side. Please go back and try again, or message us.');
+    case 404: return troublePage(rules, "We can't find that page", 'The link may be old, or there may be a typing mistake.');
+    case 405: return troublePage(rules, "We can't find that page", 'Please go back to the start and try from there.');
+    case 408: return troublePage(rules, 'That took too long', 'We did not get everything you sent. Please go back and send it again.');
+    case 413: return troublePage(rules, 'That was too big', 'We did not get what you sent. Please go back and send something smaller.');
+    case 415: return troublePage(rules, 'We could not read that', 'Please go back and use the form on our website.');
+    default: return troublePage(rules, 'Something went wrong', 'Sorry, that was our mistake. Please go back and try again, or message us on WhatsApp.');
   }
 }
 
@@ -535,7 +535,7 @@ async function handleRequest(
       return respondHtml(response, 403, page('Not allowed — Eppic Pawn Shop', `
         <header><h1>Please use the form on our website</h1></header>
         <div class="card">
-          <p class="lead">This address cannot be opened that way. Check your item's value on the Value Checker instead.</p>
+          <p class="lead">You can check what your item is worth on our Value Checker.</p>
           <a class="btn btn-primary" href="/value">Value Checker</a>
         </div>`, rules.playbook.whatsapp));
     }
@@ -561,7 +561,7 @@ async function handleRequest(
       return respondHtml(response, 429, page('Slow down — Eppic Pawn Shop', `
         <header><h1>That's a lot of checks</h1></header>
         <div class="card">
-          <p class="lead">Please try again a little later — or check your item's value on the Value Checker.</p>
+          <p class="lead">You've checked a lot of items in a short time. Please try again in an hour.</p>
           <a class="btn btn-primary" href="/value">Value Checker</a>
           <p class="muted" style="margin-top:var(--space-4)">Or message us on WhatsApp at ${rules.playbook.whatsapp}.</p>
         </div>`, rules.playbook.whatsapp));
@@ -666,7 +666,7 @@ async function handleRequest(
     const problem = !name || name.length > 120
       ? 'Please tell us your name.'
       : !/^[\d\s+()-]{7,24}$/.test(phone) || !/^\d{7,15}$/.test(phone.replace(/\D/g, ''))
-        ? 'That does not look like a phone number. Local format is fine — 081 123 4567.'
+        ? "That doesn't look like a phone number. Please type it like this: 081 123 4567."
         : !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254
           ? 'Please enter your email address.'
           : null;

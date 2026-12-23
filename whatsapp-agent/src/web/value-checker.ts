@@ -738,7 +738,7 @@ async function givePhone(req: IncomingMessage, res: ServerResponse, options: Val
   if (!review) { redirect(res, `/value/${check.id}#result`, true); return; }
   const typed = (form.get('phone') ?? '').trim();
   if (!/^[\d\s+()-]{7,24}$/.test(typed) || !/^\d{7,15}$/.test(typed.replace(/\D/g, ''))) {
-    send(res, 400, await resultPage(options, check, `That doesn't look like a phone number. Local format is fine — 081 123 4567.`, typed), true);
+    send(res, 400, await resultPage(options, check, `That doesn't look like a phone number. Please type it like this: 081 123 4567.`, typed), true);
     return;
   }
   const number = normalizePhone(typed);

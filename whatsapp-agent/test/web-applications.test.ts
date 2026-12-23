@@ -9,6 +9,7 @@ import { MemoryTransport } from '../src/whatsapp/transport.ts';
 import { buildQuestionPlan } from '../src/intake/questions.ts';
 import { loadRules } from '../src/playbook/index.ts';
 import { PriceMemory } from '../src/valuator/memory.ts';
+import { formatAmount } from '../src/money.ts';
 
 const directory=mkdtempSync(join(tmpdir(),'eppic-application-'));
 const store=new Store(':memory:',{mediaDirectory:directory,mediaKey:Buffer.from(generateMediaKey(),'hex')});
@@ -178,9 +179,19 @@ test('no on-screen declaration at or above the threshold, without a price, or wi
     // The server decides, not the page: a forged form is refused too.
     const response=await post(app.path,{intent:'declare',csrf:app.csrf,declare:'yes',declaration_name:'Test Customer'},app.cookie);
     assert.equal(response.status,offered?303:409);assert.equal(Boolean(declarationRow(app)),offered);
+    // Each refusal says why, in the customer's words (texts 33 and 33b, Lukas 21 December).
+    if(!offered) {
+      const said=await response.text();
+      if(market===null) assert.match(said,/We can(?:'|&#39;)t use a signed statement for this item yet\. Please upload your receipt or other proof that the item is yours\./);
+      else assert.ok(said.includes(`For items worth more than ${formatAmount(threshold).replace(/\.00$/,'')} we need the original receipt or a settlement letter. Please upload one of these.`),`market ${market}`);
+    }
   }
   const proven=await application();await upload(proven,'ownership');
   assert.doesNotMatch(await view(proven),/Sign declaration/);
+  // Text 33c: proof already in, so a forged form is refused and told it need not sign.
+  const refused=await post(proven.path,{intent:'declare',csrf:proven.csrf,declare:'yes',declaration_name:'Test Customer'},proven.cookie);
+  assert.equal(refused.status,409);
+  assert.match(await refused.text(),/You have already sent us proof that the item is yours\. You don(?:'|&#39;)t need to sign this\./);
 });
 test('staff can update review progress but cannot approve or release a deal',async()=>{
   const app=await application();await post(app.path,{intent:'submit',csrf:app.csrf},app.cookie);

@@ -55,10 +55,10 @@ export function validWebsiteCsrf(req: IncomingMessage, submitted: string, creden
 export async function beginWebsiteApplication(store: Store, response: ServerResponse, input: {
   precheckId: string; option: 'pawn' | 'sell'; amountCents: number; name: string; phone: string; email: string;
 }, publicBaseUrl: string, mailer?: VerificationMailer): Promise<void> {
-  if (!mailer) { customerMessage(response,503,getRules(),'We cannot email you yet','<p>We cannot set up your private application yet, because our email is not working. Your estimate is still on the earlier page — please go back and try again later, or contact the shop.</p>'); return; }
+  if (!mailer) { customerMessage(response,503,getRules(),"We can't email you yet",'<p>Our email is not working right now. Your estimate is still on the page before this one. Please try again later, or message us on WhatsApp.</p>'); return; }
   const recent = store.db.prepare('SELECT 1 FROM web_applications WHERE lower(email)=lower(?) AND created_at>? LIMIT 1').get(input.email,new Date(Date.now()-60000).toISOString());
-  if (recent) {customerMessage(response,429,getRules(),'We just sent an email','<p>We sent a verification email just now. Please check your inbox and spam folder, then open that email to continue. If it is not there, wait a minute and try again.</p>');return;}
-  if (!reserveEmail(store,input.email)) {customerMessage(response,429,getRules(),'Too many email requests','<p>Too many email requests have been made just now. Please wait a little while, check your inbox and spam folder, and try again. Your estimate is still available on the earlier page.</p>');return;}
+  if (recent) {customerMessage(response,429,getRules(),'We just sent you an email',"<p>Please open it to carry on. If you can't see it, look in your spam folder. Still nothing? Wait a minute and try again.</p>");return;}
+  if (!reserveEmail(store,input.email)) {customerMessage(response,429,getRules(),'Please wait a little','<p>We have had too many email requests. Look in your inbox and spam folder first. Then try again a little later. Your estimate is still on the page before this one.</p>');return;}
   const id = randomUUID(), secret = websiteNonce(), now = new Date().toISOString();
   const verification = websiteNonce();
   store.db.prepare(`INSERT INTO web_applications
@@ -68,7 +68,7 @@ export async function beginWebsiteApplication(store: Store, response: ServerResp
   store.db.prepare('UPDATE web_applications SET verification_hash=?,verification_expires_at=? WHERE id=?').run(digest(verification),Date.now()+30*60000,id);
   store.db.prepare('UPDATE web_applications SET verification_requested_at=? WHERE id=?').run(Date.now(),id);
   try { await mailer({to:input.email,url:`${new URL(publicBaseUrl).origin}/application/access/${verification}`,requestId:`application-${id}`}); }
-  catch { store.audit({actor:'website',action:'web.application.email.failed',entity:'web_application',entityId:id,details:{}});customerMessage(response,503,getRules(),'We could not send your email','<p>We could not send your verification email, and no documents have been accepted. Please go back and try again in a little while.</p>');return; }
+  catch { store.audit({actor:'website',action:'web.application.email.failed',entity:'web_application',entityId:id,details:{}});customerMessage(response,503,getRules(),'We could not send your email','<p>Please go back and try again in a little while. We have not taken any documents from you.</p>');return; }
   store.audit({actor: 'website', action: 'web.application.created', entity: 'web_application', entityId: id, details: { option: input.option }});
   response.writeHead(303, { ...noindexHeaders(), location: `/application/${id}`, 'set-cookie': websiteCookie(cookieName(id), secret), 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' });
   response.end();
@@ -273,6 +273,12 @@ function declarableValue(store: Store, rules: Rules, app: Application, uploads: 
   const { quote_market_cents: market } = store.db.prepare('SELECT quote_market_cents FROM prechecks WHERE id=?').get(app.precheck_id) as {quote_market_cents: number | null};
   return market !== null && market < rules.playbook.proofOfPurchaseAboveCents && !uploads.some(f => f.kind === 'ownership') ? market : null;
 }
+/** Why a declaration was refused, in the customer's words (Lukas, 21 December). One reason per case declarableValue refuses. */
+export function noDeclarationReason(market: number | null, proofSent: boolean, thresholdCents: number): string {
+  if (proofSent) return "You have already sent us proof that the item is yours. You don't need to sign this.";
+  if (market === null) return "We can't use a signed statement for this item yet. Please upload your receipt or other proof that the item is yours.";
+  return `For items worth more than ${formatAmount(thresholdCents).replace(/\.00$/, '')} we need the original receipt or a settlement letter. Please upload one of these.`;
+}
 const signedWhen = (iso: string) => new Date(iso).toLocaleString('en-GB', { timeZone: 'Africa/Windhoek', dateStyle: 'long', timeStyle: 'short' });
 /**
  * The declaration form, or the record of it once signed. It settles the
@@ -386,10 +392,10 @@ export async function applicationRequest(req: IncomingMessage, res: ServerRespon
       const csrf=websiteNonce();res.setHeader('set-cookie',websiteCookie('__Host-eppic-verify',csrf));
       send(res,200,page('Return to your application',`<h1>Return to your application</h1><p>Enter your application reference and email. If they match, we will email a private access link. Entering these details does not reveal any records.</p><form class="card" method="post"><input type="hidden" name="csrf" value="${csrf}"><label for="reference">Application reference</label><input class="input" id="reference" name="reference" required maxlength="36"><label for="email">Email</label><input class="input" id="email" name="email" type="email" required maxlength="254"><button class="btn btn-primary">Email my access link</button></form>`,rules.playbook.whatsapp),true);return true;
     }
-    if(req.method!=='POST' || req.headers['content-type']?.split(';')[0]!=='application/x-www-form-urlencoded') {customerMessage(res,405,rules,'This page cannot do that','<p>Please use the button on the page to ask for your email link.</p><p><a href="/application/login">Return to your application</a></p>');return true;}
+    if(req.method!=='POST' || req.headers['content-type']?.split(';')[0]!=='application/x-www-form-urlencoded') {customerMessage(res,405,rules,'Please use the button','<p>Use the button on the page to get your email link.</p><p><a href="/application/login">Return to your application</a></p>');return true;}
     const form=new URLSearchParams((await body(req,4096)).toString('utf8'));
-    if(!validWebsiteCsrf(req,form.get('csrf') ?? '',undefined,'__Host-eppic-verify')) {customerMessage(res,403,rules,'That form had expired','<p>This form is no longer valid, probably because the page was left open or reloaded. Nothing has been sent. Please go back and try again.</p><p><a href="/application/login">Return to your application</a></p>');return true;}
-    if(!mailer) {customerMessage(res,503,rules,'We cannot email you yet','<p>We cannot email you a link yet. Please contact the shop.</p>');return true;}
+    if(!validWebsiteCsrf(req,form.get('csrf') ?? '',undefined,'__Host-eppic-verify')) {customerMessage(res,403,rules,'Please try again','<p>The page was open for too long, so nothing was sent. Please go back and try again.</p><p><a href="/application/login">Return to your application</a></p>');return true;}
+    if(!mailer) {customerMessage(res,503,rules,"We can't email you yet",'<p>Our email is not working right now. Please message us on WhatsApp.</p>');return true;}
     const app=store.db.prepare('SELECT id,email,verification_requested_at FROM web_applications WHERE id=? AND lower(email)=lower(?)').get(form.get('reference') ?? '',form.get('email') ?? '') as {id:string;email:string;verification_requested_at:number|null}|undefined;
     if(app && Date.now()-(app.verification_requested_at ?? 0)>60000 && reserveEmail(store,app.email)) {
       const token=websiteNonce();
@@ -406,15 +412,15 @@ export async function applicationRequest(req: IncomingMessage, res: ServerRespon
       const csrf=websiteNonce();res.setHeader('set-cookie',websiteCookie('__Host-eppic-verify',csrf));
       send(res,200,page('Verify your application email',`<h1>Open your private application</h1><p>Continue only if you requested an Eppic application using this email address. This does not approve an item or loan.</p><form method="post"><input type="hidden" name="csrf" value="${csrf}"><input type="hidden" name="token" value="${token}"><button class="btn btn-primary">Verify email and continue</button></form><p><a href="/application/login">Request a fresh access link</a></p>`,rules.playbook.whatsapp),true);return true;
     }
-    if(req.method!=='POST' || req.headers['content-type']?.split(';')[0]!=='application/x-www-form-urlencoded') {customerMessage(res,405,rules,'This page cannot do that','<p>Please use the button on the email-link page to continue.</p><p><a href="/application/login">Request a fresh access link</a></p>');return true;}
+    if(req.method!=='POST' || req.headers['content-type']?.split(';')[0]!=='application/x-www-form-urlencoded') {customerMessage(res,405,rules,'Please use the button','<p>Use the button on the page to carry on.</p><p><a href="/application/login">Request a fresh access link</a></p>');return true;}
     const form=new URLSearchParams((await body(req,4096)).toString('utf8'));
-    if(!validWebsiteCsrf(req,form.get('csrf') ?? '',undefined,'__Host-eppic-verify')) {customerMessage(res,403,rules,'That form had expired','<p>This form is no longer valid, probably because the page was left open or reloaded. Please open your email link again, or ask for a new one.</p><p><a href="/application/login">Request a fresh access link</a></p>');return true;}
-    if(form.get('token')!==token) {customerMessage(res,403,rules,'That link does not match','<p>This link does not match the page you opened. Please open the link from your email again, or ask for a new one.</p><p><a href="/application/login">Request a fresh access link</a></p>');return true;}
+    if(!validWebsiteCsrf(req,form.get('csrf') ?? '',undefined,'__Host-eppic-verify')) {customerMessage(res,403,rules,'Please try again','<p>The page was open for too long, so nothing was sent. Open the link in your email again, or ask for a new one.</p><p><a href="/application/login">Request a fresh access link</a></p>');return true;}
+    if(form.get('token')!==token) {customerMessage(res,403,rules,'That link does not match','<p>Please open the link in your email again, or ask for a new one.</p><p><a href="/application/login">Request a fresh access link</a></p>');return true;}
     const app=store.db.prepare('SELECT id FROM web_applications WHERE verification_hash=? AND verification_expires_at>?').get(digest(token),Date.now()) as {id:string}|undefined;
-    if(!app) {customerMessage(res,410,rules,'This link has expired or was already used','<p>This email link has expired, or it was already used. That is fine — ask for a new one and open the newest email.</p><p><a href="/application/login">Request a fresh access link</a></p>');return true;}
+    if(!app) {customerMessage(res,410,rules,'That link no longer works','<p>It is too old, or you have used it already. Please ask for a new one and open the newest email.</p><p><a href="/application/login">Request a fresh access link</a></p>');return true;}
     const secret=websiteNonce();
     const changed=store.db.prepare('UPDATE web_applications SET email_verified_at=?,verification_hash=NULL,verification_expires_at=NULL,session_hash=?,expires_at=? WHERE id=? AND verification_hash=? AND verification_expires_at>?').run(new Date().toISOString(),digest(secret),Date.now()+7*86400000,app.id,digest(token),Date.now());
-    if(changed.changes!==1) {customerMessage(res,410,rules,'This link has expired or was already used','<p>This email link has expired, or it was already used. Please ask for a new one and open the newest email.</p><p><a href="/application/login">Request a fresh access link</a></p>');return true;}
+    if(changed.changes!==1) {customerMessage(res,410,rules,'That link no longer works','<p>It is too old, or you have used it already. Please ask for a new one and open the newest email.</p><p><a href="/application/login">Request a fresh access link</a></p>');return true;}
     store.audit({actor:'website',action:'web.application.email.verified',entity:'web_application',entityId:app.id,details:{}});
     res.writeHead(303,{...noindexHeaders(),location:`/application/${app.id}`,'set-cookie':websiteCookie(cookieName(app.id),secret),'cache-control':'no-store','referrer-policy':'no-referrer'});res.end();return true;
   }
@@ -458,35 +464,35 @@ export async function applicationRequest(req: IncomingMessage, res: ServerRespon
   if (!match) return false;
   const app = store.db.prepare('SELECT * FROM web_applications WHERE id=?').get(match[1]!) as unknown as Application | undefined;
   const secret = cookie(req,cookieName(match[1]!));
-  if (!app || !/^[a-f0-9]{64}$/.test(secret) || digest(secret)!==app.session_hash || Date.now()>app.expires_at) {customerMessage(res,404,rules,'We cannot open that application here','<p>That link does not open an application in this browser — it may be an old link, a link for a different application, or your sign-in has expired.</p><p>If this is your application, ask for a new email link and open the newest email on this device.</p>'+LOGIN_LINK);return true;}
+  if (!app || !/^[a-f0-9]{64}$/.test(secret) || digest(secret)!==app.session_hash || Date.now()>app.expires_at) {customerMessage(res,404,rules,"We can't open your application here",'<p>The link may be old, or it may be for another application.</p><p>Ask for a new email link. Then open the newest email on this phone or computer.</p>'+LOGIN_LINK);return true;}
   if (!app.email_verified_at) {send(res,req.method==='GET'?200:403,page('Check your email',`<h1>Check your email</h1><p>Open the verification email to continue your private application. Check your spam folder too. Documents and application details stay locked until verification. The link expires after 30 minutes.</p>`,rules.playbook.whatsapp),true);return true;}
   if (req.method==='GET' && !match[2]) {send(res,200,customerPage(store,rules,app,secret),true);return true;}
-  if (req.method!=='POST') {send(res,200,customerPage(store,rules,app,secret,'Please use the buttons on this page to save, upload, sign or send — nothing has changed.'),true);return true;}
+  if (req.method!=='POST') {send(res,200,customerPage(store,rules,app,secret,'Nothing has changed. Please use the buttons on this page to save, upload, sign or send.'),true);return true;}
   // Referrer-Policy: no-referrer can produce Origin: null on browser forms.
   // Session + CSRF checks remain mandatory, including when Origin is null.
-  if (!sameOrigin(req, publicBaseUrl)) {send(res,403,customerPage(store,rules,app,secret,'That did not come from this page, so nothing was changed. Please use the buttons on this page — your answers are still here.'),true);return true;}
+  if (!sameOrigin(req, publicBaseUrl)) {send(res,403,customerPage(store,rules,app,secret,"Something didn't work, so nothing was changed. Please use the buttons on this page. Your answers are still here."),true);return true;}
   try {
     if (match[2]==='/logout') {
       const form=new URLSearchParams((await body(req,4096)).toString('utf8'));
-      if(!validWebsiteCsrf(req,form.get('csrf') ?? '',secret)) {send(res,403,customerPage(store,rules,app,secret,'That form had expired, so you are still signed in and nothing has changed. Please use the buttons on this page again.'),true);return true;}
+      if(!validWebsiteCsrf(req,form.get('csrf') ?? '',secret)) {send(res,403,customerPage(store,rules,app,secret,'The page was open for too long, so nothing was changed. You are still signed in. Please use the buttons on this page again.'),true);return true;}
       store.db.prepare('UPDATE web_applications SET expires_at=0 WHERE id=?').run(app.id);
       res.setHeader('set-cookie',websiteCookie(cookieName(app.id),'').replace('Max-Age=604800','Max-Age=0'));
       send(res,200,page('Signed out',`<h1>Signed out</h1><p>Your application is no longer accessible from this browser session. <a href="/application/login">Request a fresh access link</a> to return.</p>`,rules.playbook.whatsapp),true);return true;
     }
     if (match[2]==='/upload') {
-      if (!store.media) {send(res,503,customerPage(store,rules,app,secret,'Secure upload is not working yet, so we have not taken your file. Please contact the shop — do not send documents through an unsecured form.'),true);return true;}
+      if (!store.media) {send(res,503,customerPage(store,rules,app,secret,"We can't take files on this page yet, so we did not get yours. Please message us on WhatsApp."),true);return true;}
       const type = req.headers['content-type'] ?? '';
-      if (!type.startsWith('multipart/form-data;')) {send(res,415,customerPage(store,rules,app,secret,'We could not read that upload. Please choose the file again using the button on this page.'),true);return true;}
+      if (!type.startsWith('multipart/form-data;')) {send(res,415,customerPage(store,rules,app,secret,'We could not read that file. Please choose it again.'),true);return true;}
       const raw = await body(req,5_000_000 + 65536);
       const form = await new Request('https://localhost',{method:'POST',headers:{'content-type':type},body:new Blob([new Uint8Array(raw)])}).formData();
-      if (!validWebsiteCsrf(req,String(form.get('csrf') ?? ''),secret)) {send(res,403,customerPage(store,rules,app,secret,'That form had expired, so your file was not uploaded. Please choose the file again on this page.'),true);return true;}
+      if (!validWebsiteCsrf(req,String(form.get('csrf') ?? ''),secret)) {send(res,403,customerPage(store,rules,app,secret,'The page was open for too long, so we did not get your file. Please choose it again.'),true);return true;}
       const kind=String(form.get('kind') ?? ''), file=form.get('file');
       const allowed = new Set(['id','item','ownership','police-declaration',...(isVehicle(store, app) ? ['vehicle-papers'] : []),...applicationPlan(store,rules,app).questions.flatMap(q=>q.photoKind ? [q.photoKind] : [])]);
-      if (!allowed.has(kind) || !file || typeof file==='string' || file.size===0 || file.size>5_000_000) {send(res,400,customerPage(store,rules,app,secret,'Please choose a file of up to 5 MB and try again. Nothing was uploaded.',{uploadKind:kind}),true);return true;}
+      if (!allowed.has(kind) || !file || typeof file==='string' || file.size===0 || file.size>5_000_000) {send(res,400,customerPage(store,rules,app,secret,'That file did not reach us. Please choose a file of up to 5 MB and try again.',{uploadKind:kind}),true);return true;}
       const previous=files(store,app.id);
-      if(previous.length>=20 || previous.reduce((n,f)=>n+f.bytes,0)+file.size>50_000_000) {send(res,413,customerPage(store,rules,app,secret,'You have reached the upload limit for this application, so this file was not taken. Please contact the shop if you still need to send something.'),true);return true;}
+      if(previous.length>=20 || previous.reduce((n,f)=>n+f.bytes,0)+file.size>50_000_000) {send(res,413,customerPage(store,rules,app,secret,'You have sent as many files as we can take here, so we did not get this one. Please message us on WhatsApp if you need to send more.'),true);return true;}
       const content=Buffer.from(await file.arrayBuffer()), format=evidenceFormat(content);
-      if(!format || format.mimeType!==file.type || (kind==='item' && format.type!=='image')) {send(res,415,customerPage(store,rules,app,secret,'We could not accept that file. Please choose a JPEG, PNG, WebP or PDF file of up to 5 MB — photos must be a photo, not a document. Your saved answers are still here.'),true);return true;}
+      if(!format || format.mimeType!==file.type || (kind==='item' && format.type!=='image')) {send(res,415,customerPage(store,rules,app,secret,"We can't take that file. Photos must be JPEG, PNG or WebP. Documents can also be PDF. The limit is 5 MB. Your saved answers are still here."),true);return true;}
       const sha256=createHash('sha256').update(content).digest('hex');
       // Pressing upload twice (or reloading the confirmation) must not store
       // the same file twice. The first copy stands; later identical copies are
@@ -501,21 +507,24 @@ export async function applicationRequest(req: IncomingMessage, res: ServerRespon
       store.db.prepare("UPDATE web_applications SET status='draft',updated_at=? WHERE id=?").run(new Date().toISOString(),app.id);
       store.audit({actor:'website',action:'web.application.file.uploaded',entity:'web_application',entityId:app.id,details:{fileId:id,kind}});
     } else {
-      if (req.headers['content-type']?.split(';')[0]!=='application/x-www-form-urlencoded') {send(res,415,customerPage(store,rules,app,secret,'We could not read that form. Please use the buttons on this page — your saved answers are still here.'),true);return true;}
+      if (req.headers['content-type']?.split(';')[0]!=='application/x-www-form-urlencoded') {send(res,415,customerPage(store,rules,app,secret,'We could not read that. Your saved answers are still here. Please use the buttons on this page.'),true);return true;}
       const form=new URLSearchParams((await body(req,100_000)).toString('utf8'));
-      if(!validWebsiteCsrf(req,form.get('csrf') ?? '',secret)) {send(res,403,customerPage(store,rules,app,secret,'That form had expired, so nothing was changed. Please use the buttons on this page again — your saved answers are still here.'),true);return true;}
+      if(!validWebsiteCsrf(req,form.get('csrf') ?? '',secret)) {send(res,403,customerPage(store,rules,app,secret,'The page was open for too long, so nothing was changed. Your saved answers are still here. Please use the buttons on this page again.'),true);return true;}
       if(form.get('intent')==='submit') {
         const at=new Date().toISOString();
         const changed=store.db.prepare("UPDATE web_applications SET status='submitted',updated_at=?,owner_notice_due=CASE WHEN owner_notices<? THEN ? ELSE NULL END WHERE id=? AND status='draft'").run(at,MOST_OWNER_NOTICES,at,app.id);
-        if(changed.changes!==1) {send(res,200,customerPage(store,rules,app,secret,'Your application was already sent for review, so we have not taken it twice. Anything still missing is still needed.'),true);return true;}
+        if(changed.changes!==1) {send(res,200,customerPage(store,rules,app,secret,"We've already received your application, so we haven't sent it twice. If something is still missing, please add it."),true);return true;}
         store.audit({actor:'website',action:'web.application.submitted',entity:'web_application',entityId:app.id,details:{}});
         // Never awaited: the customer's page does not depend on WhatsApp.
         void tellOwner?.(app.id);
       } else if(form.get('intent')==='declare') {
         // A second tap, or a reload of the form, keeps the first signature.
         if(!declarationOf(store,app)) {
-          const market=declarableValue(store,rules,app,files(store,app.id));
-          if(market===null) {send(res,409,customerPage(store,rules,app,secret,'An on-screen declaration cannot be used for this item. Please upload proof of ownership instead.'),true);return true;}
+          const uploads=files(store,app.id), market=declarableValue(store,rules,app,uploads);
+          if(market===null) {
+            const {quote_market_cents: priced} = store.db.prepare('SELECT quote_market_cents FROM prechecks WHERE id=?').get(app.precheck_id) as {quote_market_cents: number | null};
+            send(res,409,customerPage(store,rules,app,secret,noDeclarationReason(priced,uploads.some(f => f.kind === 'ownership'),rules.playbook.proofOfPurchaseAboveCents)),true);return true;
+          }
           const name=(form.get('declaration_name') ?? '').trim().replace(/\s+/g,' ');
           if(form.get('declare')!=='yes' || name.length>120 || !/\p{L}+\s+\p{L}+/u.test(name)) {
             send(res,400,customerPage(store,rules,app,secret,'To sign the declaration, tick the box and type your full name and surname.',{declare:form.get('declare')==='yes',declarationName:name}),true);return true;
@@ -535,18 +544,18 @@ export async function applicationRequest(req: IncomingMessage, res: ServerRespon
         const answers:Record<string,string>={};
         for(const q of asked) {
           const value=(form.get(q.id) ?? '').trim();
-          if(value.length>2000 || (q.kind==='confirm' && !['','yes','no','not sure'].includes(value))) {send(res,400,customerPage(store,rules,app,secret,'One of your answers could not be saved. Please shorten it, or choose yes, no or not sure where asked, and save again — everything else on this page is kept as you left it.',draft),true);return true;}
+          if(value.length>2000 || (q.kind==='confirm' && !['','yes','no','not sure'].includes(value))) {send(res,400,customerPage(store,rules,app,secret,'We could not save one of your answers. Please make it shorter, or choose yes, no or not sure. Then save again. Your other answers are still here.',draft),true);return true;}
           // Written against every internal check the one question stands
           // for, so the worksheet and the staff screen keep reading the ids
           // they have always read.
           for(const id of q.covers) answers[id]=value;
         }
-        const visit=form.get('visit');if(!['shop','home'].includes(visit ?? '')) {send(res,400,customerPage(store,rules,app,secret,'Please choose how the final checks will happen — bring it to our office, or ask us to collect it — then save again.',draft),true);return true;}
+        const visit=form.get('visit');if(!['shop','home'].includes(visit ?? '')) {send(res,400,customerPage(store,rules,app,secret,'How should we check your item? You can bring it to our shop, or ask us to collect it. Please choose one and save again.',draft),true);return true;}
         let address:string|null=null, fee:number|null=null;
         if(visit==='home') {
-          if(!collectable(store,rules,app)) {send(res,400,customerPage(store,rules,app,secret,'A vehicle is checked at our office — we do not collect vehicles. Your answers are kept; please save again.',draft),true);return true;}
+          if(!collectable(store,rules,app)) {send(res,400,customerPage(store,rules,app,secret,'We check vehicles at our shop. We do not collect them. Your answers are still here. Please save again.',draft),true);return true;}
           address=(form.get('collection_address') ?? '').trim();
-          if(address.length>300) {send(res,400,customerPage(store,rules,app,secret,'Your address is a little too long. Please shorten it and save again.',draft),true);return true;}
+          if(address.length>300) {send(res,400,customerPage(store,rules,app,secret,'Your address is too long. Please make it shorter and save again.',draft),true);return true;}
           // Nothing is saved: the page comes back with what they just typed
           // and says what is missing, so a collection is never recorded
           // without the fee accepted and somewhere to go.
@@ -559,11 +568,11 @@ export async function applicationRequest(req: IncomingMessage, res: ServerRespon
         const alreadyFee = visit==='home' && app.collection_fee_cents===fee && app.collection_address===address;
         store.db.prepare("UPDATE web_applications SET answers=?,visit=?,collection_address=?,collection_fee_cents=?,status='draft',updated_at=? WHERE id=?").run(JSON.stringify(answers),visit!,address,fee,new Date().toISOString(),app.id);
         if(visit==='home' && !alreadyFee) store.audit({actor:'website',action:'collection.fee_confirmed',entity:'web_application',entityId:app.id,details:{feeCents:fee}});
-      } else {send(res,400,customerPage(store,rules,app,secret,'That button was not recognised, so nothing changed. Please use the buttons on this page.'),true);return true;}
+      } else {send(res,400,customerPage(store,rules,app,secret,"That didn't work, so nothing was changed. Please use the buttons on this page."),true);return true;}
     }
     res.writeHead(303,{...noindexHeaders(),location:`/application/${app.id}`,'cache-control':'no-store','referrer-policy':'no-referrer'});res.end();
   } catch(error) {
-    if(error instanceof Error && error.message==='body-limit') send(res,413,customerPage(store,rules,app,secret,'That file or form is too large. Please choose a smaller file of up to 5 MB and try again — nothing was saved from it.'),true);
+    if(error instanceof Error && error.message==='body-limit') send(res,413,customerPage(store,rules,app,secret,'That was too big, so nothing was saved. Please choose a file of up to 5 MB and try again.'),true);
     else throw error;
   }
   return true;
