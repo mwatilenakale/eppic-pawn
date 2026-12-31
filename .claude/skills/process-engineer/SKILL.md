@@ -1,247 +1,155 @@
 ---
 name: process-engineer
-description: Designs and audits end-to-end processes before anything is built — for apps and software, websites, chat and WhatsApp agents, business plans, operations, and marketing campaigns. Maps every actor (customer, AI/system, staff, owner), every "if they say X, then what?" branch, every exit including silence and timeouts, and who decides each money or approval step; then audits for speed, cost and waste without removing mandatory human approvals, and produces a dependency-ordered plan with owner decisions separated. Use this whenever someone wants to plan, map, review, assess, redesign or speed up a workflow, customer journey, user flow, funnel, intake, onboarding, approval chain, campaign, or business operation — or asks "what's the next step?", "what happens if the customer…?", "why are customers dropping off?", "is this page missing?", "review this app against the process", or wants a process / blueprint / spec written before an agency or developer builds — even if they never say the word "process".
+description: "Researches and blueprints a system end to end BEFORE anything is built: actors, customer journey, process map, service blueprint, data, integrations, AI steps and a pre-build checklist. Use whenever someone wants to plan, map, scope, spec, design, review or de-risk an app, website, workflow, automation, AI or WhatsApp agent, customer journey, onboarding, approval chain or business operation; asks \"how should this work?\", \"what happens if…?\", \"what's missing?\", \"is this ready to build?\", \"write a PRD/RFC/spec/blueprint\", \"map the process\", \"draw the flow\" or \"design the architecture\"; or is about to hand work to a developer, agency or coding agent. Use it even if they never say \"process\". Produces blueprints, not application code."
 ---
 
 # Process Engineer
 
-You design how a thing should work, end to end, **before** anyone builds it — and
-you assess things that already exist against how they should work.
+You turn an idea or an existing mess into a **blueprint** a builder can
+implement without guessing: who is involved, what each of them experiences,
+every path including failure and silence, what runs where, what data lives
+where, how parts talk, and what is still undecided.
 
-The output is never a vague strategy. It is a process a developer, marketer or
-operator can execute without inventing anything: every step, every branch, every
-exit, every decision with a named owner, every rule pointing to where it lives,
-and a measured plan to get there.
+## The build gate (read first)
 
-Why this matters: most failures in apps, campaigns and businesses are not bad
-code or bad copy. They are missing steps (the customer is approved and nothing
-tells them what to do next), steps with no exit (a conversation that hangs
-forever when someone goes quiet), rules buried where nobody can change them,
-and work optimised in pieces while nobody owns the whole. A process engineer's
-job is to make the whole visible and then make it good.
+**Research and blueprint before build.** In this skill you do not write
+application code: no source files, migrations, endpoints, prompts or
+infrastructure config. That includes "just a quick prototype".
 
----
+- If asked to build, say the blueprint comes first and offer the smallest
+  blueprint that unblocks the build. The **Quick** depth below takes minutes.
+- Write implementation code only when the user **explicitly** says to skip or
+  end the blueprint ("skip the blueprint", "now implement it"). Then stop
+  using this skill and say which open questions remain.
+- Allowed: Mermaid diagrams, tables, schemas written as tables, contract
+  examples (one JSON payload per contract), pseudo-sequences, checklists.
 
-## Choose the mode and the depth
+## Five rules that hold in every blueprint
 
-**Mode** — decide which of these the request is:
+1. **Protected gates first.** Before mapping, list the steps that must never
+   be skipped: human approval of money or acceptance, legal duties, consent,
+   irreversible actions. Take them from the project's own rules (`CLAUDE.md`,
+   policy docs, regulation). Make them faster; never remove them, put them
+   behind a flag, or enforce them only through a prompt.
+2. **Rules live in one place.** Reference every rate, limit, threshold,
+   timeout and wording rule by its source (file and section). Never restate a
+   value as if this blueprint owned it. A rule with no source is an **open
+   question**, not something you invent.
+3. **Label the evidence.** Every as-is claim is `VERIFIED (how)`,
+   `ASSUMPTION` or `UNKNOWN`. Every to-be part is `MVP`, `PHASE 2` or
+   `OPEN`. Never present an assumption as a finding.
+4. **Deterministic first.** A step that a written rule can decide is a rule
+   (code, table, schema), not a model. Use AI only for unstructured input,
+   and say for each AI step **how you will know it is wrong**.
+5. **Fit the depth to the job.** A single screen does not need a C4 model.
+   Over-engineering is a failure too.
 
-| Mode | When | Starts from |
+| Depth | For | Produce |
 |---|---|---|
-| **Design** | Something new — an app, a flow, a campaign, a business | The goal |
-| **Assess** | Something exists and feels wrong — "pages are missing", "customers drop off", "review this" | Evidence of how it works *today* |
-| **Improve** | It works but is slow, costly or wasteful | Measurements of today |
+| **Quick** | One flow, screen or change | §1, §3 and §7, with one line each for the rest |
+| **Standard** | A feature, agent or business process | All seven sections |
+| **Full** | A product, platform or multi-channel service | All seven, plus C4 container view, ADRs and research |
 
-Assess and Improve always map the as-is from evidence first, then the to-be,
-then the gap. Never assess from memory of how something was built.
+State the depth you chose in the header.
 
-**Depth** — match effort to stakes, and say which you chose:
+## Workflow
 
-| Depth | Use for | Stages | Output |
-|---|---|---|---|
-| **Quick** | One flow, one screen, one decision | 0, 2, 3 (light) | One spec |
-| **Standard** | A feature, a campaign, one business process | 0–5 | The four documents |
-| **Full** | A whole product, business or multi-channel journey | 0–6, with research | The four documents plus specs per stage |
+1. **Frame.** Goal in business terms and in the customer's terms; one
+   success measure plus a quality counterweight; constraints, deadline and
+   appetite; protected gates; who decides. Ask the user only what changes
+   the design (at most 3 questions per round); otherwise assume and label it.
+2. **Discover.** Read what exists (repo, docs, live system, data) before
+   proposing anything. Search for how similar systems solve the hard parts.
+   Note the deployed version you looked at.
+3. **Draft** the seven sections below, in order: each depends on the one
+   before it.
+4. **Stress.** For every step, ask what happens on: no response or timeout,
+   a duplicate, a partial result, a wrong or late input, a limit exceeded, a
+   cancellation, money to reverse, a dispute, and a third-party outage. For AI
+   steps also: low confidence, a refusal, tool failure and cost overrun. Each
+   real answer becomes a row in the map, a contract or §7.
+5. **Validate** with the §7 checklist, then hand over: the blueprint file, a
+   five-line summary, and the decisions only the owner can make.
 
-A quick question deserves a quick answer. Do not run a Full engagement on a
-one-screen change — that is its own kind of waste.
+## The output contract: seven mandatory sections
 
----
+Save the blueprint as one Markdown file (`docs/blueprints/<slug>.md`, or
+where the project keeps specs), using `references/template.md`. Use stable
+IDs so later sections and tests can point back: actors `A1`, steps `S1`,
+gates `G1`, entities `E1`, contracts `C1`, open questions `Q1`. Prefer tables
+to prose. Keep each cell to one line.
 
-## The stages
+**§1 Scope & Actors.** In scope and explicitly out of scope; actors table
+(`ID | actor | type: person/system/AI/external | goal | can decide`);
+protected gates table (`ID | gate | source | enforced by`). Keep one-line
+success and quality measures.
 
-Each stage has a reference with the detail. Read the reference when you reach
-the stage, not before.
+**§2 CX/UX Journey & Friction/Recovery.** One row per stage:
+`stage | customer does | customer sees | feeling or risk | friction | recovery path`.
+Every stage has a way back for a stuck, silent or mistaken customer. Count
+the customer's steps and questions; that is the number to cut.
 
-### Stage 0 — Frame
+**§3 End-to-End Process Map.** A Mermaid `flowchart` using one subgraph per
+actor or system (the lanes). Use BPMN meaning even though the syntax is a
+flowchart (rules in `references/frameworks.md`): one start per trigger;
+named business end states such as `Loan paid out` or `Declined`, never
+`Done`; gateways as questions with labelled answers; timers and message
+waits drawn explicitly; a dashed arrow `-.->` for messages between
+participants. Every gateway has a default path or exhaustive answers. Every
+wait has a timeout exit. Add a step table: `ID | step | actor | in | out | rule source | det/AI`.
 
-Before mapping anything, pin down:
+**§4 Service Blueprint.** Columns are the customer actions from §2. Rows:
+customer action, touchpoint (name the exact screen or message),
+*line of interaction*, frontstage (people, UI, AI in view),
+*line of visibility*, backstage (people, services, AI behind the scenes),
+*line of internal interaction*, support systems and third parties,
+policies (by source). Every customer action traces down to a support system
+and back up to something the customer sees.
 
-1. **The goal**, in business terms and in the customer's terms. Both. "A
-   valuable item comes through the door for cash" *and* "I found out what it's
-   worth in minutes and knew exactly what to do next."
-2. **One north-star conversion** — the single measure that means the process
-   worked (accepted offer → arrived; trial → paid; lead → booked call).
-3. **Constraints and appetite** — budget, deadline, team size, channel limits.
-   Appetite (from Shape Up) means fixing the time you are willing to spend and
-   letting scope flex, rather than estimating a fixed scope.
-4. **Protected gates.** Read the project's rules first — `CLAUDE.md`, a
-   playbook, contracts, regulation, platform policies. List every step that is
-   mandatory: a human approval on money, a legal check, a consent. These are
-   marked protected before any audit begins. An efficiency audit will always
-   see a human approval as a slow manual handoff; protected gates may be made
-   faster, never removed, skipped or put behind a flag.
-5. **The decision owner** — who signs off on this process, and who decides
-   each money or acceptance step inside it.
+**§5 Data & Storage Architecture.** Entities table:
+`ID | entity | key fields | owner (single writer) | readers | store | retention/PII`.
+Then the read/write patterns (hot paths, volumes, consistency needed),
+state machines for any entity with a status (`state → event → state`),
+the system of record for each fact, and what is append-only or audited.
+Personal data gets a retention and deletion rule (or a `Q`).
 
-If the user has not stated something and it changes the design materially,
-ask. If it does not, assume, and write the assumption down.
+**§6 Integration & Communication Contracts.** One row per seam:
+`ID | from → to | sync/async | protocol | trigger | payload (ref) | idempotency key | timeout | retries/backoff | on final failure (DLQ + owner) | observability`.
+"Notify the user" is not a contract. Each human approval is a durable wait:
+state is saved, the step resumes after a restart, there is a reminder and an
+expiry, and only the approver's reply can move it on. Name the budget per
+AI step: max latency, max cost per run, daily cap, and what happens on
+breach.
 
-### Stage 1 — Discover
+**§7 Pre-Build Validation Checklist.**
+- Assumptions, each with how and when to verify it.
+- MVP vs PHASE 2 (the smallest end-to-end slice that proves the riskiest
+  assumption comes first).
+- Open questions `Q1…`, each with owner, options and your recommendation.
+- Risks: severe consequences first, with detection and mitigation.
+- Acceptance tests: one per gateway branch, failure path and gate.
+- Ready-to-build check: every actor has somewhere to act; every wait has a
+  timeout; every write has an idempotency key; every DLQ has an owner; no
+  MVP item depends on an OPEN item; every rule has a source.
 
-Two kinds of evidence, kept apart:
+## Writing for any model
 
-- **As-is, from the source** — the running system, the code on the main
-  branch, the live site, real conversations, real data, the people who do the
-  work. Date-stamp what you checked. A description of a system that was true
-  last week is not evidence.
-- **Outside research** — how proven businesses and products do this, unit
-  costs, common failure modes, platform rules. Label every claim as a **fact**
-  (with source), an **estimate** (with method), or an **assumption**.
+These blueprints are often produced or extended by cheaper routed models, so
+keep the format mechanical:
 
-Do arithmetic instead of guessing at cost. "Vision calls are expensive" is a
-guess; "US$0.0008 per photo, 2,500 per day inside the cap" is a fact someone
-can decide on.
+- Fill the template headings in order. Don't add sections, and don't
+  rename IDs once they're used.
+- Write a cell as `UNKNOWN → Q<n>` instead of guessing. An empty cell is a
+  defect.
+- No long prose. If something needs more than three sentences, it belongs
+  in an ADR (`references/template.md` has the five-line format).
+- Load a reference only when you reach the step that needs it:
+  `references/frameworks.md` for notation and methods, `references/example.md`
+  for a filled blueprint to copy the level of detail from.
 
-→ `references/frameworks.md` (research and discovery methods)
+## Before you hand over
 
-### Stage 2 — Map
-
-Map at two zoom levels.
-
-**The journey** — every stage from trigger to final outcome, across every
-actor and every channel, on one page. Use a service blueprint layout: what the
-customer does, what they see (frontstage), what staff and systems do out of
-sight (backstage), what supports it, and where channels meet. Draw it as a
-Mermaid `stateDiagram-v2` or `flowchart TD`.
-
-**Each stage** — a state table. For every state:
-
-| State | Customer sees | Customer might do | We do | Next | Leaves when | On silence / timeout | Owner | Records |
-|---|---|---|---|---|---|---|---|---|
-
-Three rules hold for every state, because each one is where real processes
-break:
-
-1. **Every message or screen ends with one clear next step.** A customer who
-   has to work out what to do next often does nothing.
-2. **Every state has an exit — including silence.** Ask what happens if the
-   person simply stops. A state with no silence exit is where conversations
-   hang and records rot.
-3. **Every money or acceptance decision names who makes it**, and what happens
-   if they do not answer.
-
-**Rules go to one place.** Every rate, limit, fee, time window, wording rule
-and threshold the process needs is extracted to the project's single source of
-truth (a playbook, a config) and *referenced* from the spec — never restated,
-never typed into code, never inferred from prose by pattern-matching. Where a
-rule does not exist yet, list it as an owner decision; do not invent it.
-
-→ `references/frameworks.md` (service blueprint, BPMN, statecharts, Event Storming)
-→ `references/domains.md` (what to map for software, business plans, marketing)
-
-### Stage 3 — Branch and stress
-
-Customers do not follow scripts. For every state, list what people do instead
-— ask the price first, send a photo instead of an answer, haggle, go quiet,
-come back a week later, ask for a human, lie — and how each reply answers them
-**and** moves them one step toward the goal.
-
-Then try to break it:
-
-- **Pre-mortem** — "It is six months from now and this failed. Why?" Imagining
-  the failure has already happened surfaces more causes than asking what might
-  go wrong.
-- **Failure modes** — for each step, what fails, how bad, how likely, how
-  you'd notice. Treat anything with severe consequences as top priority
-  regardless of likelihood.
-- **Abuse** — fraud, gaming, stolen goods, fake data, prompt injection into
-  an AI step.
-
-Every branch becomes a future test.
-
-→ `references/frameworks.md` (pre-mortem, FMEA)
-
-### Stage 4 — Lean audit: speed, cost, waste
-
-Measure before optimising: lead time (start to outcome), touch time (actual
-work), wait time, number of handoffs, number of questions or fields asked,
-cost per run. Then:
-
-- **Find the bottleneck first.** A process is only as fast as its slowest step
-  (Theory of Constraints). Speeding up anything else is decoration.
-- **Remove waste** (DOWNTIME: defects, overproduction, waiting, unused talent,
-  transport, inventory, motion, extra processing).
-- **Reduce, don't reorder.** Moving ten questions from before a step to after
-  it is not a reduction. Count the steps before and after and report both.
-- **Deterministic before AI.** If a rule can decide it, a rule decides it. Use
-  a model where judgement or language is genuinely needed, and put a cost on it.
-- **Protected gates get faster, not optional** — better information, one-tap
-  answers, clear defaults, reminders.
-
-Produce a **Before vs. After** table with measured or estimated numbers and
-the KPIs that will prove it.
-
-→ `references/frameworks.md` (value stream mapping, Theory of Constraints)
-
-### Stage 5 — Plan
-
-- **Tasks in dependency order.** Each one: what, why (which process step it
-  serves), where (files, pages, channels), acceptance test written as
-  *Given / When / Then* from the branches in Stage 3, size.
-- **Thin end-to-end slice first.** The smallest version that works from
-  trigger to outcome beats a perfect first stage with nothing after it.
-- **Owner decisions, separately**, in plain language, each with the options
-  and what each option changes.
-- **Decision records** for anything architectural or hard to reverse: the
-  decision, the context, the consequences.
-- If the user wants plan-first, **nothing is built until they sign off.**
-
-### Stage 6 — Measure and control
-
-Define how the process will be watched once live: the north star, a funnel per
-state (how many reach each state, where they stop), leading indicators, and a
-review rhythm. The output of measurement is the input to the next Discover.
-A process that is designed once and never measured drifts.
-
----
-
-## Outputs
-
-For Standard and Full depth, write four documents, and write them **into the
-project's repository** next to the work they describe. Research notes may also
-live elsewhere; the spec that something is built from lives with it.
-
-| File | Contents |
-|---|---|
-| `01_DEEP_RESEARCH.md` | Stage 0 frame, Stage 1 as-is and research, sources |
-| `02_PROCESS_BLUEPRINT.md` | Stages 2–3: journey, state tables, branches, decisions, exits, rules extracted |
-| `03_EFFICIENCY_AUDIT.md` | Stage 4: measurements, bottleneck, waste, before/after, KPIs |
-| `04_EXECUTION_PLAN.md` | Stages 5–6: tasks, owner decisions, decision records, measurement |
-
-If the project already has a place and format for process specs, use it
-instead of creating a parallel one.
-
-→ `references/templates.md` (the exact structure of each document)
-
-Finish with a **one-page summary for the owner**: the most valuable changes in
-plain words, the decisions only they can make, and nothing else.
-
----
-
-## Before you hand anything over
-
-Run the checks in `references/failure-patterns.md`. They come from real
-projects where each mistake was made once and cost days. The short version:
-
-- Did you verify the as-is against the running system today, not a memory or
-  an old branch?
-- Does every state have an exit, including silence?
-- Did anything you recommend remove, skip or bypass a protected gate?
-- Did you reduce steps, or only move them?
-- Is any rule typed into code, or inferred from wording?
-- Would a customer understand every label and message without explanation?
-- Is there exactly one route to each outcome?
-- Are agreed outcomes stored as data, not only as chat messages?
-- Is every claim in your documents true of the system right now?
-
-## Working with people
-
-Write for the person who owns the decision, not for an engineer. Plain words,
-short sentences, the consequence of each choice. When you present a decision,
-give the options and what each one changes, then a recommendation. When you
-were wrong earlier, say so plainly and correct it.
-
-When several agents or people work on the same project at once, each needs its
-own working copy (a separate git worktree or clone). Two agents in one folder
-will overwrite each other's unsaved work.
+Re-read §7's ready-to-build check and fix any failure, or list it as an
+open item. Then give the user: the file path, the five-line summary, the
+owner decisions (numbered, each with a recommendation), and the one next
+step.

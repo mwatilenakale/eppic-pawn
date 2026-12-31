@@ -1,189 +1,107 @@
-# Frameworks toolkit
+# Frameworks: what to take from each
 
-The established methods this skill draws on, what each is for, and when to
-reach for it. Use the one that fits the problem; do not run all of them.
+Use a method only when it answers a question the blueprint has. Each entry
+says what to borrow, when to use it, and the trap to avoid.
 
-## Contents
+## BPMN 2.0 semantics (for §3)
 
-1. Choosing a framework
-2. Framing and discovery — Double Diamond, Jobs to be Done, Lean Canvas
-3. Mapping — service blueprint, BPMN, statecharts, Event Storming, story mapping
-4. Stress-testing — pre-mortem, FMEA
-5. Efficiency — value stream mapping, DOWNTIME, Theory of Constraints
-6. Delivery and measurement — Shape Up, decision records, DORA, funnel metrics
-7. Sources
+Draw a Mermaid `flowchart` but keep BPMN meaning:
 
----
+| BPMN element | Mermaid | Rule |
+|---|---|---|
+| Pool (participant) / lane (role) | `subgraph` | One pool per real participant. Don't make a pool for an internal module |
+| Start event | `((Trigger))` | Named business trigger. One per way the process starts |
+| End event | `(((Outcome)))` | Named achieved outcome, never "Done". One per distinct outcome |
+| Task | `[Verb object]` | Imperative verb plus object |
+| Exclusive gateway (XOR) | `{Question?}` | Label as a question and label each answer. Give it a default unless the answers are exhaustive |
+| Parallel gateway (AND) | `{{+}}` | Every split has a matching join |
+| Inclusive gateway (OR) | `{{o}}` | Only when one or more paths may run, joined the same way |
+| Timer event | `[/⏱ 3 days/]` | Business time ("no reply in N"), value from the rules source |
+| Message event / flow | `-.->` labelled | Only between participants. Sequence flow (`-->`) stays inside a pool |
+| Boundary / timeout | edge labelled `timeout` | Every human or external wait needs one |
 
-## 1. Choosing a framework
+Collaboration view = pools linked by messages (use this by default).
+Choreography = the message exchange alone. Use it only for multi-party
+protocols.
 
-| Problem | Reach for |
-|---|---|
-| "We don't know what the real problem is" | Double Diamond (discover/define), Jobs to be Done |
-| Customer + staff + system all involved | Service blueprint |
-| Many branches, timeouts, handoffs | BPMN-style gateways and timers, or a state table |
-| Software behaviour with states | Statecharts / state tables |
-| Complex domain, many business rules | Event Storming |
-| Planning what to build first | User story mapping, walking skeleton |
-| Is the business idea viable at all? | Lean Canvas, riskiest assumption first |
-| Risk before launch | Pre-mortem, FMEA |
-| It's slow / costly | Value stream mapping, Theory of Constraints |
-| Deciding how much time to spend | Shape Up appetite |
-| Measuring software delivery | DORA four keys |
-| Measuring a funnel or campaign | A funnel per state; AARRR or RACE stages |
+## SIPOC (Frame stage, for §1)
 
----
+Suppliers → Inputs → Process (5–7 steps) → Outputs → Customers. It fits on
+one line and settles scope and actors before detail. Trap: it's a scoping
+tool, so don't keep elaborating it.
 
-## 2. Framing and discovery
+## Value Stream Mapping and flow metrics (stress stage, Improve work)
 
-**Double Diamond** (Design Council, 2005). Four phases: Discover, Define,
-Develop, Deliver. The first diamond is the problem space, the second the
-solution space; each opens wide (diverge) then narrows (converge). Use it to
-stop a team jumping to a solution before the problem is defined. Discover
-means understanding the issue rather than assuming it, by spending time with
-the people affected.
+Per step, record process time (PT), lead time (LT, including waiting) and
+percent complete-and-accurate (%C&A). Across the flow, record
+**flow efficiency = ΣPT / ΣLT**, rolled %C&A, work in progress (flow load)
+and throughput (flow velocity). Find the constraint before optimising
+anything else. Trap: a human approval always looks like waste. It's a
+protected gate, so make it faster; don't remove it.
 
-**Jobs to be Done.** Ask what the customer is trying to get done — "turn an
-item I own into cash today without losing it" — rather than what feature they
-asked for. The job defines the goal in Stage 0 and the measure of success.
+## Service Blueprint (for §4)
 
-**Lean Canvas and the riskiest assumption** (Ash Maurya). A one-page business
-model that lists assumptions. Rank them by "if this is wrong, does the whole
-thing fail?" and test the riskiest one first, as cheaply as possible. At idea
-stage the riskiest pair is usually problem and customer segment.
+Rows from top to bottom: customer actions (the spine), touchpoint, *line of
+interaction*, frontstage, *line of visibility*, backstage, *line of internal
+interaction*, support processes, policies. Treat an AI agent as an actor in
+the frontstage or backstage row, not as a feature. Give each customer action
+one specific touchpoint. Each status the customer can see must be set by a
+backstage step. Trap: blueprints drift into journey maps; keep the backstage
+honest.
 
----
+## Event Storming and DDD (when the domain is unclear, before §5)
 
-## 3. Mapping
+Domain events in the past tense ("Quote approved"), the commands that cause
+them, the actors, the policies ("whenever X, then Y"), aggregates and hot
+spots. Clusters of events suggest **bounded contexts**, which become owners
+in §5 and seams in §6. Trap: running a whole workshop for a three-step flow.
 
-**Service blueprint** (G. Lynn Shostack, Harvard Business Review, 1984;
-developed further by Nielsen Norman Group and others). Rows, top to bottom:
+## C4 model (Full depth, or when there are more than ~3 deployables)
 
-- Customer actions
-- *line of interaction*
-- Frontstage — what the customer sees, human or screen
-- *line of visibility*
-- Backstage — staff and system work out of view
-- *line of internal interaction*
-- Support processes — systems, suppliers, policies
+Context (the system and its people and neighbours), then Container (apps,
+services, data stores and how they talk), then Component, only for the risky
+container. Code-level diagrams are never part of a blueprint. Containers map
+straight onto §5 stores and §6 contracts.
 
-Plus physical evidence (receipts, pages, messages). Use it whenever a customer
-and an organisation both act — which is almost every business process. It
-shows where the customer waits on something invisible to them.
+## ADRs and RFCs (trade-off log)
 
-**BPMN 2.0** (OMG standard) vocabulary, useful even without the tooling:
+Record one decision per ADR: context, options, decision, consequences, and
+status (see `template.md`). Write an RFC when the decision affects others and
+needs review before it's taken. Keep alternatives with the reason they were
+rejected, and give open questions a named owner.
 
-- *Pools* separate organisations; *lanes* separate roles inside one. Pools
-  talk only by message.
-- *Exclusive gateway*: exactly one path is taken (if/else).
-- *Event-based gateway*: whichever event happens first wins — the right model
-  for "the customer replies, or 5 days pass".
-- *Timer events*: points in time, durations, timeouts. Every wait needs one.
+## AI and agent workflow rules (for §3, §6 and §7)
 
-**Statecharts / state tables** (David Harel, 1987). For anything a system
-does: a finite set of states, the events that move between them, and what
-happens on entry and exit. The discipline that matters most: every state lists
-its exits, including the timeout. Easier to read as a table than a diagram for
-non-engineers; draw the diagram too.
+- **Deterministic vs probabilistic.** Mark every step `det` or `AI`. Use a
+  rule wherever a rule can decide. AI output that feeds a rule is validated
+  against a schema first, and failure goes to a fallback, not onward.
+- **How you know it's wrong.** Use schema validation, a cross-check, a
+  confidence threshold that routes to a person, or sampled human review.
+  "The model is usually right" is not a control.
+- **Exception rate decides the shape:** under 5%, automate and route the
+  rest to a human; 5–20%, automate only the routine path; 20–50%, it's two
+  processes, so split it; over 50%, support the human instead of automating.
+- **Human-in-the-loop gate = durable suspend.** Persist the state, wait for
+  the approver's reply (and only theirs), send reminders, set an expiry, and
+  survive restarts. A chat loop holding the state in memory is not a gate.
+- **Idempotency.** Every write or side effect carries a key (e.g. a request
+  ID, or run plus step plus action). A repeat returns the first result. An
+  ambiguous timeout on a write is resolved by checking the result first, not
+  by retrying blindly.
+- **Retries.** Only for steps that can safely repeat. Use bounded attempts
+  with backoff and jitter. When attempts run out, send it to a **DLQ** with a
+  named owner who actually looks at it, or to human review.
+- **Observability.** One trace ID per case from trigger to outcome. Log the
+  model, input and output tokens, latency, cost, tool calls and handoffs
+  (OpenTelemetry GenAI conventions exist but are still in development). Alert
+  on stuck cases, DLQ growth and budget breaches.
+- **Budgets.** Per AI step: max latency, max cost per run, a daily or monthly
+  cap, and the degraded mode when a cap is hit (a scripted reply, queueing
+  for a human). Values belong in the rules source, not the blueprint.
 
-**Event Storming** (Alberto Brandolini, c. 2013). A workshop for complex
-domains. Write *domain events* in past tense ("Offer approved"), then the
-*commands* that cause them ("Approve offer"), the *actors* who issue commands,
-and *policies* — reactive rules starting with "whenever…" ("Whenever an offer
-is approved, send the customer the figure"). Policies are where business rules
-hide; extract each one to the source of truth.
+## Spec-first toolchains (how a blueprint feeds a build)
 
-**User story mapping** (Jeff Patton, 2005–2014). A row of user activities
-across the top (the *backbone*), with tasks hanging below. A horizontal slice
-through every activity is a release. The first slice should be a *walking
-skeleton* (term credited to Alistair Cockburn): the smallest version that
-works end to end.
-
----
-
-## 4. Stress-testing
-
-**Pre-mortem** (Gary Klein, HBR, September 2007). Tell the team the project
-has failed, and ask why. Imagining a failure as already happened ("prospective
-hindsight") generates noticeably more reasons than asking what might go wrong
-— Klein cites research putting the gain at around 30%. It also breaks
-groupthink, because finding faults becomes the task.
-
-**FMEA** (failure mode and effects analysis). For each step: the failure mode,
-its effect, severity, occurrence, detection — each typically rated 1–10. The
-traditional Risk Priority Number multiplies them, but a product can hide a
-catastrophic failure behind low likelihood. Newer guidance (AIAG-VDA) uses an
-Action Priority table instead, where very high severity is high priority
-regardless of the other two. Follow that: treat severe failures first.
-
----
-
-## 5. Efficiency
-
-**Value stream mapping** (lean; Rother and Shook, *Learning to See*). Map every
-step from request to delivery with its time. Measure:
-
-- **Lead time** — total elapsed time from start to outcome.
-- **Process (touch) time** — time actually working on it.
-- **Activity ratio / process cycle efficiency** = process time ÷ lead time.
-  Low numbers mean the work mostly waits.
-
-**DOWNTIME** — the eight wastes: Defects, Overproduction, Waiting, Non-utilised
-talent, Transportation, Inventory, Motion, Excess processing. In digital work:
-re-asking for information already given (defects/excess processing), building
-features nobody uses (overproduction), customers waiting on an approval
-(waiting), copying data between systems (transport/motion).
-
-**Theory of Constraints** (Eliyahu Goldratt, *The Goal*, 1984). The five
-focusing steps: **Identify** the constraint, **Exploit** it (get the most from
-it as it is), **Subordinate** everything else to it, **Elevate** it (invest to
-expand it), **Repeat** — and don't let inertia become the next constraint. In
-a small business the constraint is very often the owner's own time.
-
----
-
-## 6. Delivery and measurement
-
-**Shape Up** (Ryan Singer, Basecamp, 2019, free at basecamp.com/shapeup).
-*Appetite*: decide how much time something is worth before designing it, then
-fix the time and let scope flex — cut scope, not corners or the deadline.
-*Shaping*: define the problem and rough solution, including rabbit holes,
-before committing a team. Good for keeping a plan honest.
-
-**Architecture decision records** (Michael Nygard, 2011 — date from memory,
-not re-verified). One short file per significant decision: context, decision,
-consequences. Use for anything hard to reverse.
-
-**DORA four keys** (DevOps Research and Assessment; *Accelerate*, 2018):
-deployment frequency, lead time for changes, change failure rate, time to
-restore service. Read them together, and use them to learn, not as targets.
-
-**Funnel metrics.** For any customer process: how many reach each state, and
-where they stop. Marketing frameworks name the stages — AARRR (Dave McClure:
-Acquisition, Activation, Retention, Referral, Revenue) or RACE (Dave Chaffey:
-Reach, Act, Convert, Engage) — but the principle is the same: one count per
-state, one north-star conversion.
-
----
-
-## 7. Sources
-
-Checked during the building of this skill:
-
-- Service blueprint: [Wikipedia](https://en.wikipedia.org/wiki/Service_blueprint) · [Nielsen Norman Group — definition](https://www.nngroup.com/articles/service-blueprints-definition/) · [NN/g — 5 steps](https://www.nngroup.com/articles/5-steps-service-blueprinting/)
-- Value stream mapping: [ASQ](https://asq.org/quality-resources/lean/value-stream-mapping) · [Microsoft Learn — process efficiency](https://learn.microsoft.com/training/modules/assess-your-development-process/4-assess-process-efficiency) · [Adobe — DOWNTIME](https://business.adobe.com/au/blog/basics/value-stream-mapping)
-- Event Storming: [Wikipedia](https://en.wikipedia.org/wiki/Event_storming) · [DDD Crew glossary](https://github.com/ddd-crew/eventstorming-glossary-cheat-sheet)
-- FMEA: [IBM](https://www.ibm.com/think/topics/fmea) · [HBK — examining RPNs](https://www.hbkworld.com/es/knowledge/resource-center/examining-risk-priority-numbers-in-fmea)
-- Pre-mortem: [Wikipedia](https://en.wikipedia.org/wiki/Premortem) · [Klein, "Performing a Project Premortem" (PDF copy)](https://comprobo24.github.io/assignments/performing_a_project_premortem.pdf)
-- Shape Up: [basecamp.com/shapeup](https://basecamp.com/shapeup/1.4-chapter-05)
-- Theory of Constraints: [Wikipedia](https://en.wikipedia.org/wiki/Theory_of_constraints) · [Smartsheet](https://www.smartsheet.com/all-about-theory-of-constraints)
-- BPMN: [OMG BPMN Section 3](https://www.omg.org/bpmn/Documents/BPMN_Section_3.pdf)
-- Marketing: [Smart Insights — SOSTAC and RACE](https://www.smartinsights.com/digital-marketing-strategy/sostac-plan-example/) · [Dave Chaffey — integrating SOSTAC and RACE](https://www.davechaffey.com/digital-marketing-strategy/how-do-i-integrate-sostac-and-race-frameworks/)
-- Lean Canvas: [LEANSTACK — riskiest assumptions](https://app.leanstack.com/articles/the-lean-canvas-diagnostic---part-3-of-7-identify-riskiest-assumptions)
-- DORA: [dora.dev — four keys](https://dora.dev/guides/dora-metrics-four-keys)
-- Double Diamond: [Design Council — history](https://www.designcouncil.org.uk/our-resources/the-double-diamond/history-of-the-double-diamond/)
-- Story mapping: [InfoQ — backlog lacks backbone](https://www.infoq.com/news/2009/02/backlog-lacks-backbone)
-
-Not re-verified in that session: Harel's statecharts (1987), Nygard's decision
-records (2011), Jobs to be Done. These are well established, but check the
-primary source before quoting exact wording.
+GitHub Spec Kit (specify → clarify → plan → tasks) and Kiro (requirements →
+design → tasks) start after the blueprint. §1–§2 feed the spec's user
+stories, §3–§6 feed the plan, and §7 feeds the clarifications and the task
+order. Hand over the blueprint; don't duplicate it.
