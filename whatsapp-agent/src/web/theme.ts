@@ -444,7 +444,8 @@ ul.plain li.warn::before { background: var(--danger); }
 /* --- navigation --------------------------------------------------------- */
 
 .site-brand {
-  display: inline-block; margin-bottom: var(--space-3);
+  /* 40px tall to tap, though the words are 15px. */
+  display: inline-block; padding: 10px 0; margin-bottom: var(--space-1);
   font-size: 15px; font-weight: 700; letter-spacing: 0.02em;
   color: var(--accent-gold); text-decoration: none;
 }
