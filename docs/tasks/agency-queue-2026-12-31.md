@@ -60,7 +60,7 @@ Merge in this order. The order matters: A2 was built on top of A1.
   same work cut from `main` before A1 was found, and it clashes with A1.
   Delete it once A2 is in.
 
-- [ ] **A2b. `claude/website-faq-whatsapp`: 1 commit, built on A2.**
+- [ ] **A2b. `claude/website-faq-whatsapp`: 2 commits, built on A2.**
   Done from Part B while the agency was down (B2 and B4):
   - A `/questions` page, "Common questions", with every fact read from the
     playbook. It publishes no interest rate, because of architecture
@@ -68,6 +68,7 @@ Merge in this order. The order matters: A2 was built on top of A1.
   - The footer WhatsApp link opens with "Hi, I have a question." already
     typed.
   - The error pages' WhatsApp number is now a tap link.
+  - The shop name at the top is 40px tall to tap (it was 24px).
 
   All 1,413 tests and 9 browser tests pass on A1 plus A2 plus A2b. The
   homepage is 23,972 bytes, under its limit. Merge it right after A2.
