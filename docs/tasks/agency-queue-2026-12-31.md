@@ -78,6 +78,11 @@ Merge in this order. The order matters: A2 was built on top of A1.
   only, with no app code. Review and merge when convenient. v3 (31 December)
   replaces both v1 and `claude/process-engineer-v2`, so don't merge v2.
 
+- [ ] **A3b. `claude/whatsapp-agent-blueprint` (built on the journey
+  branch).** One document, `docs/blueprints/whatsapp-agent.md`, no app code.
+  Merge after A1. Its §7 lists gaps X1–X6 and acceptance tests T1–T11:
+  build X2 (durable inbound table) first; X1 waits for Lukas's answer to Q2.
+
 - [ ] **A4. Anything still only on the Mac.** The 13 December report
   mentioned the launcher fix, task 19 (c2548df), committed locally. If any
   Eppic work exists only on the Mac, push it to a branch first (never
