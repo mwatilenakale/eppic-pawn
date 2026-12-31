@@ -280,7 +280,15 @@ function sendDocument(response: ServerResponse, contentType: string, body: strin
 }
 
 /**
- * Answers `GET /robots.txt` and `GET /sitemap.xml`, or returns false when
+ * The browser-tab icon: the landing page's pawn in the brand gold. A file of
+ * its own rather than inline on every page, so a phone fetches it once and
+ * keeps it, and no page grows by it. Raw hex because an icon cannot read the
+ * theme's custom properties.
+ */
+export const FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 90" fill="#f5aa24"><circle cx="40" cy="20" r="13"/><path d="M30 36h20l-2 11q1 13 14 25H18q13-12 14-25z"/><rect x="14" y="74" width="52" height="9" rx="3"/></svg>`;
+
+/**
+ * Answers `GET /robots.txt`, `GET /sitemap.xml` and `GET /favicon.svg`, or returns false when
  * the path is neither. Mounted in `server.ts` right after `/health`, ahead
  * of every page and webhook route, so neither address can be shadowed by a
  * later handler.
@@ -301,6 +309,17 @@ export function searchEnginesRequest(
   }
   if (url.pathname === '/sitemap.xml') {
     sendDocument(response, 'application/xml; charset=utf-8', sitemapXml(publicBaseUrl));
+    return true;
+  }
+  if (url.pathname === '/favicon.svg') {
+    response.writeHead(200, {
+      'content-type': 'image/svg+xml',
+      'cache-control': 'public, max-age=604800',
+      'x-content-type-options': 'nosniff',
+      // Opened on its own, the picture may run nothing and load nothing.
+      'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'",
+    });
+    response.end(FAVICON_SVG);
     return true;
   }
   return false;

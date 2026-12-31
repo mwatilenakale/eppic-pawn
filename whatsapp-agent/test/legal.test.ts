@@ -119,7 +119,7 @@ describe('they display properly', () => {
     for (const path of PAGES) {
       const { html } = await get(path);
       assert.doesNotMatch(html, /<script/i, `${path} should have no scripts`);
-      assert.doesNotMatch(html, /https?:\/\/(?!www\.whatsapp\.com)/i, `${path} should load no external assets`);
+      assert.doesNotMatch(html, /https?:\/\/(?!www\.whatsapp\.com|wa\.me\/)/i, `${path} should load no external assets`);
     }
   });
 

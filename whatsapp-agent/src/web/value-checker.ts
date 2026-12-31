@@ -274,7 +274,7 @@ function formPage(rules: Rules, categorySlug: string, problem = '', values: Reco
 ${form(rules, categorySlug, values, problem, wrong)}<script>${SUBMIT_SCRIPT}</script>`, rules.playbook.whatsapp, 1, ESTIMATE_STAGE);
 }
 
-const ESTIMATE_STAGE = heroStage(PHONE_SCAN, 'What is your item worth?', 'Free value check');
+const ESTIMATE_STAGE = heroStage(PHONE_SCAN, 'What is your item worth?', 'Free value check', true);
 
 /** "Phones (iPhone and Android)" → "phone": for "Value a phone". */
 function singular(label: string): string {

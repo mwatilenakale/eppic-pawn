@@ -45,6 +45,7 @@ import { escapeHtml } from '../html.ts';
 import { BUSINESS, businessAddress } from '../contract/document.ts';
 import type { Rules } from '../playbook/index.ts';
 import { THEME } from './theme.ts';
+import { whatsappAnchor } from './pages.ts';
 
 /** Where a customer or a regulator writes to. */
 export const CONTACT_EMAIL = 'mwatileinvestments@gmail.com';
@@ -64,6 +65,7 @@ function legalPage(title: string, intro: string, body: string, whatsapp: string)
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(title)} — ${escapeHtml(BUSINESS.tradingAs)}</title>
 <meta name="description" content="${escapeHtml(title)} for ${escapeHtml(BUSINESS.tradingAs)}, ${escapeHtml(BUSINESS.place)}.">
+<link rel="icon" href="/favicon.svg">
 <meta name="color-scheme" content="dark">
 <style>${THEME}
   .legal{max-width:46rem;margin:0 auto}
@@ -96,7 +98,7 @@ function legalPage(title: string, intro: string, body: string, whatsapp: string)
     <a href="/data-deletion">Delete my data</a>
   </nav>
   <footer>${escapeHtml(BUSINESS.name)} t/a ${escapeHtml(BUSINESS.tradingAs)} &middot; ${escapeHtml(BUSINESS.place)}<br>
-  WhatsApp ${escapeHtml(whatsapp)} &middot; <a href="mailto:${CONTACT_EMAIL}">${CONTACT_EMAIL}</a></footer>
+  WhatsApp ${whatsappAnchor(whatsapp)} &middot; <a href="mailto:${CONTACT_EMAIL}">${CONTACT_EMAIL}</a></footer>
 </div></body>
 </html>`;
 }

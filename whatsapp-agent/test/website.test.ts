@@ -661,3 +661,52 @@ describe('the collection service', () => {
     assert.match(html, /We can(?:'|&#39;)t collect vehicles/);
   });
 });
+
+// Website review, 31 December 2026: what a customer meets before they have
+// typed anything: a name at the top, a number they can tap, and a link that
+// previews properly when shared.
+describe('the first impression', () => {
+  const chat = `https://wa.me/${normalizePhone(rules.playbook.whatsapp).replace('+', '')}`;
+
+  test('every page names the shop at the top and links home', async () => {
+    for (const path of ['/', '/value?category=phones', '/visit', '/shop', '/collection']) {
+      const { html } = await get(path);
+      const brand = html.indexOf('class="site-brand" href="/"');
+      assert.ok(brand >= 0 && brand < html.indexOf('<nav class="site-nav"'), `${path} has no name above the menu`);
+    }
+  });
+
+  test("the shop's WhatsApp number, from the playbook, can be tapped on every page", async () => {
+    for (const path of ['/', '/value?category=phones', '/visit', '/shop', '/collection', '/privacy', '/terms']) {
+      const { html } = await get(path);
+      assert.ok(html.includes(`<a href="${chat}">${rules.playbook.whatsapp}</a>`), `${path} prints the number without a link`);
+    }
+  });
+
+  test('a shared link shows the shop, the page title and what the shop does, with the pawn as its icon', async () => {
+    const { html } = await get('/');
+    assert.match(html, /<title>[^<]*What is your item worth\?<\/title>/);
+    assert.match(html, /<meta name="description" content="Eppic Pawn Shop, Windhoek/);
+    assert.match(html, /<meta property="og:site_name" content="Eppic Pawn Shop">/);
+    assert.match(html, /<link rel="icon" href="\/favicon.svg">/);
+    const icon = await fetch(`${base}/favicon.svg`);
+    assert.equal(icon.status, 200);
+    assert.equal(icon.headers.get('content-type'), 'image/svg+xml');
+    assert.match(await icon.text(), /^<svg [^>]*fill="#f5aa24"/);
+  });
+
+  test('the homepage says what the shop does, using the playbook categories', async () => {
+    const { html } = await get('/');
+    const lead = html.match(/Cash loans against ([^<]+), in /)?.[1] ?? '';
+    for (const category of rules.categories) {
+      const name = category.label.replace(/\s*\(.*\)$/, '');
+      assert.match(lead, new RegExp(name, 'i'), `${name} is missing from "${lead}"`);
+    }
+  });
+
+  test('the Visit page offers calling and WhatsApp as buttons', async () => {
+    const { html } = await get('/visit');
+    assert.match(html, /class="btn btn-secondary" href="tel:/);
+    assert.match(html, new RegExp(`class="btn btn-secondary" href="${chat}">Message us on WhatsApp`));
+  });
+});
