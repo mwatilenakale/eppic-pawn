@@ -74,8 +74,9 @@ Merge in this order. The order matters: A2 was built on top of A1.
   homepage is 23,972 bytes, under its limit. Merge it right after A2.
 
 - [ ] **A3. `claude/process-engine-research` (09a62d8) and
-  `claude/process-engineer-v2` (3809226).** Documents and a Claude skill
-  only, with no app code. Review and merge when convenient.
+  `claude/process-engineer-v3` (f2adf82).** Documents and a Claude skill
+  only, with no app code. Review and merge when convenient. v3 (31 December)
+  replaces both v1 and `claude/process-engineer-v2`, so don't merge v2.
 
 - [ ] **A4. Anything still only on the Mac.** The 13 December report
   mentioned the launcher fix, task 19 (c2548df), committed locally. If any
