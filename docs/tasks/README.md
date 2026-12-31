@@ -70,6 +70,8 @@ What you must not change without asking, ever:
 
 ## Current tasks
 
+**Start here after 31 December 2026:** [agency-queue-2026-12-31.md](agency-queue-2026-12-31.md) lists the branches to review and merge, in order, and the work to build next.
+
 | Task | Status |
 |---|---|
 | [001 — inspection worksheet page](001-inspection-worksheet.md) | DONE — Codex |
