@@ -679,15 +679,14 @@ describe('the first impression', () => {
   test("the shop's WhatsApp number, from the playbook, can be tapped on every page", async () => {
     for (const path of ['/', '/value?category=phones', '/visit', '/shop', '/collection', '/privacy', '/terms']) {
       const { html } = await get(path);
-      assert.ok(html.includes(`<a href="${chat}">${rules.playbook.whatsapp}</a>`), `${path} prints the number without a link`);
+      assert.ok(new RegExp(`<a href="${chat}(\\?text=[^"]*)?">${rules.playbook.whatsapp}</a>`).test(html), `${path} prints the number without a link`);
     }
   });
 
-  test('a shared link shows the shop, the page title and what the shop does, with the pawn as its icon', async () => {
+  test('a shared link shows the page title and what the shop does, with the pawn as its icon', async () => {
     const { html } = await get('/');
     assert.match(html, /<title>[^<]*What is your item worth\?<\/title>/);
     assert.match(html, /<meta name="description" content="Eppic Pawn Shop, Windhoek/);
-    assert.match(html, /<meta property="og:site_name" content="Eppic Pawn Shop">/);
     assert.match(html, /<link rel="icon" href="\/favicon.svg">/);
     const icon = await fetch(`${base}/favicon.svg`);
     assert.equal(icon.status, 200);
@@ -708,5 +707,45 @@ describe('the first impression', () => {
     const { html } = await get('/visit');
     assert.match(html, /class="btn btn-secondary" href="tel:/);
     assert.match(html, new RegExp(`class="btn btn-secondary" href="${chat}">Message us on WhatsApp`));
+  });
+});
+
+// Lukas, 23 December 2026: a short "Common questions" instead of a website
+// chatbot, every answer from the playbook, and a WhatsApp link that opens
+// with a message already typed.
+describe('common questions', () => {
+  test('is a page of its own, in the sitemap, linked from every footer', async () => {
+    const { status } = await get('/questions');
+    assert.equal(status, 200);
+    assert.match((await get('/sitemap.xml')).html, /\/questions<\/loc>/);
+    for (const path of ['/', '/value?category=phones', '/visit', '/shop']) {
+      assert.match((await get(path)).html, /<a href="\/questions">Common questions<\/a>/, `${path} has no link`);
+    }
+  });
+
+  test('answers from the playbook: categories, ID, proof threshold, hours, collection fee', async () => {
+    const { html } = await get('/questions');
+    for (const category of rules.categories) {
+      assert.match(html, new RegExp(category.label.replace(/\s*\(.*\)$/, ''), 'i'), `${category.slug} missing`);
+    }
+    const threshold = `N$${(rules.playbook.proofOfPurchaseAboveCents / 100).toLocaleString('en-US')}`;
+    assert.ok(html.includes(`For items worth ${threshold} or more`), 'proof threshold not from the playbook');
+    assert.match(html, /Your ID: clear photos of it are enough/);
+    assert.ok(html.includes(rules.playbook.shop.address.split(',')[0]!), 'address missing');
+    assert.match(html, new RegExp(`N\\$${rules.playbook.collectionService.feeCents / 100}`), 'collection fee missing');
+  });
+
+  test('publishes no interest rate and promises no review time', async () => {
+    const { html } = await get('/questions');
+    const text = html.replace(/<style>[\s\S]*?<\/style>/, '').replace(/<[^>]+>/g, ' ');
+    assert.doesNotMatch(text, /\d+\s*%|interest/i, 'rates stay off the website until architecture section 0 is settled');
+    assert.doesNotMatch(text, /within \d+ (minutes|hours)/i, 'the playbook promises no delivery time');
+    assert.doesNotMatch(text, new RegExp(config.ownerName), 'customers are told "our team"');
+    assert.match(text, /Nothing is agreed until you sign/);
+  });
+
+  test('the footer WhatsApp link opens with a message already typed', async () => {
+    const { html } = await get('/');
+    assert.match(html, /href="https:\/\/wa\.me\/\d+\?text=Hi%2C%20I%20have%20a%20question\."/);
   });
 });

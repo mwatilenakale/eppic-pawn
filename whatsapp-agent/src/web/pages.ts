@@ -86,20 +86,26 @@ const THEME_SERVED = THEME
 
 const SITE_DESCRIPTION = 'Eppic Pawn Shop, Windhoek. Cash against cars, phones, laptops, TVs and consoles.';
 
-/**
- * Shared on WhatsApp or Facebook, a link previews with the page's <title> and
- * description, which every page has; og:site_name adds the shop's name. No
- * og:image yet: it needs an absolute URL to a proper logo picture.
- */
-const LINK_PREVIEW = `<meta property="og:site_name" content="${escapeHtml(BUSINESS.tradingAs)}">`;
 
 /** The shop's WhatsApp number, from the playbook, as a tap-to-chat link. */
 export function whatsappAnchor(number: string): string {
   return `<a href="${escapeHtml(whatsappChatLink(number))}">${escapeHtml(number)}</a>`;
 }
 
+/**
+ * The footer's WhatsApp link opens the chat with a first message already
+ * typed, so a customer only has to press send. It lands with the WhatsApp
+ * agent, which has every check and the owner's approval behind it — the
+ * website has no chatbot of its own (Lukas, 23 December 2026).
+ */
+export const FOOTER_WHATSAPP_TEXT = 'Hi, I have a question.';
+
+function footerWhatsapp(number: string): string {
+  return `<a href="${escapeHtml(whatsappLink(number, FOOTER_WHATSAPP_TEXT))}">${escapeHtml(number)}</a>`;
+}
+
 export function page(title: string, body: string, whatsapp: string, step?: number, hero = '', structuredData = ''): string {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(title)}</title><meta name="description" content="${SITE_DESCRIPTION}">${LINK_PREVIEW}<link rel="icon" href="/favicon.svg"><meta name="color-scheme" content="dark">${structuredData}<style>${THEME_SERVED}</style></head><body><div class="container page-enter"><a class="site-brand" href="/">${escapeHtml(BUSINESS.tradingAs)}</a>${siteNav()}${hero}${step ? stepBar(step) : ''}${body}<footer>${escapeHtml(BUSINESS.name)} t/a ${escapeHtml(BUSINESS.tradingAs)} · ${escapeHtml(BUSINESS.place)}<br>WhatsApp ${whatsappAnchor(whatsapp)}<br><a href="/application/login">Return to application</a><br><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/data-deletion">Delete my data</a></footer></div></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(title)}</title><meta name="description" content="${SITE_DESCRIPTION}"><link rel="icon" href="/favicon.svg"><meta name="color-scheme" content="dark">${structuredData}<style>${THEME_SERVED}</style></head><body><div class="container page-enter"><a class="site-brand" href="/">${escapeHtml(BUSINESS.tradingAs)}</a>${siteNav()}${hero}${step ? stepBar(step) : ''}${body}<footer>${escapeHtml(BUSINESS.name)} t/a ${escapeHtml(BUSINESS.tradingAs)} · ${escapeHtml(BUSINESS.place)}<br>WhatsApp ${footerWhatsapp(whatsapp)}<br><a href="/application/login">Return to application</a> · <a href="/questions">Common questions</a><br><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/data-deletion">Delete my data</a></footer></div></body></html>`;
 }
 
 /**
@@ -621,6 +627,44 @@ export function shopPage(
  * has bought a journey, not a decision, and the page says that in those
  * words before they book anything.
  */
+/**
+ * Common questions (Lukas, 23 December 2026: "a short Common questions
+ * section" instead of a website chatbot). A page of its own, linked from the
+ * homepage and every footer, because the homepage is held under a byte budget
+ * (test/page-weight.test.ts).
+ *
+ * Every fact comes from the playbook: the categories, the documents, the
+ * proof-of-purchase threshold, the hours and address, the collection fee.
+ * Two things are deliberately absent. No interest rate or charge: whether
+ * the shop's rates fall under the moneylender cap is the open question in
+ * architecture section 0, and the agreement states every amount before
+ * signing. No promised review time: the playbook says none is promised.
+ */
+export function commonQuestionsPage(rules: Rules): string {
+  const { playbook } = rules;
+  const owner = playbook.ownerLabel;
+  const id = playbook.requirements.find((line) => /^ID\b/i.test(line));
+  const threshold = formatAmount(playbook.proofOfPurchaseAboveCents).replace(/\.00$/, '');
+  const service = playbook.collectionService;
+  const qa = (question: string, answer: string) => `<div class="card"><h2>${question}</h2>${answer}</div>`;
+  return page('Common questions | Eppic Pawn Shop', `
+    <header><h1>Common questions</h1></header>
+    ${qa('What do you take?', `<p>${escapeHtml(capitalise(categoryList(rules)))}.</p>
+      <p>Something else? ${askAboutIt(playbook.whatsapp, owner)}</p>`)}
+    ${qa('Is the figure on the website final?', `<p>No. Every figure is an estimate. The final amount follows the inspection at the shop and approval by ${escapeHtml(owner)}. Nothing is agreed until you sign.</p>`)}
+    ${qa('What do I need to bring?', `<p>Nothing for an estimate: no ID, documents or contact details. Once you accept an offer, we ask for:</p>
+      <ul class="plain">
+        ${id ? `<li>Your ID: ${escapeHtml(id.replace(/^ID:\s*/i, '').replace(/\.?$/, '.'))}</li>` : ''}
+        <li>Proof that the item is yours. For items worth ${escapeHtml(threshold)} or more, that has to be the original receipt, or a settlement letter if you bought it on credit.</li>
+      </ul>`)}
+    ${qa('When are you open, and where?', `${officeDetails(rules)}<p>Walk in any time we're open. You don't need an appointment.</p>`)}
+    ${qa('How long does a check take?', `<p>If we've valued your item recently, you see the estimate straight away. If not, ${escapeHtml(owner)} checks the figure first, usually within minutes while we're open. Outside opening hours, it's checked once we open.</p>`)}
+    ${qa('Can you collect my item?', `<p>Yes, anywhere in Windhoek, for a fee of ${escapeHtml(formatAmount(service.feeCents))}.${service.vehiclesExcluded ? " We can't collect vehicles." : ''} <a href="/collection">See the collection service</a>.</p>`)}
+    ${qa('How does paying back work?', `<p>Your agreement shows what you pay back and by when, before you sign. Pay it at the shop by that date and take your item home.</p>`)}
+    ${qa('Can I sell instead of pawning?', `<p>Yes. The value check shows an estimated purchase offer as well as a pawn loan.</p>`)}
+    <a class="btn btn-primary" href="/value">Check my item’s value</a>`, playbook.whatsapp);
+}
+
 export function collectionPage(rules: Rules): string {
   const service = rules.playbook.collectionService;
   const owner = rules.playbook.ownerLabel;

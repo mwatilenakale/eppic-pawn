@@ -28,7 +28,7 @@ import { Budget } from './ai/budget.ts';
 import { ContractError } from './store/index.ts';
 import { BUSINESS, ContractService, contractErrorPage, signedPage, signingPage } from './contract/index.ts';
 import { CustomerDirectory } from './customers/directory.ts';
-import { chooseCategoryPage, collectionPage, landingPage, outcomePage, page, questionsPage, shopPage, signUpPage, visitPage, whatsappHandoffPage } from './web/pages.ts';
+import { chooseCategoryPage, collectionPage, commonQuestionsPage, landingPage, outcomePage, page, questionsPage, shopPage, signUpPage, visitPage, whatsappAnchor, whatsappHandoffPage } from './web/pages.ts';
 import { Sales } from './book/sale.ts';
 import { formatAmount } from './money.ts';
 import { sameOrigin } from './web/origin.ts';
@@ -136,7 +136,7 @@ function troublePage(rules: Rules, heading: string, detail: string): string {
     <div class="card">
       <p class="lead">${detail}</p>
       <a class="btn btn-primary" href="/">Back to the start</a>
-      <p class="muted" style="margin-top:var(--space-4)">Or message us on WhatsApp at ${rules.playbook.whatsapp}.</p>
+      <p class="muted" style="margin-top:var(--space-4)">Or message us on WhatsApp at ${whatsappAnchor(rules.playbook.whatsapp)}.</p>
     </div>`, rules.playbook.whatsapp);
 }
 
@@ -450,6 +450,9 @@ async function handleRequest(
   if (request.method === 'GET' && url.pathname === '/') {
     return respondHtml(response, 200, landingPage(rules, config.publicBaseUrl));
   }
+  if (request.method === 'GET' && url.pathname === '/questions') {
+    return respondHtml(response, 200, commonQuestionsPage(rules));
+  }
   if (request.method === 'GET' && url.pathname === '/visit') {
     return respondHtml(response,200,visitPage(rules,url.searchParams.get('type')==='home'));
   }
@@ -563,7 +566,7 @@ async function handleRequest(
         <div class="card">
           <p class="lead">You've checked a lot of items in a short time. Please try again in an hour.</p>
           <a class="btn btn-primary" href="/value">Value Checker</a>
-          <p class="muted" style="margin-top:var(--space-4)">Or message us on WhatsApp at ${rules.playbook.whatsapp}.</p>
+          <p class="muted" style="margin-top:var(--space-4)">Or message us on WhatsApp at ${whatsappAnchor(rules.playbook.whatsapp)}.</p>
         </div>`, rules.playbook.whatsapp));
     }
 
@@ -897,7 +900,7 @@ function respondTrouble(request: IncomingMessage, response: ServerResponse, rule
  */
 function methodsFor(pathname: string): string[] | null {
   switch (pathname) {
-    case '/': case '/visit': case '/shop': case '/collection':
+    case '/': case '/visit': case '/questions': case '/shop': case '/collection':
     case '/privacy': case '/terms': case '/data-deletion': case '/apply':
     case '/health': case '/webhook':
       return pathname === '/apply' || pathname === '/webhook' ? ['GET', 'POST'] : ['GET'];

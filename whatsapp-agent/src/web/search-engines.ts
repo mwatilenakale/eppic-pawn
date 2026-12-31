@@ -53,6 +53,7 @@ export const PUBLIC_PAGES: readonly string[] = [
   '/',
   '/value',
   '/visit',
+  '/questions',
   '/shop',
   '/collection',
   '/privacy',
