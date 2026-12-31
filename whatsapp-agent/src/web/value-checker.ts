@@ -38,7 +38,7 @@ import type { Rules } from '../playbook/index.ts';
 import type { Store } from '../store/index.ts';
 import { escapeHtml as esc } from '../html.ts';
 import { formatAmount } from '../money.ts';
-import { page, officeDetails } from './pages.ts';
+import { notFoundPage, page, officeDetails } from './pages.ts';
 import { sameOrigin } from './origin.ts';
 import type { ValuationService, ValuationAnswer } from '../valuator/service.ts';
 import { GRADE_LABELS, type Grade, type ItemAttributes } from '../valuator/condition.ts';
@@ -147,7 +147,7 @@ export async function valueCheckerRequest(req: IncomingMessage, res: ServerRespo
     return true;
   }
 
-  send(res, 404, page('Not found', '<h1>Not found</h1>', rules.playbook.whatsapp));
+  send(res, 404, notFoundPage(rules));
   return true;
 }
 
@@ -220,7 +220,7 @@ function formPage(rules: Rules, categorySlug: string, problem = '', values: Reco
 ${form(rules, categorySlug, values, problem)}<script>${SUBMIT_SCRIPT}</script>`, rules.playbook.whatsapp, 1, ESTIMATE_STAGE);
 }
 
-const ESTIMATE_STAGE = heroStage(PHONE_SCAN, 'What is your item worth?', 'Free value check');
+const ESTIMATE_STAGE = heroStage(PHONE_SCAN, 'What is your item worth?', 'Free value check', true);
 
 /** "Phones (iPhone and Android)" → "phone": for "Value a phone". */
 function singular(label: string): string {

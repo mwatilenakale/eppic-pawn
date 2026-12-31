@@ -28,7 +28,7 @@ import { Budget } from './ai/budget.ts';
 import { ContractError } from './store/index.ts';
 import { BUSINESS, ContractService, contractErrorPage, signedPage, signingPage } from './contract/index.ts';
 import { CustomerDirectory } from './customers/directory.ts';
-import { chooseCategoryPage, collectionPage, landingPage, outcomePage, questionsPage, shopPage, signUpPage, visitPage, whatsappHandoffPage } from './web/pages.ts';
+import { chooseCategoryPage, collectionPage, landingPage, notFoundPage, outcomePage, questionsPage, shopPage, signUpPage, visitPage, whatsappHandoffPage } from './web/pages.ts';
 import { Sales } from './book/sale.ts';
 import { formatAmount } from './money.ts';
 import { sameOrigin } from './web/origin.ts';
@@ -619,7 +619,7 @@ async function handleRequest(
     }
   }
 
-  respond(response, 404, 'Not found');
+  respondHtml(response, 404, notFoundPage(rules));
 }
 
 function messageFor(error: unknown): string {
@@ -685,7 +685,7 @@ function respondHtml(response: ServerResponse, status: number, body: string): vo
     'cache-control': 'no-store',
     'x-frame-options': 'DENY',
     'referrer-policy': 'no-referrer',
-    'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
+    'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; form-action 'self'; frame-ancestors 'none'",
   });
   response.end(body);
 }

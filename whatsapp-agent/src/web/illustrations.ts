@@ -69,8 +69,13 @@ export const COLLECTION_VAN = `<svg class="parcel" width="130" height="90" viewB
  * and for search. The illustration is marked `aria-hidden` when it carries no
  * meaning the words do not already give.
  */
-export function heroStage(art: string, title: string, sub: string): string {
-  return `<div class="stage">
+/**
+ * `compact` is for the value-check form: on a phone the full stage pushed the
+ * form's first field to the bottom of the first screen, so there it is
+ * shorter. Same art, same words, same desktop size.
+ */
+export function heroStage(art: string, title: string, sub: string, compact = false): string {
+  return `<div class="stage${compact ? ' stage-compact' : ''}">
     <div class="art">${art}</div>
     <h1 class="stage-title">${escapeHtml(title)}</h1>
     <p class="stage-sub">${escapeHtml(sub)}</p>

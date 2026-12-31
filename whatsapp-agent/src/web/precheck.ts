@@ -282,6 +282,14 @@ function shorten(ask: string): string {
  * Namibian form (081-555-0100), so it is normalised first — a link built from
  * the local digits opens a chat with nobody.
  */
+/**
+ * A plain chat link to the shop, with nothing typed in: for footers and
+ * "message us" lines, so a customer on a phone taps instead of copying digits.
+ */
+export function whatsappChatLink(businessNumber: string): string {
+  return `https://wa.me/${normalizePhone(businessNumber).replace('+', '')}`;
+}
+
 export function whatsappLink(businessNumber: string, text: string): string {
   const international = normalizePhone(businessNumber).replace('+', '');
   return `https://wa.me/${international}?text=${encodeURIComponent(text)}`;

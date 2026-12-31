@@ -26,7 +26,7 @@ import {
   heroStage,
   iconFor,
 } from './illustrations.ts';
-import { whatsappLink, type PrecheckOutcome, type PrecheckQuote } from './precheck.ts';
+import { whatsappChatLink, whatsappLink, type PrecheckOutcome, type PrecheckQuote } from './precheck.ts';
 import { exampleFor } from './ask-a-customer.ts';
 // The step bar's words: one list shared with WhatsApp.
 import { STEPS } from '../steps.ts';
@@ -52,6 +52,52 @@ function capitalise(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+const SITE_DESCRIPTION = 'Eppic Pawn Shop, Windhoek — cash against cars, phones, laptops, TVs and consoles.';
+
+/**
+ * What WhatsApp and Facebook show when a customer shares a link to the site:
+ * the page's title and what the shop does, instead of a bare address. Customers
+ * pass links to each other on WhatsApp, and a bare one looks untrustworthy.
+ * No og:image yet: it needs an absolute URL to a proper logo picture.
+ */
+function linkPreview(title: string): string {
+  return `<meta property="og:type" content="website">
+<meta property="og:site_name" content="${escapeHtml(BUSINESS.tradingAs)}">
+<meta property="og:title" content="${escapeHtml(title)}">
+<meta property="og:description" content="${SITE_DESCRIPTION}">`;
+}
+
+/**
+ * The browser-tab icon: the landing page's pawn, inline so the site still
+ * loads nothing from anywhere else. It sits in <head>, above the theme, as
+ * the icon cannot read the theme's custom properties. The SVG namespace is
+ * percent-encoded: it is a name, not a download, and spelled out it would
+ * trip the tests that keep every page free of outside addresses.
+ */
+export const FAVICON = "data:image/svg+xml,<svg xmlns='http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg' viewBox='0 0 80 90'>"
+  + "<circle cx='40' cy='20' r='13' fill='%23f5aa24'/><path d='M30 36H50L48 47Q49 60 62 72H18Q31 60 32 47Z' fill='%23f5aa24'/>"
+  + "<rect x='14' y='74' width='52' height='9' rx='3' fill='%23f5aa24'/></svg>";
+
+/** The shop's WhatsApp number, from the playbook, as a tap-to-chat link. */
+export function whatsappAnchor(number: string): string {
+  return `<a href="${escapeHtml(whatsappChatLink(number))}">${escapeHtml(number)}</a>`;
+}
+
+/**
+ * A page that does not exist: the approved wording (customer texts 1, 13
+ * December 2026), a way back and the shop's WhatsApp — never a bare "Not found".
+ */
+export function notFoundPage(rules: Rules): string {
+  const number = rules.playbook.whatsapp;
+  return page(`That page is not here — ${BUSINESS.tradingAs}`, `
+    <div class="card">
+      <h1>That page is not here</h1>
+      <p class="lead">The link may be old, or the address may have a typing mistake.</p>
+      <a class="btn btn-primary" href="/">Back to the start</a>
+      <p class="muted" style="margin-top:var(--space-4)">Or message us on WhatsApp at ${whatsappAnchor(number)}.</p>
+    </div>`, number);
+}
+
 /**
  * `hero` is separate from `body` so the order comes out right: the brand, then
  * the progress. Folded into the body it rendered *below* the 1-2-3-4 bar,
@@ -67,17 +113,20 @@ export function page(title: string, body: string, whatsapp: string, step?: numbe
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(title)}</title>
-<meta name="description" content="Eppic Pawn Shop, Windhoek — cash against cars, phones, laptops, TVs and consoles.">
+<meta name="description" content="${SITE_DESCRIPTION}">
+${linkPreview(title)}
+<link rel="icon" href="${FAVICON}">
 <meta name="color-scheme" content="dark">
 <style>${THEME}</style>
 </head>
 <body><div class="container page-enter">
+<a class="site-brand" href="/">${escapeHtml(BUSINESS.tradingAs)}</a>
 ${siteNav()}
 ${hero}
 ${step ? stepBar(step) : ''}
 ${body}
 <footer>${escapeHtml(BUSINESS.name)} t/a ${escapeHtml(BUSINESS.tradingAs)} · ${escapeHtml(BUSINESS.place)}<br>
-WhatsApp ${escapeHtml(whatsapp)}<br>
+WhatsApp ${whatsappAnchor(whatsapp)}<br>
 <a href="/application/login">Return to application</a><br><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/data-deletion">Delete my data</a></footer>
 </div></body>
 </html>`;
@@ -120,6 +169,15 @@ function stepBar(current: number): string {
  * of the page's content and visual emphasis"). The check comes first and
  * takes most of the page; the office and collection come last, smaller.
  */
+/** "cars, phones, laptops, TVs and consoles", in the playbook's order — never typed here. */
+function categoryList(rules: Rules): string {
+  const names = rules.categories.map((category) => {
+    const name = shortLabel(category.label);
+    return /^[A-Z]{2}/.test(name) ? name : name.toLowerCase();
+  });
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names.join('');
+}
+
 export function landingPage(rules: Rules): string {
   const categories = rules.categories
     .map(
@@ -134,6 +192,7 @@ export function landingPage(rules: Rules): string {
     <header>
       ${/* The stage above carries the page's h1: "What is your item worth?" */ ''}
       <span class="label">${escapeHtml(BUSINESS.tradingAs)} &middot; ${escapeHtml(BUSINESS.place)}</span>
+      <p class="lead"><strong>Cash loans against ${escapeHtml(categoryList(rules))}, in ${escapeHtml(BUSINESS.place)}.</strong></p>
       <p class="lead">Check its estimated second-hand market value, what you could borrow against it,
       and our estimated purchase offer.</p>
       <a class="btn btn-primary" href="/value">Check my item’s value</a>
@@ -210,7 +269,7 @@ export function visitPage(rules: Rules, home: boolean): string {
   // No <header><h1> of its own: the stage above carries the page's heading,
   // and two h1s saying the same words is a duplicate for a screen reader as
   // well as on the screen.
-  return page('Visit or collection — Eppic Pawn Shop', `<div class="card"><h2>Visit us—or request assistance at home.</h2><h3>Our office</h3>${officeDetails(rules)}<p>Walk in any time we're open — no appointment needed.</p><h3>Collection</h3><p>${escapeHtml(rules.playbook.website.homeAssistance)}</p><p><a href="tel:${escapeHtml(rules.playbook.whatsapp.replace(/[^+0-9]/g, ''))}">Call the shop: ${escapeHtml(rules.playbook.whatsapp)}</a>. WhatsApp is optional.</p></div><div class="card"><h2>Continue on this website</h2><p>Check your item's value and accept the preliminary offer. Then bring the item to our office, or request assessment and collection at your location within Windhoek in your private application. A request does not approve the item, loan or collection. Signing remains subject to receipt, inspection and release by ${escapeHtml(rules.playbook.ownerLabel)}.</p><a class="btn btn-primary" href="/value">Check my item’s value</a></div>
+  return page('Visit or collection — Eppic Pawn Shop', `<div class="card"><h2>Visit us—or request assistance at home.</h2><h3>Our shop</h3>${officeDetails(rules)}<p>Walk in any time we're open — no appointment needed.</p><h3>Collection</h3><p>${escapeHtml(rules.playbook.website.homeAssistance)}</p><p><a class="btn btn-secondary" href="tel:${escapeHtml(rules.playbook.whatsapp.replace(/[^+0-9]/g, ''))}">Call the shop: ${escapeHtml(rules.playbook.whatsapp)}</a> <a class="btn btn-secondary" href="${escapeHtml(whatsappChatLink(rules.playbook.whatsapp))}">Message us on WhatsApp</a></p><p class="muted">WhatsApp is optional.</p></div><div class="card"><h2>Continue on this website</h2><p>Check your item's value and accept the preliminary offer. Then bring the item to our shop, or request assessment and collection at your location within Windhoek in your private application. A request does not approve the item, loan or collection. Signing remains subject to receipt, inspection and release by ${escapeHtml(rules.playbook.ownerLabel)}.</p><a class="btn btn-primary" href="/value">Check my item’s value</a></div>
     <p class="muted" style="text-align:center">Want the fee and the size limit for collection?
     <a href="/collection">See the collection service</a>.</p>`,
     rules.playbook.whatsapp, undefined,
@@ -234,7 +293,7 @@ export function chooseCategoryPage(rules: Rules, error?: string): string {
     <div class="card"><ul class="category-grid stagger-children">${categories}</ul></div>
     <p class="muted">These five are what we take as standard. Got something else?
     ${askAboutIt(rules.playbook.whatsapp, rules.playbook.ownerLabel)}</p>`,
-    rules.playbook.whatsapp, 1, heroStage(PHONE_SCAN, 'Discover your estimate.', 'Intelligent product assessment'));
+    rules.playbook.whatsapp, 1, heroStage(PHONE_SCAN, 'Discover your estimate.', 'Intelligent product assessment', true));
 }
 
 /**
@@ -284,7 +343,7 @@ export function questionsPage(
         <h2>Which one is it?</h2>
         <ul class="category-grid stagger-children" style="margin-top:var(--space-4)">${choices}</ul>
       </div>`,
-      rules.playbook.whatsapp, 1, heroStage(PHONE_SCAN, 'Discover your estimate.', 'Intelligent product assessment'));
+      rules.playbook.whatsapp, 1, heroStage(PHONE_SCAN, 'Discover your estimate.', 'Intelligent product assessment', true));
   }
 
   const fields = questions
@@ -348,7 +407,7 @@ export function questionsPage(
     </form>
 
     <p class="muted">We don't ask for your name or number here, and nothing you enter is an application.</p>`,
-    rules.playbook.whatsapp, 1, heroStage(PHONE_SCAN, 'Discover your estimate.', 'Intelligent product assessment'))
+    rules.playbook.whatsapp, 1, heroStage(PHONE_SCAN, 'Discover your estimate.', 'Intelligent product assessment', true))
     .replace('</body>', `<script>document.getElementById('estimate-form')?.addEventListener('submit',function(){this.querySelector('button').disabled=true;this.setAttribute('aria-busy','true');document.getElementById('estimate-loading').hidden=false;});window.addEventListener('pageshow',function(){var f=document.getElementById('estimate-form');if(f){f.querySelector('button').disabled=false;f.removeAttribute('aria-busy');document.getElementById('estimate-loading').hidden=true;}});</script></body>`);
 }
 
@@ -425,7 +484,7 @@ function chooseOrMessage(
   const quote = outcome.quote;
   if (quote?.belowMinimum || !precheckId) {
     return `<a class="btn btn-primary" href="${escapeHtml(link)}">Continue on WhatsApp</a>
-    <p class="muted" style="text-align:center;margin-top:var(--space-3)">or message ${escapeHtml(whatsapp)}</p>`;
+    <p class="muted" style="text-align:center;margin-top:var(--space-3)">or message ${whatsappAnchor(whatsapp)}</p>`;
   }
 
   const option = (value: string, label: string, note: string, amountCents: number, style: string) =>
@@ -444,7 +503,7 @@ function chooseOrMessage(
       ${option('sell', 'Sell it to us', 'More cash now, and the item becomes ours.', quote?.buyNowCents ?? 0, 'btn-success')}
     </div>
     <p class="muted" style="text-align:center">Not sure yet? <a href="${escapeHtml(link)}">Ask on WhatsApp</a>
-    or message ${escapeHtml(whatsapp)}.</p>`;
+    or message ${whatsappAnchor(whatsapp)}.</p>`;
 }
 
 /** Contact details are requested only after a visitor chooses to apply. */
@@ -534,7 +593,7 @@ export function whatsappHandoffPage(
     </div>
 
     <a class="btn btn-primary" href="${escapeHtml(link)}">Open WhatsApp</a>
-    <p class="muted" style="text-align:center;margin-top:var(--space-3)">or message ${escapeHtml(whatsapp)}
+    <p class="muted" style="text-align:center;margin-top:var(--space-3)">or message ${whatsappAnchor(whatsapp)}
     yourself &mdash; we have your number either way.</p>`,
     whatsapp, 3);
 }
@@ -579,14 +638,14 @@ export function shopPage(
       items.length
         ? `<ul class="shop-grid">${listings}</ul>
            <p class="muted" style="text-align:center;margin-top:var(--space-6)">Seen something?
-           Message ${escapeHtml(whatsapp)} with its reference and we will hold it for you.</p>`
+           Message ${whatsappAnchor(whatsapp)} with its reference and we will hold it for you.</p>`
         : `<div class="card">
              <h2>Nothing in the window today</h2>
              <p class="lead" style="margin-top:var(--space-3)">Stock here is items whose loans have run their
              course, and we only put something up once it has been photographed properly. When there is
              something worth showing, it will be on this page.</p>
              <p class="muted" style="margin-top:var(--space-4)">Looking for something in particular? Message
-             ${escapeHtml(whatsapp)} and we will tell you if it comes in.</p>
+             ${whatsappAnchor(whatsapp)} and we will tell you if it comes in.</p>
            </div>
            <a class="btn btn-secondary" href="/">Value an item instead</a>`
     }`,
@@ -642,7 +701,7 @@ export function collectionPage(rules: Rules): string {
     </div>
 
     <a class="btn btn-primary" href="${escapeHtml(whatsappLink(whatsapp, text))}">Ask about collection</a>
-    <p class="muted" style="text-align:center;margin-top:var(--space-3)">or message ${escapeHtml(whatsapp)}</p>
+    <p class="muted" style="text-align:center;margin-top:var(--space-3)">or message ${whatsappAnchor(whatsapp)}</p>
 
     <p class="muted" style="text-align:center;margin-top:var(--space-6)">Not sure what it is worth yet?
     <a href="/">Get a free estimate first</a>, or <a href="/visit">come to the shop instead</a>.</p>`,

@@ -654,3 +654,57 @@ describe('the collection service', () => {
     assert.match(html, /Vehicles cannot be collected/);
   });
 });
+
+// Website review, 31 December 2026: what a customer meets before they have
+// typed anything — a name at the top, a number they can tap, a link that
+// previews properly when shared, and a way back from a wrong address.
+describe('the first impression', () => {
+  const chat = `https://wa.me/${normalizePhone(rules.playbook.whatsapp).replace('+', '')}`;
+
+  test("every page names the shop at the top and links home", async () => {
+    for (const path of ['/', '/value?category=phones', '/visit', '/shop', '/collection']) {
+      const { html } = await get(path);
+      assert.ok(html.indexOf('class="site-brand" href="/"') < html.indexOf('<nav class="site-nav"'), `${path} has no name above the menu`);
+    }
+  });
+
+  test("the shop's WhatsApp number, from the playbook, can be tapped on every page", async () => {
+    for (const path of ['/', '/value?category=phones', '/visit', '/shop', '/collection', '/privacy', '/terms']) {
+      const { html } = await get(path);
+      assert.ok(html.includes(`<a href="${chat}">${rules.playbook.whatsapp}</a>`), `${path} prints the number without a link`);
+    }
+  });
+
+  test('a shared link shows the page title and what the shop does', async () => {
+    const { html } = await get('/');
+    assert.match(html, /<meta property="og:title" content="[^"]*what is your item worth\?">/);
+    assert.match(html, /<meta property="og:description" content="Eppic Pawn Shop, Windhoek/);
+    assert.match(html, /<link rel="icon" href="data:image\/svg\+xml,/);
+  });
+
+  test('the homepage says what the shop does, using the playbook categories', async () => {
+    const { html } = await get('/');
+    const lead = html.match(/Cash loans against ([^<]+), in /)?.[1] ?? '';
+    for (const category of rules.categories) {
+      const name = category.label.replace(/\s*\(.*\)$/, '');
+      assert.match(lead, new RegExp(name, 'i'), `${name} is missing from "${lead}"`);
+    }
+  });
+
+  test('a wrong address gets a real page with a way back, not a bare "Not found"', async () => {
+    for (const path of ['/nothing-here', '/value/not-a-real-check/extra']) {
+      const { status, html } = await get(path);
+      assert.equal(status, 404, path);
+      assert.match(html, /<h1>That page is not here<\/h1>/, path);
+      assert.match(html, /href="\/">Back to the start</, path);
+      assert.ok(html.includes(chat), `${path} offers no WhatsApp`);
+    }
+  });
+
+  test('the Visit page calls it the shop and offers WhatsApp as a button', async () => {
+    const { html } = await get('/visit');
+    assert.match(html, /<h3>Our shop<\/h3>/);
+    assert.doesNotMatch(html, /our office/i);
+    assert.match(html, new RegExp(`class="btn btn-secondary" href="${chat}">Message us on WhatsApp`));
+  });
+});

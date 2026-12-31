@@ -379,6 +379,12 @@ ul.plain li.warn::before { background: var(--danger); }
 }
 .stage-title { font-size: 21px; font-weight: 700; margin-top: var(--space-2); text-align: center; }
 .stage-sub { font-size: 12px; color: var(--text-secondary); margin-top: 5px; text-align: center; }
+/* Phones, on the value-check form: a shorter stage so the form starts on the first screen. */
+@media (max-width: 767px) {
+  .stage-compact { height: 150px; margin-bottom: var(--space-4); }
+  .stage-compact .art { transform: scale(0.6); height: 66px; }
+  .stage-compact .stage-title { margin-top: 0; }
+}
 @media (min-width: 768px) {
   .stage { height: 280px; }
   .stage-title { font-size: 32px; }
@@ -436,6 +442,12 @@ ul.plain li.warn::before { background: var(--danger); }
 @keyframes staggerIn { to { opacity: 1; transform: translateY(0); } }
 
 /* --- navigation --------------------------------------------------------- */
+
+.site-brand {
+  display: inline-block; margin-bottom: var(--space-3);
+  font-size: 15px; font-weight: 700; letter-spacing: 0.02em;
+  color: var(--accent-gold); text-decoration: none;
+}
 
 .site-nav {
   display: flex; gap: var(--space-2); flex-wrap: wrap;
